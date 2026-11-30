@@ -1,0 +1,1116 @@
+/**
+ * ABIANA PRO - Unified Application Controller (Pure Static Vanilla JS + Firebase CDN)
+ * Powers both index.html (Extractor) and management.html (Management & Status Sync)
+ * 
+ * Features:
+ * 1. Firebase Modular SDK CDN (Authentication & Firestore Cloud Database)
+ * 2. Dark / Light Theme Toggle with LocalStorage Persistence
+ * 3. PDF Extraction & Cloud Storage Sync
+ * 4. Excel Sync for Khata (Col D) and Status (Col O) with Mismatch Export
+ * 5. SheetJS Excel Export with 17-digit PSID string formatting
+ * 6. Undo & Redo History
+ * 7. Live Dashboard, Search Filtering, Column Sorting, and Print Reports
+ */
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { 
+    getAuth, 
+    signInWithEmailAndPassword, 
+    createUserWithEmailAndPassword, 
+    onAuthStateChanged, 
+    signOut 
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { 
+    getFirestore, 
+    collection, 
+    doc, 
+    setDoc, 
+    getDocs, 
+    addDoc, 
+    updateDoc, 
+    deleteDoc, 
+    writeBatch 
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// ==========================================================================
+// FIREBASE CONFIGURATION
+// ==========================================================================
+const firebaseConfig = {
+    apiKey: "AIzaSyB4Jk1cs8F7stgiNZR__RgQG0c9EdxzwbM",
+    authDomain: "abiana-pro.firebaseapp.com",
+    projectId: "abiana-pro",
+    storageBucket: "abiana-pro.appspot.com",
+    messagingSenderId: "657196896447",
+    appId: "1:657196896447:web:44438e213b3be2249df60a",
+    measurementId: "G-9MB0YFMEF3"
+};
+
+// Initialize Firebase SDK
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+
+// Global Shared State
+let currentUser = null;
+let billData = [];
+let historyStack = [];
+let redoStack = [];
+let currentSort = { col: '', dir: 'asc' };
+let authMode = 'login';
+let mMismatchList = [];
+
+// Column definitions for Extractor table
+const columns = [
+    { id: 'psid', label: 'PSID', index: 2, visible: true },
+    { id: 'khata', label: 'Khata', index: 3, visible: true },
+    { id: 'name', label: 'Name', index: 4, visible: true },
+    { id: 'father', label: 'Father', index: 5, visible: true },
+    { id: 'amount', label: 'Within', index: 6, visible: true },
+    { id: 'late', label: 'After', index: 7, visible: true }
+];
+
+// ==========================================================================
+// LIFECYCLE INITIALIZATION
+// ==========================================================================
+document.addEventListener('DOMContentLoaded', () => {
+    initTheme();
+    setupAuth();
+
+    // Check which page is currently loaded
+    const isExtractorPage = !!document.getElementById('dropZone') || !!document.getElementById('pdfInput');
+    const isManagementPage = !!document.getElementById('mExcelFile') || !!document.getElementById('mTableBody');
+
+    if (isExtractorPage) {
+        setupExtractorPage();
+    }
+
+    if (isManagementPage) {
+        setupManagementPage();
+    }
+});
+
+// ==========================================================================
+// THEME MANAGEMENT (Dark / Light Mode)
+// ==========================================================================
+function initTheme() {
+    const savedTheme = localStorage.getItem('abiana_theme') || 'light';
+    applyTheme(savedTheme);
+
+    const toggleBtn = document.getElementById('themeToggleBtn');
+    if (toggleBtn) {
+        toggleBtn.onclick = () => {
+            const current = document.documentElement.getAttribute('data-bs-theme') || 'light';
+            const next = current === 'dark' ? 'light' : 'dark';
+            applyTheme(next);
+            localStorage.setItem('abiana_theme', next);
+        };
+    }
+}
+
+function applyTheme(theme) {
+    document.documentElement.setAttribute('data-bs-theme', theme);
+    const toggleBtn = document.getElementById('themeToggleBtn');
+    if (toggleBtn) {
+        toggleBtn.innerText = theme === 'dark' ? '☀️' : '🌙';
+        toggleBtn.title = theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    }
+}
+
+// ==========================================================================
+// AUTHENTICATION MODULE (Email/Password Login & Signup)
+// ==========================================================================
+function setupAuth() {
+    // Extractor or Management tab elements
+    const tabLogin = document.getElementById('tabLogin') || document.getElementById('mTabLogin');
+    const tabSignup = document.getElementById('tabSignup') || document.getElementById('mTabSignup');
+    const authForm = document.getElementById('authForm') || document.getElementById('mAuthForm');
+    const authEmail = document.getElementById('authEmail') || document.getElementById('mAuthEmail');
+    const authPassword = document.getElementById('authPassword') || document.getElementById('mAuthPassword');
+    const btnAuthSubmit = document.getElementById('btnAuthSubmit') || document.getElementById('mBtnAuthSubmit');
+    const togglePasswordBtn = document.getElementById('togglePasswordBtn') || document.getElementById('mTogglePassword');
+    const btnLogout = document.getElementById('btnLogout') || document.getElementById('mBtnLogout');
+
+    if (tabLogin && tabSignup) {
+        tabLogin.onclick = () => switchAuthMode('login');
+        tabSignup.onclick = () => switchAuthMode('signup');
+    }
+
+    if (togglePasswordBtn && authPassword) {
+        togglePasswordBtn.onclick = () => {
+            const isPwd = authPassword.type === 'password';
+            authPassword.type = isPwd ? 'text' : 'password';
+            togglePasswordBtn.innerText = isPwd ? '👁️‍🗨️' : '👁️';
+        };
+    }
+
+    if (authForm) {
+        authForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const email = (authEmail.value || '').trim();
+            const password = authPassword.value;
+
+            if (!email || !password) {
+                showAuthAlert("براہ کرم ای میل اور پاس ورڈ درج کریں / Enter email and password", "danger");
+                return;
+            }
+
+            setAuthLoading(true);
+            hideAuthAlert();
+
+            try {
+                if (authMode === 'login') {
+                    await signInWithEmailAndPassword(auth, email, password);
+                } else {
+                    await createUserWithEmailAndPassword(auth, email, password);
+                }
+            } catch (err) {
+                console.error("Auth error:", err);
+                let msg = err.message;
+                if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+                    msg = "ای میل یا پاس ورڈ درست نہیں ہے / Invalid email or password.";
+                } else if (err.code === 'auth/email-already-in-use') {
+                    msg = "یہ ای میل پہلے سے رجسٹرڈ ہے، براہ کرم لاگ ان کریں / Email already registered.";
+                } else if (err.code === 'auth/weak-password') {
+                    msg = "پاس ورڈ کم از کم 6 ہندسوں کا ہونا چاہیے / Password must be at least 6 characters.";
+                } else if (err.code === 'auth/invalid-email') {
+                    msg = "درست ای میل درج کریں / Please enter a valid email address.";
+                }
+                showAuthAlert(msg, "danger");
+            } finally {
+                setAuthLoading(false);
+            }
+        };
+    }
+
+    const logoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
+    logoutBtns.forEach(btn => {
+        btn.onclick = async () => {
+            if (confirm("کیا آپ لاگ آؤٹ کرنا چاہتے ہیں؟ / Do you want to sign out?")) {
+                await signOut(auth);
+            }
+        };
+    });
+
+    // Observer for session
+    onAuthStateChanged(auth, async (user) => {
+        const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
+        const authSections = document.querySelectorAll('#authSection, #mAuthSection');
+        const mainAppSections = document.querySelectorAll('#mainAppSection, #mAppSection');
+        const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
+
+        if (user) {
+            currentUser = user;
+            userEmailDisplays.forEach(el => {
+                el.innerText = `👤 ${user.email}`;
+                el.classList.remove('d-none');
+            });
+            activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
+            authSections.forEach(el => el.classList.add('d-none'));
+            mainAppSections.forEach(el => el.classList.remove('d-none'));
+            setCloudStatus("Cloud Synced 🟢");
+            await loadBillsFromFirestore(user.uid);
+        } else {
+            currentUser = null;
+            billData = [];
+            historyStack = [];
+            redoStack = [];
+            activeLogoutBtns.forEach(btn => btn.classList.add('d-none'));
+            userEmailDisplays.forEach(el => {
+                el.innerText = '';
+                el.classList.add('d-none');
+            });
+            authSections.forEach(el => el.classList.remove('d-none'));
+            mainAppSections.forEach(el => el.classList.add('d-none'));
+            renderCurrentPageTable([]);
+        }
+    });
+}
+
+function switchAuthMode(mode) {
+    authMode = mode;
+    hideAuthAlert();
+    const tabLogin = document.getElementById('tabLogin') || document.getElementById('mTabLogin');
+    const tabSignup = document.getElementById('tabSignup') || document.getElementById('mTabSignup');
+    const btnAuthSubmit = document.getElementById('btnAuthSubmit') || document.getElementById('mBtnAuthSubmit');
+
+    if (mode === 'login') {
+        if (tabLogin) tabLogin.classList.add('active');
+        if (tabSignup) tabSignup.classList.remove('active');
+        if (btnAuthSubmit) btnAuthSubmit.innerText = "لاگ ان کریں / Sign In";
+    } else {
+        if (tabSignup) tabSignup.classList.add('active');
+        if (tabLogin) tabLogin.classList.remove('active');
+        if (btnAuthSubmit) btnAuthSubmit.innerText = "نیا اکاؤنٹ بنائیں / Create Account";
+    }
+}
+
+function setAuthLoading(isLoading) {
+    const btnAuthSubmit = document.getElementById('btnAuthSubmit') || document.getElementById('mBtnAuthSubmit');
+    const authSpinner = document.getElementById('authSpinner') || document.getElementById('mAuthSpinner');
+    if (btnAuthSubmit) btnAuthSubmit.disabled = isLoading;
+    if (authSpinner) {
+        if (isLoading) authSpinner.classList.remove('d-none');
+        else authSpinner.classList.add('d-none');
+    }
+}
+
+function showAuthAlert(msg, type = "danger") {
+    const authAlert = document.getElementById('authAlert') || document.getElementById('mAuthAlert');
+    if (authAlert) {
+        authAlert.className = `alert alert-${type} py-2 small mb-3`;
+        authAlert.innerText = msg;
+        authAlert.classList.remove('d-none');
+    }
+}
+
+function hideAuthAlert() {
+    const authAlert = document.getElementById('authAlert') || document.getElementById('mAuthAlert');
+    if (authAlert) authAlert.classList.add('d-none');
+}
+
+function setCloudStatus(text) {
+    const cloudSyncStatus = document.getElementById('cloudSyncStatus') || document.getElementById('mCloudStatus');
+    if (cloudSyncStatus) {
+        cloudSyncStatus.innerHTML = `<span class="status-dot"></span> ${text}`;
+    }
+}
+
+// ==========================================================================
+// FIRESTORE DATABASE CRUD OPERATIONS
+// ==========================================================================
+async function loadBillsFromFirestore(uid) {
+    setCloudStatus("Fetching Cloud Data...");
+    try {
+        const colRef = collection(db, "users", uid, "bills");
+        const querySnapshot = await getDocs(colRef);
+
+        billData = [];
+        querySnapshot.forEach((docSnap) => {
+            billData.push({
+                id: docSnap.id,
+                ...docSnap.data()
+            });
+        });
+
+        // Migrate local offline data if cloud is empty
+        if (billData.length === 0) {
+            const legacy = localStorage.getItem('abiana_master_data');
+            if (legacy) {
+                try {
+                    const parsedLegacy = JSON.parse(legacy);
+                    if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
+                        const doMigrate = confirm(`ہمیں آپ کے پچھلے براؤزر میں ${parsedLegacy.length} بل ملے ہیں۔ کیا آپ انہیں کلاؤڈ پر محفوظ کرنا چاہتے ہیں؟\nFound ${parsedLegacy.length} offline records. Sync to Cloud Firestore now?`);
+                        if (doMigrate) {
+                            await saveBillsToFirestore(parsedLegacy, uid);
+                            return;
+                        }
+                    }
+                } catch (e) {
+                    console.warn("Parse error:", e);
+                }
+            }
+        }
+
+        recordHistorySnapshot();
+        renderCurrentPageTable(billData);
+        setCloudStatus("Cloud Synced 🟢");
+    } catch (err) {
+        console.error("Firestore Load Error:", err);
+        setCloudStatus("Sync Error ⚠️");
+        alert("کلاؤڈ ڈیٹا لوڈ کرنے میں خرابی / Error loading cloud data: " + err.message);
+    }
+}
+
+async function saveBillsToFirestore(newBills, uid) {
+    if (!newBills || newBills.length === 0) return;
+    setCloudStatus("Saving to Cloud...");
+
+    try {
+        const chunkSize = 400;
+        for (let i = 0; i < newBills.length; i += chunkSize) {
+            const chunk = newBills.slice(i, i + chunkSize);
+            const batch = writeBatch(db);
+
+            chunk.forEach(bill => {
+                const docRef = doc(collection(db, "users", uid, "bills"));
+                batch.set(docRef, {
+                    psid: String(bill.psid || "N/A").trim(),
+                    khata: String(bill.khata || "N/A").trim(),
+                    name: String(bill.name || "N/A").trim(),
+                    father: String(bill.father || "N/A").trim(),
+                    amount: String(bill.amount || "0").trim(),
+                    late: String(bill.late || "0").trim(),
+                    status: (bill.status || "UNPAID").toUpperCase(),
+                    updatedAt: new Date().toISOString()
+                });
+            });
+
+            await batch.commit();
+        }
+
+        await loadBillsFromFirestore(uid);
+        setCloudStatus("Cloud Synced 🟢");
+        alert(`کلاؤڈ ڈیٹا بیس میں ${newBills.length} ریکارڈ کامیابی سے محفوظ ہو گئے!\nSaved ${newBills.length} records to Cloud Firestore.`);
+    } catch (err) {
+        console.error("Firestore Save Error:", err);
+        setCloudStatus("Error Saving ⚠️");
+        alert("کلاؤڈ پر محفوظ کرنے میں خرابی / Error saving to cloud: " + err.message);
+    }
+}
+
+async function updateBillCell(docId, key, value) {
+    if (!currentUser || !docId) return;
+    setCloudStatus("Updating...");
+    try {
+        const docRef = doc(db, "users", currentUser.uid, "bills", docId);
+        await updateDoc(docRef, {
+            [key]: value,
+            updatedAt: new Date().toISOString()
+        });
+
+        const item = billData.find(b => b.id === docId);
+        if (item) {
+            item[key] = value;
+            updateDashboard();
+        }
+        setCloudStatus("Cloud Synced 🟢");
+    } catch (err) {
+        console.error("Update cell error:", err);
+        setCloudStatus("Error Saving ⚠️");
+        alert("تبدیلی محفوظ نہیں ہو سکی / Could not save update: " + err.message);
+    }
+}
+
+async function deleteBill(docId, idx) {
+    if (!currentUser) return;
+    if (!confirm("کیا آپ واقعی یہ ریکارڈ ڈیلیٹ کرنا چاہتے ہیں؟ / Delete this record from cloud?")) return;
+
+    recordHistorySnapshot();
+    setCloudStatus("Deleting...");
+    try {
+        if (docId) {
+            const docRef = doc(db, "users", currentUser.uid, "bills", docId);
+            await deleteDoc(docRef);
+        }
+        billData.splice(idx, 1);
+        renderCurrentPageTable(billData);
+        setCloudStatus("Cloud Synced 🟢");
+    } catch (err) {
+        console.error("Delete Error:", err);
+        alert("ڈیلیٹ کرنے میں مسئلہ / Error deleting record: " + err.message);
+        setCloudStatus("Cloud Synced 🟢");
+    }
+}
+
+async function clearAllBills() {
+    if (!currentUser) return;
+    if (billData.length === 0) return alert("کوئی ڈیٹا موجود نہیں ہے / No data to clear.");
+
+    const confirmClear = confirm("⚠️ تنبیہ: کیا آپ کلاؤڈ سے تمام ڈیٹا صاف کرنا چاہتے ہیں؟\nWARNING: Are you sure you want to delete ALL records from Cloud Firestore?");
+    if (!confirmClear) return;
+
+    recordHistorySnapshot();
+    setCloudStatus("Clearing Cloud...");
+    try {
+        const chunkSize = 400;
+        for (let i = 0; i < billData.length; i += chunkSize) {
+            const chunk = billData.slice(i, i + chunkSize);
+            const batch = writeBatch(db);
+            chunk.forEach(b => {
+                if (b.id) {
+                    batch.delete(doc(db, "users", currentUser.uid, "bills", b.id));
+                }
+            });
+            await batch.commit();
+        }
+
+        billData = [];
+        localStorage.removeItem('abiana_master_data');
+        renderCurrentPageTable([]);
+        setCloudStatus("Cloud Synced 🟢");
+        alert("تمام کلاؤڈ ریکارڈ صاف کر دیے گئے ہیں / All records cleared from Cloud.");
+    } catch (err) {
+        console.error("Clear All Error:", err);
+        alert("ڈیٹا صاف کرنے میں خرابی / Error clearing records: " + err.message);
+    }
+}
+
+function renderCurrentPageTable(data) {
+    if (document.getElementById('tableBody')) {
+        renderExtractorTable(data);
+    }
+    if (document.getElementById('mTableBody')) {
+        renderManagementTable(data);
+    }
+}
+
+// ==========================================================================
+// EXTRACTOR PAGE LOGIC (index.html)
+// ==========================================================================
+function setupExtractorPage() {
+    if (typeof pdfjsLib !== 'undefined') {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const dropZone = document.getElementById('dropZone');
+    const pdfInput = document.getElementById('pdfInput');
+    const btnProcess = document.getElementById('btnProcess');
+    const mainProgress = document.getElementById('mainProgress');
+    const progressBar = mainProgress ? mainProgress.querySelector('.progress-bar') : null;
+    const tableSearch = document.getElementById('tableSearch');
+    const exportExcel = document.getElementById('exportExcel');
+    const makeReport = document.getElementById('makeReport');
+    const btnClear = document.getElementById('btnClear');
+    const btnUndo = document.getElementById('btnUndo');
+    const btnRedo = document.getElementById('btnRedo');
+
+    renderColumnToggles();
+
+    if (dropZone && pdfInput) {
+        dropZone.onclick = () => pdfInput.click();
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                pdfInput.files = e.dataTransfer.files;
+                if (btnProcess) btnProcess.disabled = false;
+            }
+        });
+
+        pdfInput.onchange = () => {
+            if (pdfInput.files.length > 0 && btnProcess) {
+                btnProcess.disabled = false;
+            }
+        };
+    }
+
+    if (btnProcess) {
+        btnProcess.onclick = async () => {
+            if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+            const file = pdfInput.files[0];
+            if (!file) return alert("براہ کرم پی ڈی ایف فائل منتخب کریں / Please select a PDF file.");
+
+            btnProcess.disabled = true;
+            if (mainProgress) mainProgress.classList.remove('d-none');
+            if (progressBar) progressBar.style.width = '0%';
+            setCloudStatus("Processing PDF...");
+
+            try {
+                const results = await window.ExtractionService.processPDF(file);
+                if (results && results.length > 0) {
+                    await saveBillsToFirestore(results, currentUser.uid);
+                } else {
+                    alert("پی ڈی ایف سے کوئی ڈیٹا برآمد نہیں ہو سکا / No valid bills extracted.");
+                }
+            } catch (err) {
+                console.error("Extraction failed:", err);
+                alert("پی ڈی ایف پراسیس کرنے میں خرابی / PDF extraction failed: " + err.message);
+            } finally {
+                btnProcess.disabled = false;
+                if (mainProgress) mainProgress.classList.add('d-none');
+                if (progressBar) progressBar.style.width = '0%';
+            }
+        };
+    }
+
+    window.addEventListener('extractionProgress', (e) => {
+        if (progressBar) {
+            progressBar.style.width = e.detail + '%';
+        }
+    });
+
+    if (tableSearch) {
+        tableSearch.oninput = (e) => {
+            const term = e.target.value.toLowerCase().trim();
+            const filtered = billData.filter(b => 
+                (b.name && b.name.toLowerCase().includes(term)) ||
+                (b.khata && String(b.khata).toLowerCase().includes(term)) ||
+                (b.psid && String(b.psid).includes(term)) ||
+                (b.father && b.father.toLowerCase().includes(term))
+            );
+            renderExtractorTable(filtered);
+        };
+    }
+
+    document.querySelectorAll('#mainTable th.sortable').forEach(th => {
+        th.onclick = () => {
+            const col = th.dataset.col;
+            currentSort.dir = (currentSort.col === col && currentSort.dir === 'asc') ? 'desc' : 'asc';
+            currentSort.col = col;
+
+            billData.sort((a, b) => {
+                let vA = a[col] || '';
+                let vB = b[col] || '';
+                if (['amount', 'late', 'khata'].includes(col)) {
+                    vA = parseFloat(String(vA).replace(/,/g, '')) || 0;
+                    vB = parseFloat(String(vB).replace(/,/g, '')) || 0;
+                }
+                return currentSort.dir === 'asc' ? (vA > vB ? 1 : -1) : (vA < vB ? 1 : -1);
+            });
+            renderExtractorTable(billData);
+        };
+    });
+
+    if (exportExcel) {
+        exportExcel.onclick = () => {
+            const table = document.getElementById("mainTable");
+            if (!table) return;
+            const rows = table.querySelectorAll("tr");
+            const excelData = [];
+            
+            rows.forEach(row => {
+                const rowData = [];
+                const cols = row.querySelectorAll("th, td");
+                for (let i = 0; i < cols.length - 1; i++) {
+                    const cellVal = cols[i].innerText.trim();
+                    if (i === 1 && cellVal.length > 10) {
+                        rowData.push({ v: cellVal, t: 's' });
+                    } else {
+                        rowData.push(cellVal);
+                    }
+                }
+                excelData.push(rowData);
+            });
+
+            if (excelData.length <= 1) {
+                return alert("برآمد کرنے کے لیے کوئی ڈیٹا نہیں ہے / No data to export.");
+            }
+
+            const ws = XLSX.utils.aoa_to_sheet(excelData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "AbianaData");
+            XLSX.writeFile(wb, `Abiana_Sheet_${Date.now()}.xlsx`);
+        };
+    }
+
+    if (makeReport) {
+        makeReport.onclick = () => {
+            const reportDateDisplay = document.getElementById('reportDateDisplay');
+            if (reportDateDisplay) {
+                reportDateDisplay.innerText = new Date().toLocaleDateString('en-GB');
+            }
+            window.print();
+        };
+    }
+
+    if (btnClear) btnClear.onclick = clearAllBills;
+
+    if (btnUndo) {
+        btnUndo.onclick = () => {
+            if (historyStack.length > 1) {
+                const current = historyStack.pop();
+                redoStack.push(current);
+                billData = JSON.parse(historyStack[historyStack.length - 1]);
+                renderExtractorTable(billData);
+                updateDashboard();
+                updateUndoRedoButtons();
+            }
+        };
+    }
+
+    if (btnRedo) {
+        btnRedo.onclick = () => {
+            if (redoStack.length > 0) {
+                const next = redoStack.pop();
+                historyStack.push(next);
+                billData = JSON.parse(next);
+                renderExtractorTable(billData);
+                updateDashboard();
+                updateUndoRedoButtons();
+            }
+        };
+    }
+}
+
+function renderExtractorTable(data) {
+    const tableBody = document.getElementById('tableBody');
+    if (!tableBody) return;
+    tableBody.innerHTML = '';
+
+    if (!data || data.length === 0) {
+        const emptyTr = document.createElement('tr');
+        emptyTr.innerHTML = `
+            <td colspan="8" class="text-center py-4 text-muted">
+                <div class="fw-bold fs-6">کوئی ریکارڈ موجود نہیں ہے / No bills available</div>
+                <small>پی ڈی ایف فائل منتخب کر کے کلاؤڈ پر محفوظ کریں یا مینجمنٹ پیج کھولیں</small>
+            </td>
+        `;
+        tableBody.appendChild(emptyTr);
+        updateDashboard();
+        return;
+    }
+
+    data.forEach((b, i) => {
+        const tr = document.createElement('tr');
+        const st = (b.status || 'UNPAID').toUpperCase();
+        const badgeClass = (st === 'PAID') ? 'badge-paid' : 'badge-unpaid';
+
+        tr.innerHTML = `
+            <td>${i + 1}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="psid">${b.psid || ''}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="khata">${b.khata || ''}</td>
+            <td contenteditable="true" class="edit-cell fw-bold" data-id="${b.id || ''}" data-key="name">${b.name || ''}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="father">${b.father || ''}</td>
+            <td contenteditable="true" class="edit-cell text-primary fw-bold" data-id="${b.id || ''}" data-key="amount">${b.amount || '0'}</td>
+            <td contenteditable="true" class="edit-cell text-danger fw-bold" data-id="${b.id || ''}" data-key="late">${b.late || '0'}</td>
+            <td class="no-print">
+                <span class="${badgeClass} me-1">${st}</span>
+                <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1" title="Delete" onclick="window.appDeleteRow('${b.id || ''}', ${i})">×</button>
+            </td>
+        `;
+        tableBody.appendChild(tr);
+    });
+
+    document.querySelectorAll('#tableBody .edit-cell').forEach(cell => {
+        cell.onblur = (e) => {
+            const docId = e.target.dataset.id;
+            const key = e.target.dataset.key;
+            const val = e.target.innerText.trim();
+            if (docId) updateBillCell(docId, key, val);
+        };
+        cell.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                cell.blur();
+            }
+        };
+    });
+
+    applyColumnVisibility();
+    updateDashboard();
+}
+
+window.appDeleteRow = (docId, idx) => {
+    deleteBill(docId, idx);
+};
+
+function updateDashboard() {
+    const statTotal = document.getElementById('statTotal');
+    const statTotalAmount = document.getElementById('statTotalAmount');
+    const statDupes = document.getElementById('statDupes');
+
+    const total = billData.length;
+    let sum = 0, dupes = 0;
+    const psids = new Set();
+
+    billData.forEach(b => {
+        const amt = parseFloat(String(b.amount || '0').replace(/,/g, '')) || 0;
+        sum += amt;
+        if (b.psid && b.psid !== "N/A") {
+            if (psids.has(b.psid)) dupes++;
+            psids.add(b.psid);
+        }
+    });
+
+    if (statTotal) statTotal.innerText = total.toLocaleString();
+    if (statTotalAmount) statTotalAmount.innerText = "PKR " + sum.toLocaleString();
+    if (statDupes) statDupes.innerText = dupes;
+}
+
+function renderColumnToggles() {
+    const colToggles = document.getElementById('columnToggles');
+    if (!colToggles) return;
+    colToggles.innerHTML = columns.map(c => `
+        <div class="col-6 mb-1">
+            <div class="form-check small">
+                <input class="form-check-input col-chk" type="checkbox" id="chk_${c.id}" data-id="${c.id}" ${c.visible ? 'checked' : ''}>
+                <label class="form-check-label" for="chk_${c.id}">${c.label}</label>
+            </div>
+        </div>
+    `).join('');
+
+    document.querySelectorAll('.col-chk').forEach(chk => {
+        chk.onchange = (e) => {
+            const col = columns.find(c => c.id === e.target.dataset.id);
+            if (col) {
+                col.visible = e.target.checked;
+                applyColumnVisibility();
+            }
+        };
+    });
+}
+
+function applyColumnVisibility() {
+    columns.forEach(col => {
+        const headers = document.querySelectorAll(`th[data-col="${col.id}"]`);
+        const cells = document.querySelectorAll(`td:nth-child(${col.index})`);
+        
+        headers.forEach(h => col.visible ? h.classList.remove('hidden-col') : h.classList.add('hidden-col'));
+        cells.forEach(c => col.visible ? c.classList.remove('hidden-col') : c.classList.add('hidden-col'));
+    });
+}
+
+function recordHistorySnapshot() {
+    historyStack.push(JSON.stringify(billData));
+    if (historyStack.length > 40) historyStack.shift();
+    redoStack = [];
+    updateUndoRedoButtons();
+}
+
+function updateUndoRedoButtons() {
+    const btnUndo = document.getElementById('btnUndo');
+    const btnRedo = document.getElementById('btnRedo');
+    if (btnUndo) btnUndo.disabled = historyStack.length <= 1;
+    if (btnRedo) btnRedo.disabled = redoStack.length === 0;
+}
+
+// ==========================================================================
+// MANAGEMENT PAGE LOGIC (management.html)
+// ==========================================================================
+function setupManagementPage() {
+    const btnProcessExcel = document.getElementById('btnProcessExcel');
+    const mSearchInput = document.getElementById('mSearchInput');
+    const mStatusFilter = document.getElementById('mStatusFilter');
+
+    if (btnProcessExcel) btnProcessExcel.onclick = processExcelFile;
+    if (mSearchInput) mSearchInput.onkeyup = mFilter;
+    if (mStatusFilter) mStatusFilter.onchange = mFilter;
+}
+
+function cleanVal(val) {
+    if (!val) return "";
+    let s = String(val).trim();
+    if (s.endsWith('.0')) s = s.substring(0, s.length - 2);
+    return s.replace(/^0+/, '') || "0";
+}
+
+async function processExcelFile() {
+    if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+    const mExcelFile = document.getElementById('mExcelFile');
+    const excelSyncProgress = document.getElementById('excelSyncProgress');
+    const file = mExcelFile ? mExcelFile.files[0] : null;
+    if (!file) return alert("براہ کرم ایکسل فائل منتخب کریں / Select Excel file!");
+
+    if (excelSyncProgress) excelSyncProgress.classList.remove('d-none');
+    setCloudStatus("Reading Excel...");
+
+    const reader = new FileReader();
+    reader.onload = async function(e) {
+        try {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+
+            let updates = 0;
+            mMismatchList = [];
+            const batchUpdates = [];
+
+            for (let i = 1; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row || row.length < 4) continue;
+
+                const khataEx = cleanVal(row[3]); // Col D
+                const statusEx = String(row[14] || "").toUpperCase().trim(); // Col O
+
+                if (!khataEx) continue;
+
+                let finalStatus = "UNPAID";
+                if (statusEx.includes("UNPAID")) {
+                    finalStatus = "UNPAID";
+                } else if (statusEx.includes("PAID")) {
+                    finalStatus = "PAID";
+                }
+
+                const match = billData.find(item => cleanVal(item.khata) === khataEx);
+
+                if (match) {
+                    if (match.status !== finalStatus) {
+                        match.status = finalStatus;
+                        batchUpdates.push({ id: match.id, status: finalStatus });
+                        updates++;
+                    }
+                } else {
+                    mMismatchList.push({ Khata: khataEx, Status: finalStatus });
+                }
+            }
+
+            if (batchUpdates.length > 0) {
+                setCloudStatus("Updating Cloud Records...");
+                const chunkSize = 400;
+                for (let i = 0; i < batchUpdates.length; i += chunkSize) {
+                    const chunk = batchUpdates.slice(i, i + chunkSize);
+                    const batch = writeBatch(db);
+                    chunk.forEach(u => {
+                        const docRef = doc(db, "users", currentUser.uid, "bills", u.id);
+                        batch.update(docRef, {
+                            status: u.status,
+                            updatedAt: new Date().toISOString()
+                        });
+                    });
+                    await batch.commit();
+                }
+            }
+
+            recordHistorySnapshot();
+            renderManagementTable(billData);
+            updateMismatchUI();
+            setCloudStatus("Cloud Connected 🟢");
+
+            alert(`✅ سنکرونائزیشن مکمل ہو گئی!\nUpdated: ${updates}\nMismatched (کھاتہ نہ ملا): ${mMismatchList.length}`);
+        } catch (err) {
+            console.error("Excel process error:", err);
+            alert("ایکسل فائل پراسیس کرنے میں خرابی / Error processing Excel file: " + err.message);
+        } finally {
+            if (excelSyncProgress) excelSyncProgress.classList.add('d-none');
+            setCloudStatus("Cloud Connected 🟢");
+        }
+    };
+    reader.readAsArrayBuffer(file);
+}
+
+async function addNewConsumer() {
+    if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+    const newKhata = document.getElementById('newKhata');
+    const newName = document.getElementById('newName');
+    const newFather = document.getElementById('newFather');
+    const newPsid = document.getElementById('newPsid');
+    const newAmount = document.getElementById('newAmount');
+    const addModalEl = document.getElementById('addModal');
+
+    const kh = (newKhata.value || '').trim();
+    const nm = (newName.value || '').trim();
+    const ft = (newFather.value || '').trim();
+    const ps = (newPsid.value || '').trim();
+    const am = (newAmount.value || '').trim();
+
+    if (!kh || !nm) {
+        return alert("کھاتہ نمبر اور نام درج کرنا لازمی ہے! / Khata and Name are required!");
+    }
+
+    setCloudStatus("Adding Record...");
+    try {
+        const newDoc = {
+            khata: kh,
+            name: nm,
+            father: ft,
+            psid: ps,
+            amount: am || "0",
+            status: 'UNPAID',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString()
+        };
+
+        const docRef = await addDoc(collection(db, "users", currentUser.uid, "bills"), newDoc);
+        billData.push({ id: docRef.id, ...newDoc });
+
+        newKhata.value = '';
+        newName.value = '';
+        newFather.value = '';
+        newPsid.value = '';
+        newAmount.value = '';
+
+        if (addModalEl) {
+            const modalInstance = bootstrap.Modal.getInstance(addModalEl);
+            if (modalInstance) modalInstance.hide();
+        }
+
+        recordHistorySnapshot();
+        renderManagementTable(billData);
+        setCloudStatus("Cloud Connected 🟢");
+        alert("نیا کھاتہ دار شامل ہو گیا! / Consumer added to Cloud Firestore.");
+    } catch (err) {
+        console.error("Add Consumer error:", err);
+        alert("کھاتہ دار شامل کرنے میں خرابی / Error adding consumer: " + err.message);
+    }
+}
+
+function renderManagementTable(data) {
+    const mTableBody = document.getElementById('mTableBody');
+    if (!mTableBody) return;
+    mTableBody.innerHTML = '';
+
+    if (!data || data.length === 0) {
+        const emptyTr = document.createElement('tr');
+        emptyTr.innerHTML = `
+            <td colspan="8" class="text-center py-4 text-muted">
+                <div class="fw-bold fs-6">کوئی ڈیٹا موجود نہیں ہے / No bills found</div>
+                <small>پی ڈی ایف ایکسٹریکٹر سے ڈیٹا حاصل کریں یا نیا کنزیومر شامل کریں</small>
+            </td>
+        `;
+        mTableBody.appendChild(emptyTr);
+        updateManagementDashboard();
+        return;
+    }
+
+    data.forEach((item, i) => {
+        const tr = document.createElement('tr');
+        const st = (item.status || 'UNPAID').toUpperCase();
+        tr.setAttribute('data-paid', st.toLowerCase());
+        const badge = (st === 'PAID') ? 'badge-paid' : 'badge-unpaid';
+
+        tr.innerHTML = `
+            <td>${i + 1}</td>
+            <td class="small">${item.psid || ''}</td>
+            <td class="fw-bold">${item.khata}</td>
+            <td class="fw-bold">${item.name}</td>
+            <td>${item.father || ''}</td>
+            <td class="text-primary fw-bold">PKR ${item.amount || '0'}</td>
+            <td><span class="${badge}">${st}</span></td>
+            <td class="no-print">
+                <button class="btn btn-sm btn-outline-danger border-0 py-0 px-2 fw-bold" title="Delete" onclick="window.mDeleteRow('${item.id || ''}', ${i})">×</button>
+            </td>
+        `;
+        mTableBody.appendChild(tr);
+    });
+
+    updateManagementDashboard();
+}
+
+window.mDeleteRow = (id, idx) => {
+    deleteBill(id, idx);
+};
+
+function updateManagementDashboard() {
+    const mStatTotal = document.getElementById('mStatTotal');
+    const mStatPaid = document.getElementById('mStatPaid');
+    const mStatUnpaid = document.getElementById('mStatUnpaid');
+    const mStatAmount = document.getElementById('mStatAmount');
+    const mStatRecovery = document.getElementById('mStatRecovery');
+
+    let sum = 0, paidCount = 0;
+    billData.forEach(b => {
+        const amt = parseFloat(String(b.amount || '0').replace(/,/g, '')) || 0;
+        sum += amt;
+        if ((b.status || '').toUpperCase() === 'PAID') paidCount++;
+    });
+
+    const totalCount = billData.length;
+    const unpaidCount = totalCount - paidCount;
+    const recoveryPct = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
+
+    if (mStatTotal) mStatTotal.innerText = totalCount.toLocaleString();
+    if (mStatPaid) mStatPaid.innerText = paidCount.toLocaleString();
+    if (mStatUnpaid) mStatUnpaid.innerText = unpaidCount.toLocaleString();
+    if (mStatAmount) mStatAmount.innerText = "Total: PKR " + sum.toLocaleString();
+    if (mStatRecovery) mStatRecovery.innerText = `${recoveryPct}%`;
+}
+
+function mFilter() {
+    const mSearchInput = document.getElementById('mSearchInput');
+    const mStatusFilter = document.getElementById('mStatusFilter');
+    const term = (mSearchInput ? mSearchInput.value : '').toLowerCase().trim();
+    const stat = mStatusFilter ? mStatusFilter.value : 'all';
+
+    document.querySelectorAll("#mTableBody tr").forEach(row => {
+        const txt = row.innerText.toLowerCase();
+        const isP = row.getAttribute('data-paid');
+        const matchesTerm = !term || txt.includes(term);
+        const matchesStat = (stat === "all" || isP === stat);
+
+        row.style.display = (matchesTerm && matchesStat) ? "" : "none";
+    });
+}
+
+function updateMismatchUI() {
+    const mismatchCard = document.getElementById('mismatchCard');
+    const mismatchCount = document.getElementById('mismatchCount');
+    if (!mismatchCard) return;
+    if (mMismatchList.length > 0) {
+        mismatchCard.classList.remove('d-none');
+        if (mismatchCount) mismatchCount.innerText = mMismatchList.length;
+    } else {
+        mismatchCard.classList.add('d-none');
+    }
+}
+
+function downloadMismatches() {
+    if (mMismatchList.length === 0) return alert("کوئی غیر مماثل کھاتہ موجود نہیں ہے / No mismatches found.");
+    const ws = XLSX.utils.json_to_sheet(mMismatchList);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "Not Found");
+    XLSX.writeFile(wb, `Khatas_Not_Found_${Date.now()}.xlsx`);
+}
+
+async function mUndo() {
+    if (historyStack.length > 1) {
+        historyStack.pop();
+        const prev = JSON.parse(historyStack[historyStack.length - 1]);
+        billData = prev;
+        renderManagementTable(billData);
+        if (currentUser && billData.length > 0) {
+            setCloudStatus("Syncing Undo to Cloud...");
+            const batch = writeBatch(db);
+            billData.forEach(b => {
+                if (b.id) {
+                    const docRef = doc(db, "users", currentUser.uid, "bills", b.id);
+                    batch.update(docRef, { status: b.status || 'UNPAID' });
+                }
+            });
+            await batch.commit();
+            setCloudStatus("Cloud Connected 🟢");
+        }
+    } else {
+        alert("انڈو کرنے کے لیے کوئی پچھلی حالت نہیں ہے / No undo history available.");
+    }
+}
+
+function exportFullData() {
+    if (billData.length === 0) return alert("بیک اپ کے لیے کوئی ڈیٹا موجود نہیں ہے / No data to backup.");
+    const blob = new Blob([JSON.stringify(billData, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Abiana_Cloud_Backup_${Date.now()}.json`;
+    a.click();
+}
+
+function importFullData(input) {
+    if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+    const file = input.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        try {
+            const imported = JSON.parse(e.target.result);
+            if (!Array.isArray(imported)) throw new Error("Invalid backup file format.");
+
+            setCloudStatus("Restoring Backup to Cloud...");
+            const chunkSize = 400;
+            for (let i = 0; i < imported.length; i += chunkSize) {
+                const chunk = imported.slice(i, i + chunkSize);
+                const batch = writeBatch(db);
+                chunk.forEach(b => {
+                    const docRef = doc(collection(db, "users", currentUser.uid, "bills"));
+                    batch.set(docRef, {
+                        khata: String(b.khata || '').trim(),
+                        name: String(b.name || '').trim(),
+                        father: String(b.father || '').trim(),
+                        psid: String(b.psid || '').trim(),
+                        amount: String(b.amount || '0').trim(),
+                        status: (b.status || 'UNPAID').toUpperCase(),
+                        updatedAt: new Date().toISOString()
+                    });
+                });
+                await batch.commit();
+            }
+
+            await loadBillsFromFirestore(currentUser.uid);
+            alert(`بیک اپ کامیابی سے بحال ہو گیا! (${imported.length} ریکارڈز)\nBackup restored successfully!`);
+        } catch (err) {
+            console.error("Restore error:", err);
+            alert("بیک اپ فائل پڑھنے میں خرابی / Error reading backup file: " + err.message);
+        }
+    };
+    reader.readAsText(file);
+}
+
+// Global window attachments
+window.addNewConsumer = addNewConsumer;
+window.processExcelFile = processExcelFile;
+window.mClearAll = clearAllBills;
+window.downloadMismatches = downloadMismatches;
+window.mUndo = mUndo;
+window.exportFullData = exportFullData;
+window.importFullData = importFullData;
+window.mFilter = mFilter;

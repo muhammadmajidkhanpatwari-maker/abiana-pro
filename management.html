@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Abiana Management Pro v4.5 - Accurate Cloud Sync</title>
+    
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- Navigation Bar -->
+<nav class="navbar navbar-expand-lg navbar-dark navbar-custom no-print sticky-top py-2">
+    <div class="container-fluid">
+        <a class="navbar-brand navbar-brand-custom" href="index.html">
+            <span>🚀 ABIANA PRO</span>
+            <span class="brand-badge d-none d-sm-inline">Cloud v4.5</span>
+        </a>
+
+        <!-- Mobile Hamburger Toggle -->
+        <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain" aria-controls="navbarMain" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="navbarMain">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+                <li class="nav-item">
+                    <a class="nav-link fw-bold px-3" href="index.html">
+                        🏠 Extractor (بلز نکالیں)
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link active fw-bold px-3" aria-current="page" href="management.html">
+                        📊 Management & Status Sync (اسٹیٹس اور سنک)
+                    </a>
+                </li>
+            </ul>
+
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 mt-lg-0">
+                <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
+                <span id="mCloudStatus" class="cloud-status-badge">
+                    <span class="status-dot"></span> Cloud Ready
+                </span>
+                <span id="mUserEmailDisplay" class="badge bg-light text-dark fw-bold d-none px-3 py-2"></span>
+                <button class="btn btn-outline-light btn-sm fw-bold d-none px-3" id="mBtnLogout">Sign Out</button>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<!-- ================================================================= -->
+<!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
+<!-- Instructions: Paste your Adsterra top banner script code between the comment tags below -->
+<div class="adsterra-banner-container text-center no-print my-2">
+    <!-- START: Adsterra Code Here -->
+    <div class="adsterra-placeholder adsterra-top-banner d-flex flex-column align-items-center justify-content-center">
+        <span class="badge bg-primary mb-1">📢 ADSTERRA BANNER AD (728x90 / Responsive)</span>
+        <small class="text-muted">Paste your 728x90 Adsterra banner ad snippet here</small>
+    </div>
+    <!-- END: Adsterra Code Here -->
+</div>
+<!-- ================================================================= -->
+
+<!-- ================================================================= -->
+<!-- 1. AUTHENTICATION SECTION (Displayed when logged out) -->
+<!-- ================================================================= -->
+<div id="mAuthSection" class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <h3>🚀 ABIANA PRO</h3>
+            <p class="mb-0 small text-white-50">Management & Accurate Status Cloud Sync</p>
+        </div>
+
+        <div class="auth-nav-tabs">
+            <button id="mTabLogin" class="auth-nav-tab active">لاگ ان / Sign In</button>
+            <button id="mTabSignup" class="auth-nav-tab">نیا اکاؤنٹ / Create Account</button>
+        </div>
+
+        <div class="auth-body">
+            <div id="mAuthAlert" class="alert alert-danger py-2 small mb-3 d-none"></div>
+
+            <form id="mAuthForm">
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">ای میل ایڈریس / Email Address</label>
+                    <input type="email" id="mAuthEmail" class="form-control" placeholder="patwari@example.com" required autocomplete="username">
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">پاس ورڈ / Password</label>
+                    <div class="input-group">
+                        <input type="password" id="mAuthPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+                        <button class="btn btn-outline-secondary" type="button" id="mTogglePassword">👁️</button>
+                    </div>
+                    <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                </div>
+
+                <button type="submit" id="mBtnAuthSubmit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
+                    <span id="mAuthSpinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
+                    <span>لاگ ان کریں / Sign In</span>
+                </button>
+            </form>
+
+            <div class="mt-3 text-center border-top pt-2">
+                <small class="text-muted">
+                    🔒 لاگ ان کے بعد آپ کا محفوظ شدہ ابیانہ ڈیٹا اور ایکسل سنک فعال ہو جائے گا
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- 2. MAIN MANAGEMENT DASHBOARD (Displayed when logged in) -->
+<!-- ================================================================= -->
+<div id="mAppSection" class="container-fluid mt-2 d-none">
+    <div class="row">
+        <!-- Sidebar -->
+        <div class="col-md-3 no-print">
+            <div class="card p-3 border-start border-4 border-primary shadow-sm stat-card">
+                <h6 class="fw-bold text-primary border-bottom pb-2 d-flex justify-content-between align-items-center">
+                    <span>COLLECTION DASHBOARD</span>
+                    <span class="badge bg-success-subtle text-success small">Cloud Live</span>
+                </h6>
+                <div class="row g-2">
+                    <div class="col-6 small text-muted">Total Bills:</div>
+                    <div id="mStatTotal" class="col-6 fw-bold text-end">0</div>
+                    
+                    <div class="col-6 small text-muted text-success">Paid Bills:</div>
+                    <div id="mStatPaid" class="col-6 fw-bold text-success text-end">0</div>
+
+                    <div class="col-6 small text-muted text-danger">Unpaid Bills:</div>
+                    <div id="mStatUnpaid" class="col-6 fw-bold text-danger text-end">0</div>
+
+                    <div class="col-6 small text-muted">Recovery %:</div>
+                    <div id="mStatRecovery" class="col-6 fw-bold text-primary text-end">0%</div>
+
+                    <div class="col-12 mt-2 pt-2 border-top">
+                        <div id="mStatAmount" class="fw-bold text-primary fs-5">PKR 0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Mismatch Box -->
+            <div id="mismatchCard" class="card p-3 mismatch-box d-none shadow-sm">
+                <h6 class="fw-bold mb-1">⚠️ <span id="mismatchCount">0</span> Mismatches</h6>
+                <p class="small mb-2">وہ کھاتے جو ایکسل میں ہیں مگر ڈیٹا بیس میں نہیں ملے۔</p>
+                <button class="btn btn-dark btn-sm w-100 fw-bold" onclick="downloadMismatches()">📥 Download List</button>
+            </div>
+
+            <!-- Actions Card -->
+            <div class="card p-3 shadow-sm">
+                <button class="btn btn-primary btn-sm w-100 fw-bold mb-2 shadow-sm" data-bs-toggle="modal" data-bs-target="#addModal">
+                    + Add Consumer (نیا اندراج)
+                </button>
+                <button class="btn btn-outline-danger btn-sm w-100 fw-bold" onclick="mClearAll()">
+                    🗑️ Clear All Cloud Records
+                </button>
+            </div>
+
+            <!-- ================================================================= -->
+            <!-- ADSTERRA SIDEBAR AD PLACEHOLDER (300x250 Medium Rectangle) -->
+            <!-- Instructions: Paste your Adsterra sidebar banner code between the comment tags below -->
+            <div class="adsterra-sidebar-ad my-3 text-center no-print">
+                <!-- START: Adsterra Code Here -->
+                <div class="adsterra-placeholder adsterra-sidebar-banner d-flex flex-column align-items-center justify-content-center">
+                    <span class="badge bg-secondary mb-2">📢 ADSTERRA BANNER (300x250)</span>
+                    <small class="text-muted">Paste your Adsterra 300x250 ad script code here</small>
+                </div>
+                <!-- END: Adsterra Code Here -->
+            </div>
+            <!-- ================================================================= -->
+        </div>
+
+        <!-- Main Content -->
+        <div class="col-md-9">
+            <!-- Sync From Excel Card -->
+            <div class="card p-4 no-print border-2 border-dashed shadow-sm">
+                <div class="text-center mb-3">
+                    <h5 class="fw-bold text-success">📤 SYNC FROM EXCEL (کلاؤڈ سنکرونائزیشن)</h5>
+                    <p class="text-muted small mb-0">کھاتہ نمبر (کالم D) اور اسٹیٹس (کالم O) میچ کیا جائے گا اور کلاؤڈ ڈیٹا بیس خودکار اپڈیٹ ہوگا۔</p>
+                </div>
+                <div class="input-group">
+                    <input type="file" id="mExcelFile" class="form-control" accept=".xlsx, .xls, .csv">
+                    <button class="btn btn-success fw-bold px-4 px-md-5" id="btnProcessExcel">SYNC NOW</button>
+                </div>
+                <div class="progress mt-2 d-none" id="excelSyncProgress" style="height: 6px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 100%"></div>
+                </div>
+            </div>
+
+            <!-- ================================================================= -->
+            <!-- ADSTERRA IN-CONTENT BANNER PLACEHOLDER (728x90 or 468x60) -->
+            <!-- Instructions: Paste your Adsterra in-content banner script below -->
+            <div class="adsterra-banner-container text-center no-print my-2">
+                <!-- START: Adsterra Code Here -->
+                <div class="adsterra-placeholder d-flex flex-column align-items-center justify-content-center py-2" style="min-height: 60px;">
+                    <span class="badge bg-secondary mb-1">📢 ADSTERRA BANNER (Responsive)</span>
+                    <small class="text-muted">Paste your Adsterra horizontal banner code here</small>
+                </div>
+                <!-- END: Adsterra Code Here -->
+            </div>
+            <!-- ================================================================= -->
+
+            <!-- Search and Filter Bar -->
+            <div class="d-flex flex-wrap gap-2 mb-3 no-print mt-2">
+                <input type="text" id="mSearchInput" class="form-control border-primary shadow-sm" style="flex: 1; min-width: 200px;" placeholder="سرچ کریں: نام، کھاتہ، PSID...">
+                <select id="mStatusFilter" class="form-select shadow-sm" style="width: 180px;">
+                    <option value="all">تمام ریکارڈز (All)</option>
+                    <option value="paid">صرف ادا شدہ (Paid Only)</option>
+                    <option value="unpaid">غیر ادا شدہ (Unpaid Only)</option>
+                </select>
+                <button class="btn btn-dark fw-bold px-4 shadow-sm" onclick="window.print()">🖨️ PRINT</button>
+            </div>
+
+            <!-- Table Wrapper -->
+            <div class="table-wrapper shadow-sm mt-2">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 50px;">SR</th>
+                            <th>PSID</th>
+                            <th>Khata</th>
+                            <th>Consumer Name</th>
+                            <th>Father Name</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                            <th class="no-print" style="width: 70px;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mTableBody"></tbody>
+                </table>
+            </div>
+
+            <!-- Footer note -->
+            <div class="text-center text-muted mt-3 small no-print pb-3">
+                <span>Abiana Management Pro v4.5 © 2026 - Cloud Storage by Firebase Firestore</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Add New Consumer -->
+<div class="modal fade" id="addModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">+ نیا کھاتہ دار شامل کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">کھاتہ نمبر / Khata No *</label>
+                    <input type="text" id="newKhata" class="form-control" placeholder="مثال: 12">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">کھاتہ دار کا نام / Consumer Name *</label>
+                    <input type="text" id="newName" class="form-control" placeholder="مثال: محمد احمد">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">ولدیت / Father Name</label>
+                    <input type="text" id="newFather" class="form-control" placeholder="مثال: علی محمد">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">PSID نمبر</label>
+                    <input type="text" id="newPsid" class="form-control" placeholder="17 ہندسوں کا PSID">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">رقم / Amount (PKR)</label>
+                    <input type="number" id="newAmount" class="form-control" placeholder="مثال: 1500">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" onclick="addNewConsumer()">کلاؤڈ پر محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Essential External Libraries (CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<!-- Management Controller Module (Unified Static App Script) -->
+<script type="module" src="js/app.js"></script>
+
+</body>
+</html>

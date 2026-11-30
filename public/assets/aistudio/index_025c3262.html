@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ABIANA PRO v3.8 - High Performance Extractor</title>
+    
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    
+    <style>
+        /* Professional UI Styling */
+        :root {
+            --primary-color: #0d6efd;
+            --secondary-color: #6c757d;
+            --success-color: #198754;
+            --bg-light: #f0f2f5;
+        }
+
+        body { 
+            background-color: var(--bg-light); 
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+            color: #333;
+        }
+
+        /* Navbar & Header */
+        .navbar { 
+            background-color: var(--primary-color) !important; 
+            position: sticky; 
+            top: 0; 
+            z-index: 2000; 
+            border-bottom: 4px solid #084298;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+        }
+
+        .navbar-brand { font-weight: 800; letter-spacing: 1px; }
+
+        /* Sidebar & Cards */
+        .card { 
+            border-radius: 15px; 
+            border: none; 
+            box-shadow: 0 4px 15px rgba(0,0,0,0.06); 
+            margin-bottom: 1.5rem;
+            transition: transform 0.2s;
+        }
+
+        .sidebar-sticky { position: sticky; top: 80px; }
+
+        /* PDF Upload Zone */
+        .drop-zone { 
+            border: 2px dashed var(--primary-color); 
+            padding: 30px; 
+            text-align: center; 
+            background: #fff; 
+            cursor: pointer; 
+            border-radius: 12px; 
+            transition: all 0.3s ease;
+        }
+
+        .drop-zone:hover { background: #eef4ff; border-color: #084298; }
+        .drop-zone p { font-weight: 600; color: var(--primary-color); margin-bottom: 5px; }
+
+        /* Dashboard Statistics */
+        .stat-card { border-left: 6px solid var(--primary-color); }
+        .stat-label { font-size: 0.75rem; font-weight: 700; color: #6c757d; text-transform: uppercase; letter-spacing: 0.5px; }
+        .stat-value { font-size: 1.2rem; font-weight: 800; color: #212529; }
+        .stat-dupe { color: #dc3545; }
+        .stat-amount { color: var(--primary-color); }
+
+        /* Main Table with Sticky Header */
+        .table-wrapper { 
+            max-height: 75vh; 
+            overflow-y: auto; 
+            background: #fff; 
+            border-radius: 12px; 
+            border: 1px solid #dee2e6;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.05);
+        }
+
+        table { border-collapse: separate; border-spacing: 0; width: 100%; }
+        
+        thead th { 
+            position: sticky; 
+            top: 0; 
+            background-color: #f8f9fa !important; 
+            z-index: 100; 
+            padding: 15px !important;
+            color: var(--primary-color); 
+            font-weight: 700;
+            white-space: nowrap; 
+            border-bottom: 2px solid #dee2e6 !important;
+        }
+
+        tbody td { padding: 12px 15px !important; vertical-align: middle; border-bottom: 1px solid #f1f1f1; }
+        tr:hover { background-color: #f8fbff; }
+        
+        th.sortable { cursor: pointer; }
+        th.sortable:hover { background: #eef4ff !important; }
+        th.sortable::after { content: ' ⇅'; font-size: 0.8em; opacity: 0.4; }
+
+        /* Buttons & Actions */
+        .btn-action { font-weight: 700; border-radius: 8px; padding: 8px 15px; transition: 0.3s; }
+        .btn-manage { background-color: #0d6efd; color: white; border: none; }
+        .btn-manage:hover { background-color: #0b5ed7; box-shadow: 0 4px 10px rgba(13, 110, 253, 0.3); }
+
+        /* PRINT STYLING FIX */
+        @media print {
+            @page { margin: 0.5cm; }
+            body { font-size: 10px !important; background: white !important; }
+            .no-print, .navbar, .btn, .drop-zone, .sidebar-sticky, .input-group, .card-header, th:last-child, td:last-child { 
+                display: none !important; 
+            }
+            .col-md-9 { width: 100% !important; flex: 0 0 100% !important; max-width: 100% !important; }
+            .table-wrapper { max-height: none !important; overflow: visible !important; border: none !important; }
+            table { width: 100% !important; border-collapse: collapse !important; }
+            th, td { 
+                padding: 4px !important; 
+                font-size: 9px !important; 
+                border: 1px solid #ccc !important; 
+                word-break: break-all;
+            }
+            th { background-color: #eee !important; color: black !important; }
+            #reportHeader { display: block !important; text-align: center; margin-bottom: 10px; }
+            h2 { font-size: 18px !important; margin: 0 !important; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- Navigation Header -->
+<nav class="navbar navbar-dark shadow-sm mb-4 no-print">
+    <div class="container-fluid">
+        <span class="navbar-brand fw-bold">
+            🚀 ABIANA PRO v3.8 EXTRACTOR
+            <span style="font-size: 15px; font-weight: 900; margin-left: 25px; color: #FFD700; vertical-align: middle; text-transform: uppercase;">
+                Create by Muhammad Majid Khan 03415611687
+            </span>
+        </span>
+        <div class="d-flex gap-2">
+            <button class="btn btn-warning btn-sm fw-bold px-4" id="btnUndo">↩ UNDO</button>
+            <button class="btn btn-light btn-sm px-4 fw-bold" id="btnRedo" disabled>REDO</button>
+        </div>
+    </div>
+</nav>
+
+<div class="container-fluid px-4">
+    <div class="row">
+        
+        <!-- Sidebar Section (col-md-3) -->
+        <div class="col-md-3 no-print">
+            <div class="sidebar-sticky">
+                
+                <!-- Upload Box -->
+                <div class="card p-3 shadow-sm mb-3">
+                    <div id="dropZone" class="drop-zone">
+                        <p>ڈریگ کریں یا کلک کریں</p>
+                        <small class="text-muted">پنجاب ابیانہ پی ڈی ایف فائل</small>
+                        <input type="file" id="pdfInput" accept="application/pdf" class="form-control form-control-sm mt-3">
+                    </div>
+                    <button id="btnProcess" class="btn btn-primary w-100 mt-3 fw-bold py-2 shadow-sm" disabled>FETCH PDF DATA</button>
+                    
+                    <!-- Processing Progress Bar -->
+                    <div class="progress mt-3 d-none" id="mainProgress" style="height: 10px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <!-- Live Dashboard Card -->
+                <div class="card stat-card p-3 mb-3">
+                    <div class="fw-bold border-bottom mb-3 pb-2 text-primary d-flex justify-content-between">
+                        <span>LIVE DASHBOARD</span>
+                        <small>v3.8</small>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <div class="stat-label">Total Bills</div>
+                            <div id="statTotal" class="stat-value">0</div>
+                        </div>
+                        <div class="col-6">
+                            <div class="stat-label text-danger">Duplicates</div>
+                            <div id="statDupes" class="stat-value stat-dupe">0</div>
+                        </div>
+                        <div class="col-12 mt-2 border-top pt-2">
+                            <div class="stat-label text-primary">Total Collection (Within)</div>
+                            <div id="statTotalAmount" class="stat-value stat-amount">0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Column Selection Card -->
+                <div class="card p-3 mb-3">
+                    <div class="fw-bold border-bottom mb-2 pb-1">COLUMN SELECTION</div>
+                    <div id="columnToggles" class="row g-2">
+                        <div class="col-6 small"><input type="checkbox" checked id="toggle-psid"> PSID</div>
+                        <div class="col-6 small"><input type="checkbox" checked id="toggle-khata"> Khata</div>
+                        <div class="col-6 small"><input type="checkbox" checked id="toggle-name"> Name</div>
+                        <div class="col-6 small"><input type="checkbox" checked id="toggle-father"> Father</div>
+                        <div class="col-6 small"><input type="checkbox" checked id="toggle-within"> Within</div>
+                        <div class="col-6 small"><input type="checkbox" checked id="toggle-after"> After</div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+        <!-- Main Content Section (col-md-9) -->
+        <div class="col-md-9">
+            <div class="card shadow-sm border-0 overflow-hidden">
+                
+                <!-- Action Bar -->
+                <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-3 py-3 no-print">
+                    <div class="input-group" style="max-width: 400px;">
+                        <span class="input-group-text bg-light border-primary">🔎</span>
+                        <input type="text" id="tableSearch" class="form-control border-primary" placeholder="تلاش کریں: نام، کھاتہ، PSID یا ولدیت...">
+                    </div>
+                    
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-success btn-sm btn-action px-3" id="exportExcel">Excel</button>
+                        <button class="btn btn-manage btn-sm btn-action px-3 shadow-sm" id="btnManageStatus">Abiana paid/unpaid status</button>
+                        <button class="btn btn-info btn-sm text-white btn-action px-3" id="makeReport">Report</button>
+                        <button class="btn btn-danger btn-sm btn-action px-3" id="btnClear">Clear All</button>
+                    </div>
+                </div>
+
+                <div class="card-body p-0">
+                    <div id="reportHeader" class="d-none p-4 text-center">
+                        <h2 class="text-primary">Punjab Abiana Collection System</h2>
+                        <p class="fw-bold">Detailed Recovery & Consumer Report | Date: <span id="reportDateDisplay"></span></p>
+                        <hr>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table class="table table-hover table-sm mb-0" id="mainTable">
+                            <thead>
+                                <tr id="tableHeadRow">
+                                    <th style="width: 50px;">SR</th>
+                                    <th class="sortable" data-col="psid">PSID Number</th>
+                                    <th class="sortable" data-col="khata">Khata No</th>
+                                    <th class="sortable" data-col="name">Consumer Name</th>
+                                    <th class="sortable" data-col="father">Father Name</th>
+                                    <th class="sortable" data-col="amount">Within Due</th>
+                                    <th class="sortable" data-col="late">After Due</th>
+                                    <th class="no-print" style="width: 80px;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <p class="text-center text-muted mt-3 small no-print">Abiana Pro v3.8 © 2024 - Local Browser Storage</p>
+        </div>
+    </div>
+</div>
+
+<!-- Essential Libraries -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="js/extractor.js"></script>
+<script src="js/app.js"></script>
+
+<script>
+    // --- EXCEL PSID FIX & NO ACTION COLUMN ---
+    document.getElementById('exportExcel').addEventListener('click', function() {
+        const table = document.getElementById("mainTable");
+        const rows = table.querySelectorAll("tr");
+        let excelData = [];
+        rows.forEach(row => {
+            let rowData = [];
+            const cols = row.querySelectorAll("th, td");
+            for (let i = 0; i < cols.length - 1; i++) {
+                let cellVal = cols[i].innerText.trim();
+                if (i === 1 && cellVal.length > 10) rowData.push({ v: cellVal, t: 's' });
+                else rowData.push(cellVal);
+            }
+            excelData.push(rowData);
+        });
+        const ws = XLSX.utils.aoa_to_sheet(excelData);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "AbianaData");
+        XLSX.writeFile(wb, "Abiana_Sheet.xlsx");
+    });
+
+    // --- REPORT PRINT FIX ---
+    document.getElementById('makeReport').addEventListener('click', function() {
+        document.getElementById('reportDateDisplay').innerText = new Date().toLocaleDateString('en-GB');
+        window.print();
+    });
+
+    // --- CLEAR ALL FIX ---
+    document.getElementById('btnClear').addEventListener('click', function() {
+        if(confirm("کیا آپ سارا ڈیٹا صاف کرنا چاہتے ہیں؟")) {
+            localStorage.clear();
+            location.reload();
+        }
+    });
+
+    // --- MANAGEMENT BRIDGE ---
+    document.getElementById('btnManageStatus').addEventListener('click', function() {
+        if (typeof billData !== 'undefined' && billData.length > 0) {
+            localStorage.setItem('abiana_master_data', JSON.stringify(billData));
+            window.open('management.html', '_blank');
+        } else {
+            alert("پہلے ڈیٹا حاصل کریں!");
+        }
+    });
+
+    // --- EMERGENCY ACTIVATOR ---
+    document.getElementById('pdfInput').addEventListener('change', function() {
+        if(this.files.length > 0) document.getElementById('btnProcess').disabled = false;
+    });
+</script>
+
+</body>
+</html>
