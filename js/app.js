@@ -191,22 +191,47 @@ function setupAuth() {
         };
     });
 
-    // Observer for session
+    // Observer for session (Strict Gatekeeper Logic)
     onAuthStateChanged(auth, async (user) => {
         const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
         const authSections = document.querySelectorAll('#authSection, #mAuthSection');
         const mainAppSections = document.querySelectorAll('#mainAppSection, #mAppSection');
+        const navbars = document.querySelectorAll('#mainNavbar, .navbar-custom');
+        const topAds = document.querySelectorAll('#topBannerAd, #mTopBannerAd');
         const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
 
         if (user) {
             currentUser = user;
+
+            // 1. Hide the login/signup authentication card
+            authSections.forEach(el => {
+                el.classList.add('d-none');
+                el.classList.remove('fade-in');
+            });
+
+            // 2. Smoothly reveal navigation header, workspace, dashboards, and tables
+            navbars.forEach(nav => {
+                nav.classList.remove('d-none');
+                nav.classList.add('fade-in');
+            });
+
+            mainAppSections.forEach(el => {
+                el.classList.remove('d-none');
+                el.classList.add('fade-in');
+            });
+
+            topAds.forEach(el => {
+                el.classList.remove('d-none');
+                el.classList.add('fade-in');
+            });
+
             userEmailDisplays.forEach(el => {
                 el.innerText = `👤 ${user.email}`;
                 el.classList.remove('d-none');
             });
+
             activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
-            authSections.forEach(el => el.classList.add('d-none'));
-            mainAppSections.forEach(el => el.classList.remove('d-none'));
+
             setCloudStatus("Cloud Synced 🟢");
             await loadBillsFromFirestore(user.uid);
         } else {
@@ -214,13 +239,36 @@ function setupAuth() {
             billData = [];
             historyStack = [];
             redoStack = [];
+
+            // STRICT GATEKEEPER: Hide entire navigation menu, workspace, tables, dashboards, and ads completely
+            navbars.forEach(nav => {
+                nav.classList.add('d-none');
+                nav.classList.remove('fade-in');
+            });
+
+            mainAppSections.forEach(el => {
+                el.classList.add('d-none');
+                el.classList.remove('fade-in');
+            });
+
+            topAds.forEach(el => {
+                el.classList.add('d-none');
+                el.classList.remove('fade-in');
+            });
+
             activeLogoutBtns.forEach(btn => btn.classList.add('d-none'));
+
             userEmailDisplays.forEach(el => {
                 el.innerText = '';
                 el.classList.add('d-none');
             });
-            authSections.forEach(el => el.classList.remove('d-none'));
-            mainAppSections.forEach(el => el.classList.add('d-none'));
+
+            // ONLY show the clean Login/Signup authentication card
+            authSections.forEach(el => {
+                el.classList.remove('d-none');
+                el.classList.add('fade-in');
+            });
+
             renderCurrentPageTable([]);
         }
     });
