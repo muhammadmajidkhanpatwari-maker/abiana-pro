@@ -33,6 +33,7 @@ import {
     deleteDoc,
     writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initPhoneAndRecovery, updateVerifyPhoneButtonUI } from "./phone_recovery.js";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -64,6 +65,7 @@ let lastReportData = null;
 let authMode = 'login';
 let currentEditingMappingId = null;
 let currentEditingMouzaMasterIdx = -1;
+let isPhoneRecoveryInProgress = false;
 
 const ADSTERRA_SMARTLINK_URL = "https://araplhn.org/4/efc5a3e687f204fd9eace60139353a93";
 
@@ -387,36 +389,15 @@ function setupAuth() {
         };
     }
 
-    const btnForgot = document.getElementById('wbBtnForgotPassword');
-    if (btnForgot && emailInput) {
-        btnForgot.onclick = async () => {
-            const email = (emailInput.value || '').trim();
-            if (!email) {
-                emailInput.focus();
-                showAuthAlert("پاس ورڈ ری سیٹ کرنے کے لیے پہلے اوپر اپنا Gmail / ای میل ایڈریس درج کریں۔", "warning");
-                return;
-            }
-            btnForgot.disabled = true;
-            hideAuthAlert();
-            try {
-                await sendPasswordResetEmail(auth, email);
-                showAuthAlert(`✅ پاس ورڈ ری سیٹ لنک آپ کے Gmail (${email}) پر بھیج دیا گیا ہے! براہ کرم اپنا Inbox یا Spam فولڈر چیک کریں۔`, "success");
-            } catch (err) {
-                console.error("Password reset error:", err);
-                let msg = err.message;
-                if (err.code === 'auth/invalid-email') {
-                    msg = "براہ کرم درست ای میل ایڈریس درج کریں / Invalid email address.";
-                } else if (err.code === 'auth/user-not-found') {
-                    msg = "اس ای میل پر کوئی اکاؤنٹ موجود نہیں ہے / No account found.";
-                } else if (err.code === 'auth/too-many-requests') {
-                    msg = "کچھ دیر بعد دوبارہ کوشش کریں / Too many requests.";
-                }
-                showAuthAlert(msg, "danger");
-            } finally {
-                btnForgot.disabled = false;
-            }
-        };
-    }
+    initPhoneAndRecovery({
+        auth,
+        db,
+        verifyBtnId: 'wbBtnVerifyPhone',
+        forgotBtnId: 'wbBtnForgotPassword',
+        loginEmailInputId: 'wbAuthEmail',
+        onLoginScreenMessage: (msg, type) => showAuthAlert(msg, type),
+        onRecoveryStateChange: (active) => { isPhoneRecoveryInProgress = active; }
+    });
 
     if (form) {
         form.onsubmit = async (e) => {
@@ -502,16 +483,25 @@ function setupAuth() {
     }
 
     onAuthStateChanged(auth, async (user) => {
+        if (isPhoneRecoveryInProgress) return;
+        const verifyBtn = document.getElementById('wbBtnVerifyPhone');
+
         if (user) {
             currentUser = user;
             localStorage.setItem('abiana_logged_in', 'true');
-            localStorage.setItem('abiana_user_email', user.email);
+            localStorage.setItem('abiana_user_email', user.email || '');
 
             let role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
+            let savedPhone = localStorage.getItem(`abiana_user_phone_${user.uid}`) || '';
             try {
                 const uDoc = await getDoc(doc(db, "users", user.uid));
-                if (uDoc.exists() && uDoc.data().role) {
-                    role = uDoc.data().role;
+                if (uDoc.exists()) {
+                    const data = uDoc.data();
+                    if (data.role) role = data.role;
+                    if (data.phoneNumber) {
+                        savedPhone = data.phoneNumber;
+                        localStorage.setItem(`abiana_user_phone_${user.uid}`, savedPhone);
+                    }
                 }
             } catch(e) {}
 
@@ -526,15 +516,18 @@ function setupAuth() {
             document.getElementById('wbMainSection')?.classList.remove('d-none');
             document.getElementById('wbAuthSection')?.classList.add('d-none');
 
+            updateVerifyPhoneButtonUI(verifyBtn, user, savedPhone);
+
             const emailEl = document.getElementById('wbUserEmailDisplay');
             if (emailEl) {
-                emailEl.innerText = `👤 ${user.email}`;
+                emailEl.innerText = `👤 ${user.email || user.phoneNumber || ''}`;
                 emailEl.classList.remove('d-none');
             }
 
             setCloudStatus("Cloud Synced 🟢");
             syncFromFirestore();
         } else {
+            updateVerifyPhoneButtonUI(verifyBtn, null, '');
             applyLoggedOutUI();
         }
     });

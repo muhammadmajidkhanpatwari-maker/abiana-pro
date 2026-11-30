@@ -34,6 +34,7 @@ import {
     writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { initWasilBakiModule } from "./wasil_baki.js";
+import { initPhoneAndRecovery, updateVerifyPhoneButtonUI } from "./phone_recovery.js";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -61,6 +62,7 @@ let redoStack = [];
 let currentSort = { col: '', dir: 'asc' };
 let authMode = 'login';
 let mMismatchList = [];
+let isPhoneRecoveryInProgress = false;
 
 // Column definitions for Extractor table
 const columns = [
@@ -214,36 +216,20 @@ function setupAuth() {
         };
     }
 
-    const btnForgotPassword = document.getElementById('btnForgotPassword') || document.getElementById('mBtnForgotPassword');
-    if (btnForgotPassword && authEmail) {
-        btnForgotPassword.onclick = async () => {
-            const email = (authEmail.value || '').trim();
-            if (!email) {
-                authEmail.focus();
-                showAuthAlert("پاس ورڈ ری سیٹ کرنے کے لیے پہلے اوپر اپنا Gmail / ای میل ایڈریس درج کریں۔", "warning");
-                return;
-            }
-            btnForgotPassword.disabled = true;
-            hideAuthAlert();
-            try {
-                await sendPasswordResetEmail(auth, email);
-                showAuthAlert(`✅ پاس ورڈ ری سیٹ لنک آپ کے Gmail (${email}) پر بھیج دیا گیا ہے! براہ کرم اپنا Inbox یا Spam فولڈر چیک کریں۔`, "success");
-            } catch (err) {
-                console.error("Password reset error:", err);
-                let msg = err.message;
-                if (err.code === 'auth/invalid-email') {
-                    msg = "براہ کرم درست ای میل ایڈریس درج کریں / Please enter a valid email address.";
-                } else if (err.code === 'auth/user-not-found') {
-                    msg = "اس ای میل پر کوئی اکاؤنٹ رجسٹرڈ نہیں ہے / No account found for this email.";
-                } else if (err.code === 'auth/too-many-requests') {
-                    msg = "براہ کرم کچھ دیر بعد دوبارہ کوشش کریں / Too many requests, try again later.";
-                }
-                showAuthAlert(msg, "danger");
-            } finally {
-                btnForgotPassword.disabled = false;
-            }
-        };
+    const verifyPhoneBtn = document.getElementById('btnVerifyPhone') || document.getElementById('mBtnVerifyPhone');
+    if (isLocalLoggedIn && verifyPhoneBtn) {
+        verifyPhoneBtn.classList.remove('d-none');
     }
+
+    initPhoneAndRecovery({
+        auth,
+        db,
+        verifyBtnId: document.getElementById('btnVerifyPhone') ? 'btnVerifyPhone' : 'mBtnVerifyPhone',
+        forgotBtnId: document.getElementById('btnForgotPassword') ? 'btnForgotPassword' : 'mBtnForgotPassword',
+        loginEmailInputId: document.getElementById('authEmail') ? 'authEmail' : 'mAuthEmail',
+        onLoginScreenMessage: (msg, type) => showAuthAlert(msg, type),
+        onRecoveryStateChange: (active) => { isPhoneRecoveryInProgress = active; }
+    });
 
     if (authForm) {
         authForm.onsubmit = async (e) => {
@@ -354,28 +340,36 @@ function setupAuth() {
 
     // Observer for session (Smart Instant Session Synchronization)
     onAuthStateChanged(auth, async (user) => {
+        if (isPhoneRecoveryInProgress) return;
         const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
         const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
+        const verifyPhoneBtns = document.querySelectorAll('#btnVerifyPhone, #mBtnVerifyPhone');
 
         if (user) {
             currentUser = user;
             localStorage.setItem('abiana_logged_in', 'true');
-            localStorage.setItem('abiana_user_email', user.email);
+            localStorage.setItem('abiana_user_email', user.email || '');
             document.documentElement.classList.add('auth-logged-in');
             document.documentElement.classList.remove('auth-logged-out');
 
             userEmailDisplays.forEach(el => {
-                el.innerText = `👤 ${user.email}`;
+                el.innerText = `👤 ${user.email || user.phoneNumber || ''}`;
                 el.classList.remove('d-none');
             });
             activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
 
-            // Fetch and enforce user role from Firestore
+            // Fetch and enforce user role & verified phone from Firestore
             let role = localStorage.getItem('abiana_user_role') || 'patwari';
+            let savedPhone = localStorage.getItem(`abiana_user_phone_${user.uid}`) || '';
             try {
                 const userDocSnap = await getDoc(doc(db, "users", user.uid));
-                if (userDocSnap.exists() && userDocSnap.data().role) {
-                    role = userDocSnap.data().role;
+                if (userDocSnap.exists()) {
+                    const data = userDocSnap.data();
+                    if (data.role) role = data.role;
+                    if (data.phoneNumber) {
+                        savedPhone = data.phoneNumber;
+                        localStorage.setItem(`abiana_user_phone_${user.uid}`, savedPhone);
+                    }
                 } else {
                     await setDoc(doc(db, "users", user.uid), {
                         email: user.email,
@@ -385,6 +379,11 @@ function setupAuth() {
             } catch(e) {
                 console.warn("User role fetch error:", e);
             }
+
+            verifyPhoneBtns.forEach(btn => {
+                btn.classList.remove('d-none');
+                updateVerifyPhoneButtonUI(btn, user, savedPhone);
+            });
 
             localStorage.setItem('abiana_user_role', role);
             applyRoleUI(role);
@@ -414,6 +413,7 @@ function setupAuth() {
             document.documentElement.classList.add('auth-logged-out');
 
             activeLogoutBtns.forEach(btn => btn.classList.add('d-none'));
+            verifyPhoneBtns.forEach(btn => btn.classList.add('d-none'));
             userEmailDisplays.forEach(el => {
                 el.innerText = '';
                 el.classList.add('d-none');

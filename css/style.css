@@ -634,24 +634,40 @@ html.auth-logged-out #wbAuthSection {
 /* Compact Village / Mouza Directory Table (Fits all columns cleanly on screen) */
 .mouza-directory-table {
     width: 100%;
-    table-layout: auto;
+}
+@media (min-width: 992px) {
+    .mouza-directory-table {
+        table-layout: fixed;
+    }
 }
 .mouza-directory-table thead th {
-    padding: 6px 5px !important;
-    font-size: 0.75rem !important;
+    padding: 5px 3px !important;
+    font-size: 0.72rem !important;
     white-space: normal !important;
-    line-height: 1.25;
+    line-height: 1.2;
     vertical-align: middle;
+    word-break: break-word;
 }
 .mouza-directory-table tbody td {
-    padding: 5px 5px !important;
-    font-size: 0.78rem !important;
+    padding: 4px 3px !important;
+    font-size: 0.73rem !important;
     vertical-align: middle;
-    line-height: 1.25;
+    line-height: 1.2;
+    white-space: normal !important;
+    word-break: break-word;
+}
+.mouza-directory-table .badge {
+    white-space: normal !important;
+    word-break: break-word;
+    line-height: 1.2;
+    font-size: 0.67rem !important;
+    display: inline-block;
+    max-width: 100%;
+    padding: 3px 4px;
 }
 .mouza-directory-table .btn-sm {
-    padding: 1px 6px !important;
-    font-size: 0.72rem !important;
+    padding: 1px 5px !important;
+    font-size: 0.7rem !important;
 }
 
 @media print {
@@ -660,3 +676,4 @@ html.auth-logged-out #wbAuthSection {
         display: table-cell !important;
     }
 }
+

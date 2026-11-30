@@ -66,6 +66,7 @@
 
             <div class="d-flex align-items-center flex-wrap gap-2 mt-2 mt-lg-0">
                 <span class="badge bg-warning text-dark fw-bold px-2 py-1">👑 واصل باقی نویس</span>
+                <button type="button" class="btn btn-warning btn-sm fw-bold px-2 py-1 text-dark" id="wbBtnVerifyPhone" title="فون نمبر ویریفائی کریں">📱 Verify Phone</button>
                 <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
                 <span id="wbCloudStatus" class="cloud-status-badge">
                     <span class="status-dot"></span> Cloud Ready
@@ -290,6 +291,20 @@
                 </div>
                 <div class="table-responsive">
                     <table class="table table-bordered table-hover table-sm align-middle text-center mb-0 mouza-directory-table">
+                        <colgroup>
+                            <col style="width: 3%;">
+                            <col style="width: 8%;">
+                            <col style="width: 6%;">
+                            <col style="width: 8%;">
+                            <col style="width: 13%;">
+                            <col style="width: 11%;">
+                            <col style="width: 8%;">
+                            <col style="width: 8%;">
+                            <col style="width: 8%;">
+                            <col style="width: 8%;">
+                            <col style="width: 12%;">
+                            <col style="width: 7%;">
+                        </colgroup>
                         <thead class="table-light">
                             <tr>
                                 <th>#</th>
@@ -791,6 +806,98 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
                 <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMasterMouza">محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- VERIFY PHONE NUMBER MODAL (SMS OTP Verification)                  -->
+<!-- ================================================================= -->
+<div class="modal fade" id="verifyPhoneModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title fw-bold">📱 فون نمبر ویریفائی کریں (Verify Phone Number)</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="verifyPhoneAlert" class="alert py-2 small mb-3 d-none"></div>
+                <p class="small text-muted mb-2">اپنا موبائل نمبر ویریفائی کریں تاکہ پاس ورڈ بھول جانے کی صورت میں SMS کوڈ کے ذریعے پاس ورڈ ری سیٹ ہو سکے۔</p>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold">موبائل نمبر (Mobile Number):</label>
+                    <div class="input-group">
+                        <input type="tel" dir="ltr" class="form-control fw-bold" id="verifyPhoneInput" placeholder="+923001234567">
+                        <button type="button" class="btn btn-primary fw-bold" id="btnSendPhoneOtp">📲 کوڈ بھیجیں</button>
+                    </div>
+                    <small class="text-muted" style="font-size: 0.75rem;">مثال: 03001234567 یا +923001234567</small>
+                </div>
+                <div id="verifyPhoneRecaptcha" class="mb-2"></div>
+                <div id="verifyOtpStepBox" class="d-none border-top pt-3 mt-2">
+                    <label class="form-label small fw-bold text-success">SMS میں موصول ہونے والا 6 ہندسوں کا کوڈ درج کریں:</label>
+                    <div class="input-group">
+                        <input type="text" inputmode="numeric" maxlength="6" dir="ltr" class="form-control fw-bold text-center" id="verifyOtpCodeInput" placeholder="123456">
+                        <button type="button" class="btn btn-success fw-bold" id="btnConfirmPhoneOtp">✅ تصدیق کریں</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- FORGOT PASSWORD MODAL (Phone SMS OTP & Gmail Recovery)            -->
+<!-- ================================================================= -->
+<div class="modal fade" id="forgotPasswordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">🔐 پاس ورڈ ری سیٹ (Recover Password)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="fpModalAlert" class="alert py-2 small mb-3 d-none"></div>
+
+                <ul class="nav nav-pills nav-fill mb-3" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active fw-bold small py-2" id="fpTabPhoneBtn" data-bs-toggle="pill" data-bs-target="#fpPanePhone" type="button" role="tab">📱 فون SMS کوڈ سے</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link fw-bold small py-2" id="fpTabEmailBtn" data-bs-toggle="pill" data-bs-target="#fpPaneEmail" type="button" role="tab">📧 Gmail لنک سے</button>
+                    </li>
+                </ul>
+
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="fpPanePhone" role="tabpanel">
+                        <div class="mb-2">
+                            <label class="form-label small fw-bold">ویریفائی شدہ موبائل نمبر درج کریں:</label>
+                            <div class="input-group">
+                                <input type="tel" dir="ltr" class="form-control fw-bold" id="fpPhoneInput" placeholder="+923001234567">
+                                <button type="button" class="btn btn-primary fw-bold" id="fpBtnSendOtp">📲 کوڈ بھیجیں</button>
+                            </div>
+                        </div>
+                        <div id="fpRecaptchaContainer" class="mb-2"></div>
+                        <div id="fpPhoneStep2" class="d-none border-top pt-3 mt-2">
+                            <div class="mb-2">
+                                <label class="form-label small fw-bold text-success">SMS کوڈ درج کریں (6-digit Code):</label>
+                                <input type="text" inputmode="numeric" maxlength="6" dir="ltr" class="form-control fw-bold text-center" id="fpOtpInput" placeholder="123456">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">نیا پاس ورڈ (New Password - Min 6 chars):</label>
+                                <input type="password" class="form-control fw-bold" id="fpNewPasswordInput" placeholder="••••••••">
+                            </div>
+                            <button type="button" class="btn btn-success w-100 fw-bold" id="fpBtnVerifyReset">✅ کوڈ تصدیق کر کے نیا پاس ورڈ سیٹ کریں</button>
+                        </div>
+                    </div>
+
+                    <div class="tab-pane fade" id="fpPaneEmail" role="tabpanel">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">اپنا Gmail / ای میل ایڈریس درج کریں:</label>
+                            <input type="email" dir="ltr" class="form-control fw-bold" id="fpEmailInput" placeholder="yourname@gmail.com">
+                        </div>
+                        <button type="button" class="btn btn-primary w-100 fw-bold" id="fpBtnSendEmailReset">📧 Gmail پر ری سیٹ لنک بھیجیں</button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
