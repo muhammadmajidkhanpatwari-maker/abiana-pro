@@ -191,14 +191,18 @@ function setupAuth() {
         };
     });
 
-    // Observer for session (Strict Gatekeeper Logic)
+    // Observer for session (Smart Gatekeeper & Auto-Session Logic)
     onAuthStateChanged(auth, async (user) => {
+        const authLoaders = document.querySelectorAll('#authLoading, #mAuthLoading');
         const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
         const authSections = document.querySelectorAll('#authSection, #mAuthSection');
         const mainAppSections = document.querySelectorAll('#mainAppSection, #mAppSection');
         const navbars = document.querySelectorAll('#mainNavbar, .navbar-custom');
         const topAds = document.querySelectorAll('#topBannerAd, #mTopBannerAd');
         const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
+
+        // Dismiss verification loader once Firebase checks session
+        authLoaders.forEach(el => el.classList.add('d-none'));
 
         if (user) {
             currentUser = user;

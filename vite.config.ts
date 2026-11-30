@@ -38,6 +38,7 @@ export default defineConfig(() => {
         input: {
           main: path.resolve(__dirname, 'index.html'),
           management: path.resolve(__dirname, 'management.html'),
+          notFound: path.resolve(__dirname, '404.html'),
         },
       },
     },
