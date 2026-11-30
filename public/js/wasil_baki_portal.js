@@ -33,7 +33,7 @@ import {
     deleteDoc,
     writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { initPhoneAndRecovery, updateVerifyPhoneButtonUI } from "./phone_recovery.js";
+import { initEmailPasswordRecovery } from "./phone_recovery.js";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -65,7 +65,6 @@ let lastReportData = null;
 let authMode = 'login';
 let currentEditingMappingId = null;
 let currentEditingMouzaMasterIdx = -1;
-let isPhoneRecoveryInProgress = false;
 
 const ADSTERRA_SMARTLINK_URL = "https://araplhn.org/4/efc5a3e687f204fd9eace60139353a93";
 
@@ -403,14 +402,10 @@ function setupAuth() {
         };
     }
 
-    initPhoneAndRecovery({
+    initEmailPasswordRecovery({
         auth,
-        db,
-        verifyBtnId: 'wbBtnVerifyPhone',
         forgotBtnId: 'wbBtnForgotPassword',
-        loginEmailInputId: 'wbAuthEmail',
-        onLoginScreenMessage: (msg, type) => showAuthAlert(msg, type),
-        onRecoveryStateChange: (active) => { isPhoneRecoveryInProgress = active; }
+        loginEmailInputId: 'wbAuthEmail'
     });
 
     if (form) {
@@ -499,25 +494,16 @@ function setupAuth() {
     }
 
     onAuthStateChanged(auth, async (user) => {
-        if (isPhoneRecoveryInProgress) return;
-        const verifyBtn = document.getElementById('wbBtnVerifyPhone');
-
         if (user) {
             currentUser = user;
             localStorage.setItem('abiana_logged_in', 'true');
             localStorage.setItem('abiana_user_email', user.email || '');
 
             let role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
-            let savedPhone = localStorage.getItem(`abiana_user_phone_${user.uid}`) || '';
             try {
                 const uDoc = await getDoc(doc(db, "users", user.uid));
-                if (uDoc.exists()) {
-                    const data = uDoc.data();
-                    if (data.role) role = data.role;
-                    if (data.phoneNumber) {
-                        savedPhone = data.phoneNumber;
-                        localStorage.setItem(`abiana_user_phone_${user.uid}`, savedPhone);
-                    }
+                if (uDoc.exists() && uDoc.data().role) {
+                    role = uDoc.data().role;
                 }
             } catch(e) {}
 
@@ -532,18 +518,15 @@ function setupAuth() {
             document.getElementById('wbMainSection')?.classList.remove('d-none');
             document.getElementById('wbAuthSection')?.classList.add('d-none');
 
-            updateVerifyPhoneButtonUI(verifyBtn, user, savedPhone);
-
             const emailEl = document.getElementById('wbUserEmailDisplay');
             if (emailEl) {
-                emailEl.innerText = `👤 ${user.email || user.phoneNumber || ''}`;
+                emailEl.innerText = `👤 ${user.email || ''}`;
                 emailEl.classList.remove('d-none');
             }
 
             setCloudStatus("Cloud Synced 🟢");
             syncFromFirestore();
         } else {
-            updateVerifyPhoneButtonUI(verifyBtn, null, '');
             applyLoggedOutUI();
         }
     });

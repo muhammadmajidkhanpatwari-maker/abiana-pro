@@ -34,7 +34,7 @@ import {
     writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { initWasilBakiModule } from "./wasil_baki.js";
-import { initPhoneAndRecovery, updateVerifyPhoneButtonUI } from "./phone_recovery.js";
+import { initEmailPasswordRecovery } from "./phone_recovery.js";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -62,7 +62,6 @@ let redoStack = [];
 let currentSort = { col: '', dir: 'asc' };
 let authMode = 'login';
 let mMismatchList = [];
-let isPhoneRecoveryInProgress = false;
 
 // Column definitions for Extractor table
 const columns = [
@@ -216,19 +215,10 @@ function setupAuth() {
         };
     }
 
-    const verifyPhoneBtn = document.getElementById('btnVerifyPhone') || document.getElementById('mBtnVerifyPhone');
-    if (isLocalLoggedIn && verifyPhoneBtn) {
-        verifyPhoneBtn.classList.remove('d-none');
-    }
-
-    initPhoneAndRecovery({
+    initEmailPasswordRecovery({
         auth,
-        db,
-        verifyBtnId: document.getElementById('btnVerifyPhone') ? 'btnVerifyPhone' : 'mBtnVerifyPhone',
         forgotBtnId: document.getElementById('btnForgotPassword') ? 'btnForgotPassword' : 'mBtnForgotPassword',
-        loginEmailInputId: document.getElementById('authEmail') ? 'authEmail' : 'mAuthEmail',
-        onLoginScreenMessage: (msg, type) => showAuthAlert(msg, type),
-        onRecoveryStateChange: (active) => { isPhoneRecoveryInProgress = active; }
+        loginEmailInputId: document.getElementById('authEmail') ? 'authEmail' : 'mAuthEmail'
     });
 
     if (authForm) {
@@ -340,10 +330,8 @@ function setupAuth() {
 
     // Observer for session (Smart Instant Session Synchronization)
     onAuthStateChanged(auth, async (user) => {
-        if (isPhoneRecoveryInProgress) return;
         const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
         const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
-        const verifyPhoneBtns = document.querySelectorAll('#btnVerifyPhone, #mBtnVerifyPhone');
 
         if (user) {
             currentUser = user;
@@ -353,24 +341,18 @@ function setupAuth() {
             document.documentElement.classList.remove('auth-logged-out');
 
             userEmailDisplays.forEach(el => {
-                el.innerText = `👤 ${user.email || user.phoneNumber || ''}`;
+                el.innerText = `👤 ${user.email || ''}`;
                 el.classList.remove('d-none');
             });
             activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
 
-            // Fetch and enforce user role & verified phone from Firestore
+            // Fetch and enforce user role from Firestore
             let role = localStorage.getItem('abiana_user_role') || 'patwari';
-            let savedPhone = localStorage.getItem(`abiana_user_phone_${user.uid}`) || '';
             try {
                 const userDocSnap = await getDoc(doc(db, "users", user.uid));
-                if (userDocSnap.exists()) {
-                    const data = userDocSnap.data();
-                    if (data.role) role = data.role;
-                    if (data.phoneNumber) {
-                        savedPhone = data.phoneNumber;
-                        localStorage.setItem(`abiana_user_phone_${user.uid}`, savedPhone);
-                    }
-                } else {
+                if (userDocSnap.exists() && userDocSnap.data().role) {
+                    role = userDocSnap.data().role;
+                } else if (!userDocSnap.exists()) {
                     await setDoc(doc(db, "users", user.uid), {
                         email: user.email,
                         role: role
@@ -379,11 +361,6 @@ function setupAuth() {
             } catch(e) {
                 console.warn("User role fetch error:", e);
             }
-
-            verifyPhoneBtns.forEach(btn => {
-                btn.classList.remove('d-none');
-                updateVerifyPhoneButtonUI(btn, user, savedPhone);
-            });
 
             localStorage.setItem('abiana_user_role', role);
             applyRoleUI(role);
@@ -413,7 +390,6 @@ function setupAuth() {
             document.documentElement.classList.add('auth-logged-out');
 
             activeLogoutBtns.forEach(btn => btn.classList.add('d-none'));
-            verifyPhoneBtns.forEach(btn => btn.classList.add('d-none'));
             userEmailDisplays.forEach(el => {
                 el.innerText = '';
                 el.classList.add('d-none');
