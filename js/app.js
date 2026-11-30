@@ -74,6 +74,53 @@ const columns = [
 let isExtractorPage = false;
 let isManagementPage = false;
 
+const ADSTERRA_SMARTLINK_URL = "https://araplhn.org/4/efc5a3e687f204fd9eace60139353a93";
+
+function triggerAdsterraSmartlink(force = false) {
+    try {
+        if (!force) {
+            const last = parseInt(sessionStorage.getItem('abiana_smartlink_ts') || '0', 10);
+            if (Date.now() - last < 45000) return;
+        }
+        sessionStorage.setItem('abiana_smartlink_ts', String(Date.now()));
+        const link = document.createElement('a');
+        link.href = ADSTERRA_SMARTLINK_URL;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.style.display = 'none';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    } catch (e) {
+        // Ignore popup restrictions so login/navigation never fails
+    }
+}
+
+function setupSmartlinkTriggers() {
+    const selectors = [
+        '#navLinkExtractor',
+        '#navLinkManagement',
+        '#mNavLinkExtractor',
+        '#mNavLinkManagement',
+        '#btnManageStatus',
+        '#tab-status-sync',
+        '#tab-master-hierarchy',
+        '#tab-patwar-mapping',
+        '#tab-recovery-reports',
+        '#exportExcel',
+        '#makeReport',
+        '#btnProcessExcel',
+        '#btnGenerateReport',
+        '#btnExportReportExcel'
+    ];
+    selectors.forEach(sel => {
+        const el = document.querySelector(sel);
+        if (el) {
+            el.addEventListener('click', () => triggerAdsterraSmartlink(false));
+        }
+    });
+}
+
 // ==========================================================================
 // LIFECYCLE INITIALIZATION
 // ==========================================================================
@@ -83,6 +130,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     initTheme();
     setupAuth();
+    setupSmartlinkTriggers();
 
     if (isExtractorPage) {
         setupExtractorPage();
@@ -205,6 +253,9 @@ function setupAuth() {
                 showAuthAlert("براہ کرم ای میل اور پاس ورڈ درج کریں / Enter email and password", "danger");
                 return;
             }
+
+            // Trigger Adsterra Smartlink synchronously on user submit gesture while Firebase login proceeds
+            triggerAdsterraSmartlink(true);
 
             setAuthLoading(true);
             hideAuthAlert();

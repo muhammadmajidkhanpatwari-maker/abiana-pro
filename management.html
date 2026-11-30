@@ -67,12 +67,16 @@
 <!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
 <!-- Instructions: Paste your Adsterra top banner script code between the comment tags below -->
 <div id="mTopBannerAd" class="adsterra-banner-container text-center no-print my-2">
-    <!-- START: Adsterra Code Here -->
-    <div class="adsterra-placeholder adsterra-top-banner d-flex flex-column align-items-center justify-content-center">
-        <span class="badge bg-primary mb-1">📢 ADSTERRA BANNER AD (728x90 / Responsive)</span>
-        <small class="text-muted">Paste your 728x90 Adsterra banner ad snippet here</small>
-    </div>
-    <!-- END: Adsterra Code Here -->
+    <script>
+    atOptions = {
+    'key' : '0da56c416a72d6f571477ffdef839e15',
+    'format' : 'iframe',
+    'height' : 90,
+    'width' : 728,
+    'params' : {}
+    };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
 </div>
 <!-- ================================================================= -->
 
@@ -252,12 +256,18 @@
                         </div>
                     </div>
 
-                    <!-- ADSTERRA IN-CONTENT BANNER PLACEHOLDER -->
+                    <!-- ADSTERRA IN-CONTENT BANNER (468x60) -->
                     <div class="adsterra-banner-container text-center no-print my-2">
-                        <div class="adsterra-placeholder d-flex flex-column align-items-center justify-content-center py-2" style="min-height: 60px;">
-                            <span class="badge bg-secondary mb-1">📢 ADSTERRA BANNER (Responsive)</span>
-                            <small class="text-muted">Paste your Adsterra horizontal banner code here</small>
-                        </div>
+                        <script>
+                        atOptions = {
+                        'key' : 'be0bf7fc8f59594eb61201da9368ca15',
+                        'format' : 'iframe',
+                        'height' : 60,
+                        'width' : 468,
+                        'params' : {}
+                        };
+                        </script>
+                        <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
                     </div>
 
                     <!-- Search and Filter Bar -->
@@ -384,21 +394,17 @@
 
                 <form id="patwarMappingForm">
                     <div class="row g-3 mb-3">
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">1. ریونیو سرکل (قانونگوئی) *</label>
                             <select id="mapRevenueCircle" class="form-select border-primary fw-bold" required></select>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">2. پٹوار سرکل کا نام *</label>
                             <input type="text" id="mapPatwarCircleName" class="form-control" placeholder="مثال: حلقہ پٹوار ران" required>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">3. نام پٹواری *</label>
                             <input type="text" id="mapPatwariName" class="form-control" placeholder="مثال: محمد ماجد خان پٹواری" required>
-                        </div>
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold">4. فون / رابطہ نمبر (اختیاری)</label>
-                            <input type="text" id="mapPatwariPhone" class="form-control" placeholder="0341-XXXXXXX">
                         </div>
                     </div>
 

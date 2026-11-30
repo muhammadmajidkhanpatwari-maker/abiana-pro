@@ -23,6 +23,7 @@ let currentUserId = null;
 let masterMouzas = [];
 let patwarMappings = [];
 let editingMappingId = null;
+let remissionMap = {};
 
 // Initial sample data matching user's official Excel sheet (Muzaffargarh / Kot Adu / Gujrat circle)
 const DEFAULT_SAMPLE_MOUZAS = [
@@ -65,6 +66,12 @@ export async function initWasilBakiModule(db, uid) {
     if (cachedMappings) {
         try { patwarMappings = JSON.parse(cachedMappings); } catch(e){}
     }
+
+    const cachedRemissions = localStorage.getItem('abiana_remissions');
+    if (cachedRemissions) {
+        try { remissionMap = JSON.parse(cachedRemissions); } catch(e){}
+    }
+    if (!remissionMap || typeof remissionMap !== 'object') remissionMap = {};
 
     setupEventListeners();
     updateMasterDashboardUI();
@@ -523,7 +530,6 @@ async function handleSavePatwarMapping(e) {
     const circle = (document.getElementById('mapRevenueCircle')?.value || '').trim();
     const patwarCircle = (document.getElementById('mapPatwarCircleName')?.value || '').trim();
     const patwariName = (document.getElementById('mapPatwariName')?.value || '').trim();
-    const patwariPhone = (document.getElementById('mapPatwariPhone')?.value || '').trim();
 
     if (!circle) return alert("براہ کرم ریونیو سرکل منتخب کریں!");
     if (!patwarCircle) return alert("براہ کرم پٹوار سرکل کا نام درج کریں!");
@@ -553,7 +559,6 @@ async function handleSavePatwarMapping(e) {
         revenueCircle: circle,
         patwarCircle,
         patwariName,
-        patwariPhone,
         mouzas: selectedMouzas,
         totalDemand: demand,
         totalPaid: paid,
@@ -626,7 +631,6 @@ function renderPatwarMappingsTable(searchTerm = "") {
             <td class="fw-bold text-primary">${map.patwarCircle}</td>
             <td>
                 <div class="fw-bold text-dark">👤 ${map.patwariName}</div>
-                ${map.patwariPhone ? `<small class="text-muted">📞 ${map.patwariPhone}</small>` : ''}
             </td>
             <td>
                 <div class="d-flex flex-wrap gap-1">
@@ -652,13 +656,11 @@ window.editPatwarMapping = (id) => {
     const circleSelect = document.getElementById('mapRevenueCircle');
     const circleName = document.getElementById('mapPatwarCircleName');
     const patwariName = document.getElementById('mapPatwariName');
-    const patwariPhone = document.getElementById('mapPatwariPhone');
     const btnSubmit = document.getElementById('btnSubmitMapping');
 
     if (circleSelect) circleSelect.value = item.revenueCircle;
     if (circleName) circleName.value = item.patwarCircle;
     if (patwariName) patwariName.value = item.patwariName;
-    if (patwariPhone) patwariPhone.value = item.patwariPhone || '';
     if (btnSubmit) btnSubmit.innerText = "✏️ Update Patwar Circle Mapping";
 
     renderMouzaSelectionChips();
@@ -731,24 +733,26 @@ function generateRecoveryReport() {
             }
         });
 
-        // Remission calculation placeholder (e.g. 0 by default, toggleable)
-        const pRemission = 0;
+        const remKey = `${selectedCircle}___${selectedYear}___${selectedSeason}___${map.id}`;
+        const pRemission = showRemission ? (parseFloat(remissionMap[remKey]) || 0) : 0;
+        const netUnpaid = Math.max(0, pDemand - pPaid - pRemission);
         const recoveryPct = pDemand > 0 ? ((pPaid / pDemand) * 100).toFixed(1) : "0.0";
 
         grandDemand += pDemand;
         grandPaid += pPaid;
-        grandUnpaid += pUnpaid;
+        grandUnpaid += netUnpaid;
         grandRemission += pRemission;
 
         reportRows.push({
             sr: idx + 1,
+            remKey,
             patwariName: map.patwariName,
             patwarCircle: map.patwarCircle,
-            mouzasList: map.mouzas.join('، '),
+            mouzasList: map.mouzas.join(', '),
             mouzaCount: map.mouzas.length,
             demand: pDemand,
             paid: pPaid,
-            unpaid: pUnpaid,
+            unpaid: netUnpaid,
             remission: pRemission,
             recoveryPct: `${recoveryPct}%`
         });
@@ -825,9 +829,9 @@ function renderReportView(data) {
             <th>پٹوار سرکل و موضع جات</th>
             <th style="width: 110px;">کل طلب (PKR)</th>
             <th style="width: 110px;">کل وصولی (PKR)</th>
+            ${data.showRemission ? '<th style="width: 120px;">چھوٹ / ری مشن (PKR)</th>' : ''}
             <th style="width: 110px;">بقایا جات (PKR)</th>
             <th style="width: 85px;">شرح وصولی</th>
-            ${data.showRemission ? '<th style="width: 95px;">معافی (PKR)</th>' : ''}
         </tr>
     `;
 
@@ -835,9 +839,22 @@ function renderReportView(data) {
     const tbody = reportTable.querySelector('tbody');
     tbody.innerHTML = '';
 
-    data.rows.forEach(r => {
+    data.rows.forEach((r, idx) => {
         const tr = document.createElement('tr');
         tr.className = "align-middle";
+        const remKey = r.remKey || `${data.circle}___${data.year}___${data.season}___row_${idx}`;
+        const remCell = data.showRemission ? `
+            <td class="text-end text-warning fw-bold">
+                <div class="d-flex align-items-center justify-content-end gap-1" id="wbRepRemView_${idx}">
+                    <span>${r.remission.toLocaleString()}</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 no-print" onclick="window.editWasilRemission('${remKey}', ${idx})">✏️ Edit</button>
+                </div>
+                <div class="input-group input-group-sm d-none no-print" id="wbRepRemEdit_${idx}" style="min-width: 120px;">
+                    <input type="number" min="0" step="1" class="form-control form-control-sm text-center fw-bold" id="wbRepRemInput_${idx}" value="${r.remission}">
+                    <button type="button" class="btn btn-success btn-sm px-2 fw-bold" onclick="window.saveWasilRemission('${remKey}', ${idx})">✓</button>
+                </div>
+            </td>
+        ` : '';
         tr.innerHTML = `
             <td class="text-center">${r.sr}</td>
             <td class="fw-bold">${r.patwariName}</td>
@@ -847,9 +864,9 @@ function renderReportView(data) {
             </td>
             <td class="text-end fw-bold">${r.demand.toLocaleString()}</td>
             <td class="text-end text-success fw-bold">${r.paid.toLocaleString()}</td>
+            ${remCell}
             <td class="text-end text-danger fw-bold">${r.unpaid.toLocaleString()}</td>
             <td class="text-center fw-bold badge-cell"><span class="badge ${parseFloat(r.recoveryPct) >= 50 ? 'bg-success' : 'bg-warning text-dark'}">${r.recoveryPct}</span></td>
-            ${data.showRemission ? `<td class="text-end">${r.remission.toLocaleString()}</td>` : ''}
         `;
         tbody.appendChild(tr);
     });
@@ -861,15 +878,45 @@ function renderReportView(data) {
             <td colspan="3" class="text-center fs-6">مجموعی میزان (Grand Total)</td>
             <td class="text-end fs-6">PKR ${data.grandDemand.toLocaleString()}</td>
             <td class="text-end fs-6 text-success-light">PKR ${data.grandPaid.toLocaleString()}</td>
+            ${data.showRemission ? `<td class="text-end">PKR ${data.grandRemission.toLocaleString()}</td>` : ''}
             <td class="text-end fs-6 text-danger-light">PKR ${data.grandUnpaid.toLocaleString()}</td>
             <td class="text-center fs-6">${data.overallPct}%</td>
-            ${data.showRemission ? `<td class="text-end">PKR ${data.grandRemission.toLocaleString()}</td>` : ''}
         </tr>
     `;
 
     // Scroll smoothly to report
     reportCard.scrollIntoView({ behavior: 'smooth' });
 }
+
+window.editWasilRemission = (remKey, idx) => {
+    const viewEl = document.getElementById(`wbRepRemView_${idx}`);
+    const editEl = document.getElementById(`wbRepRemEdit_${idx}`);
+    const inputEl = document.getElementById(`wbRepRemInput_${idx}`);
+    if (viewEl) viewEl.classList.add('d-none');
+    if (editEl) editEl.classList.remove('d-none');
+    if (inputEl) {
+        inputEl.focus();
+        inputEl.select();
+        inputEl.onkeydown = (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                window.saveWasilRemission(remKey, idx);
+            } else if (e.key === 'Escape') {
+                if (editEl) editEl.classList.add('d-none');
+                if (viewEl) viewEl.classList.remove('d-none');
+            }
+        };
+    }
+};
+
+window.saveWasilRemission = (remKey, idx) => {
+    const inputEl = document.getElementById(`wbRepRemInput_${idx}`);
+    const raw = parseFloat(inputEl ? inputEl.value : '0');
+    const val = isNaN(raw) || raw < 0 ? 0 : raw;
+    remissionMap[remKey] = val;
+    localStorage.setItem('abiana_remissions', JSON.stringify(remissionMap));
+    generateRecoveryReport();
+};
 
 function exportReportToExcel() {
     if (!currentGeneratedReportData || !currentGeneratedReportData.rows) {
@@ -887,9 +934,9 @@ function exportReportToExcel() {
             "پٹوار سرکل و موضع جات",
             "کل طلب (PKR)",
             "کل وصولی (PKR)",
+            ...(d.showRemission ? ["چھوٹ / ری مشن (PKR)"] : []),
             "بقایا جات (PKR)",
-            "شرح وصولی (%)",
-            ...(d.showRemission ? ["معافی (PKR)"] : [])
+            "شرح وصولی (%)"
         ]
     ];
 
@@ -900,9 +947,9 @@ function exportReportToExcel() {
             `${r.patwarCircle}: ${r.mouzasList}`,
             r.demand,
             r.paid,
+            ...(d.showRemission ? [r.remission] : []),
             r.unpaid,
-            r.recoveryPct,
-            ...(d.showRemission ? [r.remission] : [])
+            r.recoveryPct
         ]);
     });
 
@@ -912,9 +959,9 @@ function exportReportToExcel() {
         "-",
         d.grandDemand,
         d.grandPaid,
+        ...(d.showRemission ? [d.grandRemission] : []),
         d.grandUnpaid,
-        `${d.overallPct}%`,
-        ...(d.showRemission ? [d.grandRemission] : [])
+        `${d.overallPct}%`
     ]);
 
     const ws = XLSX.utils.aoa_to_sheet(excelRows);

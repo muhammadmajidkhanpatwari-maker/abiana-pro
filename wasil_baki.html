@@ -81,12 +81,16 @@
 <!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
 <!-- ================================================================= -->
 <div id="wbTopBannerAd" class="adsterra-banner-container text-center no-print my-2">
-    <!-- START: Adsterra Code Here -->
-    <div class="adsterra-placeholder adsterra-top-banner d-flex flex-column align-items-center justify-content-center">
-        <span class="badge bg-primary mb-1">📢 ADSTERRA BANNER AD (728x90 / Responsive)</span>
-        <small class="text-muted">Paste your Adsterra banner ad snippet inside this container</small>
-    </div>
-    <!-- END: Adsterra Code Here -->
+    <script>
+    atOptions = {
+    'key' : '0da56c416a72d6f571477ffdef839e15',
+    'format' : 'iframe',
+    'height' : 90,
+    'width' : 728,
+    'params' : {}
+    };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
 </div>
 
 <!-- ================================================================= -->
@@ -382,12 +386,7 @@
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label small fw-bold">2. موبائل نمبر / رابطہ (Phone - اختیاری):</label>
-                                <input type="tel" class="form-control" id="patwariPhoneInput" placeholder="0300-1234567">
-                            </div>
-
-                            <div class="mb-3">
-                                <label class="form-label small fw-bold">3. قانونگوئی / ریونیو سرکل منتخب کریں (Searchable):</label>
+                                <label class="form-label small fw-bold">2. قانونگوئی / ریونیو سرکل منتخب کریں (Searchable):</label>
                                 <div class="input-group">
                                     <input type="text" class="form-control" id="searchRevenueCircleInAssign" placeholder="سرکل تلاش کریں..." style="max-width: 140px;">
                                     <select class="form-select fw-bold border-success" id="assignRevenueCircle" required>
@@ -397,7 +396,7 @@
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label small fw-bold">4. پٹوار سرکل منتخب کریں (غیر تفویض شدہ پٹوار سرکلز):</label>
+                                <label class="form-label small fw-bold">3. پٹوار سرکل منتخب کریں (غیر تفویض شدہ پٹوار سرکلز):</label>
                                 <div class="input-group">
                                     <input type="text" class="form-control" id="searchPatwarCircleInAssign" placeholder="پٹوار سرکل تلاش..." style="max-width: 140px;">
                                     <select class="form-select fw-bold border-success" id="assignPatwarCircle" required>
@@ -438,7 +437,6 @@
                             <tr>
                                 <th>#</th>
                                 <th>نام پٹواری</th>
-                                <th>رابطہ نمبر</th>
                                 <th>قانونگوئی / ریونیو سرکل</th>
                                 <th>پٹوار سرکل</th>
                                 <th>تفویض شدہ موضع جات</th>
@@ -449,7 +447,7 @@
                             </tr>
                         </thead>
                         <tbody id="assignmentsTableBody">
-                            <tr><td colspan="10" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>
+                            <tr><td colspan="9" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -660,12 +658,16 @@
 <!-- ADSTERRA BOTTOM BANNER PLACEHOLDER (468x60 / Responsive)          -->
 <!-- ================================================================= -->
 <div id="wbBottomBannerAd" class="adsterra-banner-container text-center no-print my-4">
-    <!-- START: Adsterra Code Here -->
-    <div class="adsterra-placeholder adsterra-bottom-banner d-flex flex-column align-items-center justify-content-center">
-        <span class="badge bg-secondary mb-1">📢 ADSTERRA BANNER AD (468x60 / Responsive)</span>
-        <small class="text-muted">Paste your Adsterra bottom banner code snippet inside this container</small>
-    </div>
-    <!-- END: Adsterra Code Here -->
+    <script>
+    atOptions = {
+    'key' : 'be0bf7fc8f59594eb61201da9368ca15',
+    'format' : 'iframe',
+    'height' : 60,
+    'width' : 468,
+    'params' : {}
+    };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
 </div>
 
 <!-- ================================================================= -->
@@ -682,13 +684,9 @@
                 <form id="editMappingForm">
                     <input type="hidden" id="editMappingId">
                     <div class="row g-3">
-                        <div class="col-md-6">
+                        <div class="col-md-12">
                             <label class="form-label small fw-bold">نام پٹواری:</label>
                             <input type="text" class="form-control fw-bold" id="editPatwariName" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold">رابطہ نمبر:</label>
-                            <input type="tel" class="form-control" id="editPatwariPhone">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold">قانونگوئی / ریونیو سرکل:</label>
