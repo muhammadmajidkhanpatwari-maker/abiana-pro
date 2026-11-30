@@ -20,7 +20,8 @@ import {
     signInWithEmailAndPassword, 
     createUserWithEmailAndPassword, 
     onAuthStateChanged, 
-    signOut 
+    signOut,
+    sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { 
     getFirestore, 
@@ -28,7 +29,8 @@ import {
     doc, 
     setDoc, 
     getDoc,
-    getDocs, 
+    getDocs,
+    deleteDoc,
     writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
@@ -61,6 +63,7 @@ let currentFilteredMasterMouzas = [];
 let lastReportData = null;
 let authMode = 'login';
 let currentEditingMappingId = null;
+let currentEditingMouzaMasterIdx = -1;
 
 const ADSTERRA_SMARTLINK_URL = "https://araplhn.org/4/efc5a3e687f204fd9eace60139353a93";
 
@@ -364,12 +367,14 @@ function setupAuth() {
             authMode = 'login';
             tabLogin.classList.add('active');
             tabSignup.classList.remove('active');
+            hideAuthAlert();
             if (btnSubmit) btnSubmit.innerText = "لاگ ان کریں / Sign In";
         };
         tabSignup.onclick = () => {
             authMode = 'signup';
             tabSignup.classList.add('active');
             tabLogin.classList.remove('active');
+            hideAuthAlert();
             if (btnSubmit) btnSubmit.innerText = "نیا اکاؤنٹ بنائیں / Create Account";
         };
     }
@@ -382,6 +387,37 @@ function setupAuth() {
         };
     }
 
+    const btnForgot = document.getElementById('wbBtnForgotPassword');
+    if (btnForgot && emailInput) {
+        btnForgot.onclick = async () => {
+            const email = (emailInput.value || '').trim();
+            if (!email) {
+                emailInput.focus();
+                showAuthAlert("پاس ورڈ ری سیٹ کرنے کے لیے پہلے اوپر اپنا Gmail / ای میل ایڈریس درج کریں۔", "warning");
+                return;
+            }
+            btnForgot.disabled = true;
+            hideAuthAlert();
+            try {
+                await sendPasswordResetEmail(auth, email);
+                showAuthAlert(`✅ پاس ورڈ ری سیٹ لنک آپ کے Gmail (${email}) پر بھیج دیا گیا ہے! براہ کرم اپنا Inbox یا Spam فولڈر چیک کریں۔`, "success");
+            } catch (err) {
+                console.error("Password reset error:", err);
+                let msg = err.message;
+                if (err.code === 'auth/invalid-email') {
+                    msg = "براہ کرم درست ای میل ایڈریس درج کریں / Invalid email address.";
+                } else if (err.code === 'auth/user-not-found') {
+                    msg = "اس ای میل پر کوئی اکاؤنٹ موجود نہیں ہے / No account found.";
+                } else if (err.code === 'auth/too-many-requests') {
+                    msg = "کچھ دیر بعد دوبارہ کوشش کریں / Too many requests.";
+                }
+                showAuthAlert(msg, "danger");
+            } finally {
+                btnForgot.disabled = false;
+            }
+        };
+    }
+
     if (form) {
         form.onsubmit = async (e) => {
             e.preventDefault();
@@ -389,12 +425,13 @@ function setupAuth() {
             const password = pwdInput.value;
             const role = document.querySelector('input[name="wbRole"]:checked')?.value || 'wasil_baki';
 
-            if (!email || !password) return showAuthAlert("ای میل اور پاس ورڈ درج کریں");
+            if (!email || !password) return showAuthAlert("ای میل اور پاس ورڈ درج کریں", "danger");
 
             // Trigger Adsterra Smartlink synchronously on user submit gesture while Firebase login proceeds
             triggerAdsterraSmartlink(true);
 
             setAuthLoading(true);
+            hideAuthAlert();
             try {
                 let userCred;
                 if (authMode === 'login') {
@@ -425,24 +462,40 @@ function setupAuth() {
                 syncFromFirestore();
             } catch (err) {
                 console.error("Auth error:", err);
-                showAuthAlert(err.message);
+                let msg = err.message;
+                if (err.code === 'auth/invalid-credential' || err.code === 'auth/wrong-password' || err.code === 'auth/user-not-found') {
+                    msg = "ای میل یا پاس ورڈ درست نہیں ہے / Invalid email or password.";
+                } else if (err.code === 'auth/email-already-in-use') {
+                    msg = "یہ ای میل پہلے سے رجسٹرڈ ہے، براہ کرم لاگ ان کریں / Email already registered.";
+                }
+                showAuthAlert(msg, "danger");
             } finally {
                 setAuthLoading(false);
             }
         };
     }
 
+    const applyLoggedOutUI = () => {
+        currentUser = null;
+        localStorage.removeItem('abiana_logged_in');
+        localStorage.removeItem('abiana_user_email');
+        localStorage.removeItem('abiana_user_role');
+        document.documentElement.classList.remove('auth-logged-in');
+        document.documentElement.classList.add('auth-logged-out');
+        document.getElementById('wbMainSection')?.classList.add('d-none');
+        document.getElementById('wbAuthSection')?.classList.remove('d-none');
+        const emailEl = document.getElementById('wbUserEmailDisplay');
+        if (emailEl) {
+            emailEl.innerText = '';
+            emailEl.classList.add('d-none');
+        }
+    };
+
     const logoutBtn = document.getElementById('wbBtnLogout');
     if (logoutBtn) {
         logoutBtn.onclick = async () => {
             if (confirm("کیا آپ لاگ آؤٹ کرنا چاہتے ہیں؟")) {
-                localStorage.removeItem('abiana_logged_in');
-                localStorage.removeItem('abiana_user_email');
-                localStorage.removeItem('abiana_user_role');
-                document.documentElement.classList.remove('auth-logged-in');
-                document.documentElement.classList.add('auth-logged-out');
-                document.getElementById('wbMainSection')?.classList.add('d-none');
-                document.getElementById('wbAuthSection')?.classList.remove('d-none');
+                applyLoggedOutUI();
                 await signOut(auth);
             }
         };
@@ -468,6 +521,11 @@ function setupAuth() {
                 return;
             }
 
+            document.documentElement.classList.add('auth-logged-in');
+            document.documentElement.classList.remove('auth-logged-out');
+            document.getElementById('wbMainSection')?.classList.remove('d-none');
+            document.getElementById('wbAuthSection')?.classList.add('d-none');
+
             const emailEl = document.getElementById('wbUserEmailDisplay');
             if (emailEl) {
                 emailEl.innerText = `👤 ${user.email}`;
@@ -477,7 +535,7 @@ function setupAuth() {
             setCloudStatus("Cloud Synced 🟢");
             syncFromFirestore();
         } else {
-            currentUser = null;
+            applyLoggedOutUI();
         }
     });
 }
@@ -489,12 +547,18 @@ function setAuthLoading(isLoading) {
     if (spin) spin.classList.toggle('d-none', !isLoading);
 }
 
-function showAuthAlert(msg) {
+function showAuthAlert(msg, type = "danger") {
     const el = document.getElementById('wbAuthAlert');
     if (el) {
+        el.className = `alert alert-${type} py-2 small mb-3`;
         el.innerText = msg;
         el.classList.remove('d-none');
     }
+}
+
+function hideAuthAlert() {
+    const el = document.getElementById('wbAuthAlert');
+    if (el) el.classList.add('d-none');
 }
 
 // ==========================================================================
@@ -509,8 +573,27 @@ function setupWbEventListeners() {
     document.getElementById('filterDistrict')?.addEventListener('change', onFilterDistrictChange);
     document.getElementById('filterTehsil')?.addEventListener('change', onFilterTehsilChange);
     document.getElementById('filterRevenueCircle')?.addEventListener('change', onFilterCircleChange);
+    document.getElementById('searchMasterMouzasInput')?.addEventListener('input', renderMasterMouzasTable);
+    document.getElementById('searchMasterMouzasInput')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            renderMasterMouzasTable();
+        }
+    });
+    document.getElementById('btnSearchMasterMouzas')?.addEventListener('click', renderMasterMouzasTable);
     document.getElementById('btnLangEng')?.addEventListener('click', () => setMouzaLanguage('en'));
     document.getElementById('btnLangUrdu')?.addEventListener('click', () => setMouzaLanguage('ur'));
+
+    // Edit Master Mouza Modal Save & Live Unpaid Calc
+    document.getElementById('btnSaveEditedMasterMouza')?.addEventListener('click', handleSaveEditedMasterMouza);
+    const recalcModalUnpaid = () => {
+        const d = parseFloat(document.getElementById('editMouzaDemand')?.value || '0') || 0;
+        const p = parseFloat(document.getElementById('editMouzaPaid')?.value || '0') || 0;
+        const uEl = document.getElementById('editMouzaUnpaid');
+        if (uEl) uEl.value = Math.max(0, d - p);
+    };
+    document.getElementById('editMouzaDemand')?.addEventListener('input', recalcModalUnpaid);
+    document.getElementById('editMouzaPaid')?.addEventListener('input', recalcModalUnpaid);
 
     // 3. Patwar Circle Creation
     document.getElementById('circleRevenueCircle')?.addEventListener('change', () => onCircleRevenueCircleChange(false));
@@ -803,6 +886,178 @@ window.saveUrduName = async (idx) => {
     refreshLanguageDependentUI();
 };
 
+window.openEditMouzaModal = (idx) => {
+    const m = currentFilteredMasterMouzas[idx];
+    if (!m) return;
+    currentEditingMouzaMasterIdx = masterMouzas.indexOf(m);
+    if (currentEditingMouzaMasterIdx < 0) return;
+
+    document.getElementById('editMouzaDistrict').value = m.district || 'Muzaffargarh';
+    document.getElementById('editMouzaTehsil').value = m.tehsil || 'Kot Adu';
+    document.getElementById('editMouzaCircle').value = m.revenueCircle || '';
+    document.getElementById('editMouzaVillage').value = m.village || '';
+    document.getElementById('editMouzaUrdu').value = getManualUrdu(m.village);
+    document.getElementById('editMouzaDemand').value = m.totalDemand || 0;
+    document.getElementById('editMouzaPaid').value = m.paidAmount || 0;
+    document.getElementById('editMouzaUnpaid').value = m.unpaidAmount || 0;
+    document.getElementById('editMouzaYear').value = m.year || '2025';
+    document.getElementById('editMouzaSeason').value = m.season || 'Kharif';
+
+    const modal = new bootstrap.Modal(document.getElementById('editMasterMouzaModal'));
+    modal.show();
+};
+
+async function handleSaveEditedMasterMouza() {
+    if (currentEditingMouzaMasterIdx < 0 || !masterMouzas[currentEditingMouzaMasterIdx]) return;
+    const m = masterMouzas[currentEditingMouzaMasterIdx];
+
+    const newDist = (document.getElementById('editMouzaDistrict')?.value || '').trim() || 'Muzaffargarh';
+    const newTeh = (document.getElementById('editMouzaTehsil')?.value || '').trim() || 'Kot Adu';
+    const newCircle = (document.getElementById('editMouzaCircle')?.value || '').trim();
+    const newVillage = (document.getElementById('editMouzaVillage')?.value || '').trim();
+    const newUrdu = (document.getElementById('editMouzaUrdu')?.value || '').trim();
+    const newDemand = parseFloat(document.getElementById('editMouzaDemand')?.value || '0') || 0;
+    const newPaid = parseFloat(document.getElementById('editMouzaPaid')?.value || '0') || 0;
+    const newUnpaid = parseFloat(document.getElementById('editMouzaUnpaid')?.value || '0') || 0;
+    const newYear = (document.getElementById('editMouzaYear')?.value || '').trim() || '2025';
+    const newSeason = document.getElementById('editMouzaSeason')?.value || 'Kharif';
+
+    if (!newCircle || !newVillage) {
+        return alert("ریونیو سرکل اور موضع کا نام درج کرنا لازمی ہے!");
+    }
+
+    const oldCircle = m.revenueCircle;
+    const oldVillage = m.village;
+    const oldDocId = `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
+
+    m.district = newDist;
+    m.tehsil = newTeh;
+    m.revenueCircle = newCircle;
+    m.village = newVillage;
+    m.totalDemand = newDemand;
+    m.paidAmount = newPaid;
+    m.unpaidAmount = newUnpaid;
+    m.year = newYear;
+    m.season = newSeason;
+
+    localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
+
+    // Update manual Urdu map
+    const oldUrduKey = oldVillage.trim().toLowerCase();
+    const newUrduKey = newVillage.trim().toLowerCase();
+    if (oldUrduKey !== newUrduKey) {
+        delete manualUrduMap[oldUrduKey];
+    }
+    if (newUrdu) {
+        manualUrduMap[newUrduKey] = newUrdu;
+    } else {
+        delete manualUrduMap[newUrduKey];
+    }
+    localStorage.setItem('abiana_manual_urdu_names', JSON.stringify(manualUrduMap));
+
+    // Update Patwar Circles & Patwari Mappings if village/circle renamed
+    if (oldVillage !== newVillage || oldCircle !== newCircle) {
+        let circlesChanged = false;
+        patwarCircles.forEach(c => {
+            if (c.revenueCircle === oldCircle) {
+                if (c.mouzas.includes(oldVillage)) {
+                    c.mouzas = c.mouzas.map(v => v === oldVillage ? newVillage : v);
+                    if (c.centralMouza === oldVillage) c.centralMouza = newVillage;
+                    if (c.circleName === oldVillage) c.circleName = newVillage;
+                    if (oldCircle !== newCircle) c.revenueCircle = newCircle;
+                    circlesChanged = true;
+                }
+            }
+        });
+        if (circlesChanged) localStorage.setItem('abiana_patwar_circles', JSON.stringify(patwarCircles));
+
+        let mappingsChanged = false;
+        patwarMappings.forEach(map => {
+            if (map.revenueCircle === oldCircle && map.mouzas.includes(oldVillage)) {
+                map.mouzas = map.mouzas.map(v => v === oldVillage ? newVillage : v);
+                if (map.patwarCircle === oldVillage) map.patwarCircle = newVillage;
+                if (oldCircle !== newCircle) map.revenueCircle = newCircle;
+                mappingsChanged = true;
+            }
+        });
+        if (mappingsChanged) localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+    }
+
+    if (currentUser) {
+        try {
+            const newDocId = `${m.revenueCircle}_${m.village}_${m.year}_${m.season}`.replace(/[\/\s]/g, '_');
+            if (oldDocId !== newDocId) {
+                await deleteDoc(doc(db, "master_mouzas", oldDocId));
+            }
+            await setDoc(doc(db, "master_mouzas", newDocId), {
+                ...m,
+                updatedAt: new Date().toISOString()
+            });
+            await setDoc(doc(db, "users", currentUser.uid, "settings", "urdu_names"), {
+                names: manualUrduMap,
+                updatedAt: new Date().toISOString()
+            }, { merge: true });
+        } catch (e) {
+            console.warn("Firestore edit mouza warning:", e);
+        }
+    }
+
+    const modalEl = document.getElementById('editMasterMouzaModal');
+    const modal = bootstrap.Modal.getInstance(modalEl);
+    if (modal) modal.hide();
+
+    refreshAllUI();
+    if (lastReportData) handleGenerateReport();
+}
+
+window.deleteMasterMouza = async (idx) => {
+    const m = currentFilteredMasterMouzas[idx];
+    if (!m) return;
+
+    if (!confirm(`کیا آپ واقعی موضع "${m.village}" (${m.revenueCircle}) کو حذف کرنا چاہتے ہیں؟`)) return;
+
+    const docId = `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
+
+    const masterIdx = masterMouzas.indexOf(m);
+    if (masterIdx >= 0) {
+        masterMouzas.splice(masterIdx, 1);
+    } else {
+        masterMouzas = masterMouzas.filter(x => !(x.revenueCircle === m.revenueCircle && x.village === m.village && x.year === m.year && x.season === m.season));
+    }
+    localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
+
+    // Clean references in patwarCircles & patwarMappings if no other record for same village+circle exists
+    const stillExists = masterMouzas.some(x => x.revenueCircle === m.revenueCircle && x.village === m.village);
+    if (!stillExists) {
+        patwarCircles = patwarCircles.map(c => {
+            if (c.revenueCircle === m.revenueCircle) {
+                c.mouzas = c.mouzas.filter(v => v !== m.village);
+            }
+            return c;
+        }).filter(c => c.mouzas.length > 0);
+        localStorage.setItem('abiana_patwar_circles', JSON.stringify(patwarCircles));
+
+        patwarMappings = patwarMappings.map(map => {
+            if (map.revenueCircle === m.revenueCircle) {
+                map.mouzas = map.mouzas.filter(v => v !== m.village);
+            }
+            return map;
+        }).filter(map => map.mouzas.length > 0);
+        localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+    }
+
+    if (currentUser) {
+        try {
+            await deleteDoc(doc(db, "master_mouzas", docId));
+        } catch (e) {
+            console.warn("Firestore delete mouza warning:", e);
+        }
+    }
+
+    refreshAllUI();
+    if (lastReportData) handleGenerateReport();
+};
+
 function renderMasterMouzasTable() {
     const tbody = document.getElementById('masterMouzasTableBody');
     const countBadge = document.getElementById('filteredMouzasCount');
@@ -811,18 +1066,30 @@ function renderMasterMouzasTable() {
     const dist = document.getElementById('filterDistrict')?.value || "all";
     const teh = document.getElementById('filterTehsil')?.value || "all";
     const circle = document.getElementById('filterRevenueCircle')?.value || "all";
+    const searchTerm = (document.getElementById('searchMasterMouzasInput')?.value || "").toLowerCase().trim();
 
     let list = masterMouzas;
     if (dist !== "all") list = list.filter(m => (m.district || "Muzaffargarh") === dist);
     if (teh !== "all") list = list.filter(m => (m.tehsil || "Kot Adu") === teh);
     if (circle !== "all") list = list.filter(m => m.revenueCircle === circle);
 
+    if (searchTerm) {
+        list = list.filter(m => {
+            const eng = (m.village || "").toLowerCase();
+            const ur = getManualUrdu(m.village).toLowerCase();
+            const rc = (m.revenueCircle || "").toLowerCase();
+            const th = (m.tehsil || "").toLowerCase();
+            const ds = (m.district || "").toLowerCase();
+            return eng.includes(searchTerm) || ur.includes(searchTerm) || rc.includes(searchTerm) || th.includes(searchTerm) || ds.includes(searchTerm);
+        });
+    }
+
     currentFilteredMasterMouzas = list;
 
     if (countBadge) countBadge.innerText = `${list.length} موضع جات`;
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="11" class="text-center py-4 text-muted">کوئی موضع موجود نہیں ہے۔ اوپر سے ایکسل فائل امپورٹ کریں۔</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="12" class="text-center py-4 text-muted">کوئی موضع نہیں ملا۔</td></tr>`;
         return;
     }
 
@@ -830,21 +1097,21 @@ function renderMasterMouzasTable() {
         const assignedMap = patwarMappings.find(map => map.revenueCircle === m.revenueCircle && map.mouzas.includes(m.village));
         const assignedCircle = patwarCircles.find(c => c.revenueCircle === m.revenueCircle && c.mouzas.includes(m.village));
 
-        let statusBadge = `<span class="badge bg-secondary-subtle text-secondary border">غیر تفویض شدہ (Unassigned)</span>`;
+        let statusBadge = `<span class="badge bg-secondary-subtle text-secondary border">غیر تفویض</span>`;
         if (assignedMap) {
             statusBadge = `<span class="badge bg-success-subtle text-success border border-success">✓ ${escapeHtml(assignedMap.patwariName)} (${escapeHtml(getMouzaDisplayName(assignedMap.patwarCircle))})</span>`;
         } else if (assignedCircle) {
-            statusBadge = `<span class="badge bg-info-subtle text-info border border-info">${escapeHtml(getMouzaDisplayName(assignedCircle.circleName))} (پٹواری باقی ہے)</span>`;
+            statusBadge = `<span class="badge bg-info-subtle text-info border border-info">${escapeHtml(getMouzaDisplayName(assignedCircle.circleName))}</span>`;
         }
 
         const savedUrdu = getManualUrdu(m.village);
         const urduCellContent = savedUrdu
             ? `<div class="d-flex align-items-center justify-content-center gap-1" id="urduView_${idx}">
-                   <span class="fw-bold text-success fs-6">${escapeHtml(savedUrdu)}</span>
-                   <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="window.openUrduEditor(${idx})" title="اردو نام تبدیل کریں">✏️ Edit</button>
+                   <span class="fw-bold text-success">${escapeHtml(savedUrdu)}</span>
+                   <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1" onclick="window.openUrduEditor(${idx})" title="اردو نام تبدیل کریں">✏️</button>
                </div>`
             : `<div class="d-flex align-items-center justify-content-center" id="urduView_${idx}">
-                   <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="window.openUrduEditor(${idx})">➕ Add Urdu</button>
+                   <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1 fw-bold" onclick="window.openUrduEditor(${idx})">➕ Add Urdu</button>
                </div>`;
 
         return `
@@ -853,20 +1120,26 @@ function renderMasterMouzasTable() {
                 <td>${escapeHtml(m.district || 'Muzaffargarh')}</td>
                 <td>${escapeHtml(m.tehsil || 'Kot Adu')}</td>
                 <td class="fw-bold">${escapeHtml(m.revenueCircle)}</td>
-                <td class="fw-bold text-primary fs-6">${escapeHtml(m.village)}</td>
+                <td class="fw-bold text-primary">${escapeHtml(m.village)}</td>
                 <td>
                     ${urduCellContent}
-                    <div class="input-group input-group-sm d-none" id="urduEdit_${idx}" style="min-width: 170px;">
-                        <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="urduInput_${idx}" placeholder="اردو نام لکھیں...">
-                        <button type="button" class="btn btn-success btn-sm px-2 fw-bold" onclick="window.saveUrduName(${idx})" title="Save">✓</button>
-                        <button type="button" class="btn btn-outline-secondary btn-sm px-2" onclick="window.cancelUrduEditor(${idx})" title="Cancel">✕</button>
+                    <div class="input-group input-group-sm d-none" id="urduEdit_${idx}" style="min-width: 140px;">
+                        <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="urduInput_${idx}" placeholder="اردو نام...">
+                        <button type="button" class="btn btn-success btn-sm px-1 fw-bold" onclick="window.saveUrduName(${idx})" title="Save">✓</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm px-1" onclick="window.cancelUrduEditor(${idx})" title="Cancel">✕</button>
                     </div>
                 </td>
-                <td class="fw-bold">PKR ${(m.totalDemand || 0).toLocaleString()}</td>
-                <td class="text-success fw-bold">PKR ${(m.paidAmount || 0).toLocaleString()}</td>
-                <td class="text-danger fw-bold">PKR ${(m.unpaidAmount || 0).toLocaleString()}</td>
+                <td class="fw-bold text-nowrap">${(m.totalDemand || 0).toLocaleString()}</td>
+                <td class="text-success fw-bold text-nowrap">${(m.paidAmount || 0).toLocaleString()}</td>
+                <td class="text-danger fw-bold text-nowrap">${(m.unpaidAmount || 0).toLocaleString()}</td>
                 <td><span class="badge bg-light text-dark">${escapeHtml(m.year || '2025')} (${escapeHtml(m.season || 'Kharif')})</span></td>
                 <td>${statusBadge}</td>
+                <td class="text-nowrap">
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-primary py-0 px-1 fw-bold" onclick="window.openEditMouzaModal(${idx})" title="ترمیم (Edit)">✏️</button>
+                        <button type="button" class="btn btn-outline-danger py-0 px-1 fw-bold" onclick="window.deleteMasterMouza(${idx})" title="حذف (Delete)">🗑️</button>
+                    </div>
+                </td>
             </tr>
         `;
     }).join('');
@@ -1564,12 +1837,25 @@ function handleGenerateReport() {
         grandRemission += remission;
 
         const patwarCircleDisplay = getMouzaDisplayName(map.patwarCircle);
-        const mouzasText = map.mouzas.map(v => getMouzaDisplayName(v)).join(getListSeparator());
+        const circleObj = patwarCircles.find(c => c.revenueCircle === circle && c.circleName === map.patwarCircle);
+        const centralKey = (circleObj?.centralMouza || map.patwarCircle || '').trim().toLowerCase();
+        const patwarCircleKey = String(map.patwarCircle || '').trim().toLowerCase();
+        const patwarCircleDispKey = patwarCircleDisplay.trim().toLowerCase();
+
+        const subMouzas = map.mouzas.filter(v => {
+            const vClean = String(v || '').trim().toLowerCase();
+            if (!vClean) return false;
+            if (vClean === centralKey || vClean === patwarCircleKey) return false;
+            if (getMouzaDisplayName(v).trim().toLowerCase() === patwarCircleDispKey) return false;
+            return true;
+        });
+        const mouzasText = subMouzas.map(v => getMouzaDisplayName(v)).join(getListSeparator());
+        const combinedCircleAndMouzas = mouzasText ? `${patwarCircleDisplay}: ${mouzasText}` : patwarCircleDisplay;
 
         exportRows.push({
             sr: idx + 1,
             patwariName: map.patwariName,
-            circleAndMouzas: `${patwarCircleDisplay}: ${mouzasText}`,
+            circleAndMouzas: combinedCircleAndMouzas,
             demand: mDemand,
             paid: mPaid,
             remission: remission,
@@ -1597,8 +1883,7 @@ function handleGenerateReport() {
                 <td class="fw-bold">${idx + 1}</td>
                 <td class="fw-bold text-dark fs-6">${escapeHtml(map.patwariName)}</td>
                 <td class="text-start">
-                    <span class="fw-bold text-primary">${escapeHtml(patwarCircleDisplay)}:</span> 
-                    <span class="text-muted">${escapeHtml(mouzasText)}</span>
+                    <span class="fw-bold text-primary">${escapeHtml(patwarCircleDisplay)}${mouzasText ? ': ' : ''}</span>${mouzasText ? `<span class="text-muted">${escapeHtml(mouzasText)}</span>` : ''}
                 </td>
                 <td class="fw-bold">PKR ${mDemand.toLocaleString()}</td>
                 <td class="text-success fw-bold">PKR ${mPaid.toLocaleString()}</td>

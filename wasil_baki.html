@@ -139,7 +139,12 @@
                         <input type="password" id="wbAuthPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
                         <button class="btn btn-outline-secondary" type="button" id="wbTogglePassword">👁️</button>
                     </div>
-                    <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                    <div class="d-flex justify-content-between align-items-center mt-1">
+                        <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                        <button type="button" id="wbBtnForgotPassword" class="btn btn-link btn-sm p-0 fw-bold text-decoration-none" style="font-size: 0.8rem;">
+                            پاس ورڈ بھول گئے؟ (Forgot Password?)
+                        </button>
+                    </div>
                 </div>
 
                 <button type="submit" id="wbBtnAuthSubmit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
@@ -268,10 +273,14 @@
             </div>
 
             <!-- Mouzas Master Table -->
-            <div class="card p-3 shadow-sm">
+            <div class="card p-2 p-md-3 shadow-sm">
                 <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
                     <h6 class="fw-bold text-primary mb-0">📋 موضع جات کی فہرست (Village / Mouza Directory)</h6>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="input-group input-group-sm" style="width: 240px;">
+                            <input type="search" class="form-control form-control-sm fw-bold" id="searchMasterMouzasInput" placeholder="موضع یا سرکل تلاش کریں...">
+                            <button type="button" class="btn btn-primary btn-sm fw-bold" id="btnSearchMasterMouzas" title="تلاش کریں">🔍 تلاش</button>
+                        </div>
                         <div class="btn-group btn-group-sm" role="group" aria-label="Mouza Language Toggle">
                             <button type="button" class="btn btn-primary fw-bold" id="btnLangEng">ENG</button>
                             <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
@@ -280,24 +289,25 @@
                     </div>
                 </div>
                 <div class="table-responsive">
-                    <table class="table table-bordered table-hover align-middle small text-center mb-0">
+                    <table class="table table-bordered table-hover table-sm align-middle text-center mb-0 mouza-directory-table">
                         <thead class="table-light">
                             <tr>
                                 <th>#</th>
                                 <th>ضلع</th>
                                 <th>تحصیل</th>
-                                <th>قانونگوئی / ریونیو سرکل</th>
+                                <th>ریونیو سرکل</th>
                                 <th>نام موضع (English)</th>
-                                <th>اردو نام (Add Urdu)</th>
-                                <th>کل طلب (Demand)</th>
-                                <th>وصول شدہ (Paid)</th>
-                                <th>بقایا (Unpaid)</th>
+                                <th>اردو نام</th>
+                                <th>کل طلب</th>
+                                <th>وصول شدہ</th>
+                                <th>بقایا</th>
                                 <th>سال / فصل</th>
-                                <th>پٹوار سرکل اسٹیٹس</th>
+                                <th>اسٹیٹس</th>
+                                <th>ایکشن</th>
                             </tr>
                         </thead>
                         <tbody id="masterMouzasTableBody">
-                            <tr><td colspan="11" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
+                            <tr><td colspan="12" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -714,6 +724,73 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
                 <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMapping">تبدیلیاں محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- EDIT MASTER MOUZA MODAL                                           -->
+<!-- ================================================================= -->
+<div class="modal fade" id="editMasterMouzaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ موضع کے ریکارڈ میں ترمیم (Edit Mouza)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editMasterMouzaForm">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">ضلع (District):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaDistrict" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">تحصیل (Tehsil):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaTehsil" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">ریونیو سرکل (Circle):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaCircle" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نام موضع (English):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaVillage" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">اردو نام (اختیاری):</label>
+                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="editMouzaUrdu" placeholder="اردو نام لکھیں...">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">کل طلب (Demand PKR):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="editMouzaDemand" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">وصول شدہ (Paid PKR):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="editMouzaPaid" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">بقایا (Unpaid PKR):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="editMouzaUnpaid" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">سال (Year):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaYear" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">فصل (Season):</label>
+                            <select class="form-select form-select-sm fw-bold" id="editMouzaSeason">
+                                <option value="Kharif">Kharif (خریف)</option>
+                                <option value="Rabi">Rabi (ربیع)</option>
+                            </select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMasterMouza">محفوظ کریں</button>
             </div>
         </div>
     </div>

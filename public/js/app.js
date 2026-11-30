@@ -18,7 +18,8 @@ import {
     signInWithEmailAndPassword, 
     createUserWithEmailAndPassword, 
     onAuthStateChanged, 
-    signOut 
+    signOut,
+    sendPasswordResetEmail
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { 
     getFirestore, 
@@ -210,6 +211,37 @@ function setupAuth() {
             const isPwd = authPassword.type === 'password';
             authPassword.type = isPwd ? 'text' : 'password';
             togglePasswordBtn.innerText = isPwd ? '👁️‍🗨️' : '👁️';
+        };
+    }
+
+    const btnForgotPassword = document.getElementById('btnForgotPassword') || document.getElementById('mBtnForgotPassword');
+    if (btnForgotPassword && authEmail) {
+        btnForgotPassword.onclick = async () => {
+            const email = (authEmail.value || '').trim();
+            if (!email) {
+                authEmail.focus();
+                showAuthAlert("پاس ورڈ ری سیٹ کرنے کے لیے پہلے اوپر اپنا Gmail / ای میل ایڈریس درج کریں۔", "warning");
+                return;
+            }
+            btnForgotPassword.disabled = true;
+            hideAuthAlert();
+            try {
+                await sendPasswordResetEmail(auth, email);
+                showAuthAlert(`✅ پاس ورڈ ری سیٹ لنک آپ کے Gmail (${email}) پر بھیج دیا گیا ہے! براہ کرم اپنا Inbox یا Spam فولڈر چیک کریں۔`, "success");
+            } catch (err) {
+                console.error("Password reset error:", err);
+                let msg = err.message;
+                if (err.code === 'auth/invalid-email') {
+                    msg = "براہ کرم درست ای میل ایڈریس درج کریں / Please enter a valid email address.";
+                } else if (err.code === 'auth/user-not-found') {
+                    msg = "اس ای میل پر کوئی اکاؤنٹ رجسٹرڈ نہیں ہے / No account found for this email.";
+                } else if (err.code === 'auth/too-many-requests') {
+                    msg = "براہ کرم کچھ دیر بعد دوبارہ کوشش کریں / Too many requests, try again later.";
+                }
+                showAuthAlert(msg, "danger");
+            } finally {
+                btnForgotPassword.disabled = false;
+            }
         };
     }
 
