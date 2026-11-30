@@ -543,11 +543,6 @@ function setupWbEventListeners() {
     document.getElementById('reportRemissionToggle')?.addEventListener('change', handleGenerateReport);
     document.getElementById('btnPrintReport')?.addEventListener('click', () => window.print());
     document.getElementById('btnExportReportExcel')?.addEventListener('click', handleExportReportExcel);
-
-    // 7. Gentle Smartlink Triggers on Key Navigation & Action Buttons
-    ['#nav-btn-master', '#nav-btn-mapping', '#nav-btn-reports', '#btnGenerateReport', '#btnExportReportExcel', '#btnImportMaster'].forEach(sel => {
-        document.querySelector(sel)?.addEventListener('click', () => triggerAdsterraSmartlink(false));
-    });
 }
 
 // ==========================================================================

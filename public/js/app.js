@@ -96,31 +96,6 @@ function triggerAdsterraSmartlink(force = false) {
     }
 }
 
-function setupSmartlinkTriggers() {
-    const selectors = [
-        '#navLinkExtractor',
-        '#navLinkManagement',
-        '#mNavLinkExtractor',
-        '#mNavLinkManagement',
-        '#btnManageStatus',
-        '#tab-status-sync',
-        '#tab-master-hierarchy',
-        '#tab-patwar-mapping',
-        '#tab-recovery-reports',
-        '#exportExcel',
-        '#makeReport',
-        '#btnProcessExcel',
-        '#btnGenerateReport',
-        '#btnExportReportExcel'
-    ];
-    selectors.forEach(sel => {
-        const el = document.querySelector(sel);
-        if (el) {
-            el.addEventListener('click', () => triggerAdsterraSmartlink(false));
-        }
-    });
-}
-
 // ==========================================================================
 // LIFECYCLE INITIALIZATION
 // ==========================================================================
@@ -130,7 +105,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     initTheme();
     setupAuth();
-    setupSmartlinkTriggers();
 
     if (isExtractorPage) {
         setupExtractorPage();
