@@ -431,18 +431,50 @@ td[contenteditable="true"]:focus {
 
 /* Smooth Fade-in Transition */
 .fade-in {
-    animation: fadeInApp 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: fadeInApp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 @keyframes fadeInApp {
     from {
         opacity: 0;
-        transform: translateY(6px);
+        transform: translateY(4px);
     }
     to {
         opacity: 1;
         transform: translateY(0);
     }
+}
+
+/* ==========================================================================
+   Instant Zero-Flicker Session Protection (Pure CSS Fast State Control)
+   ========================================================================== */
+html.auth-logged-in #authSection,
+html.auth-logged-in #mAuthSection {
+    display: none !important;
+}
+
+html.auth-logged-in #mainNavbar {
+    display: flex !important;
+}
+
+html.auth-logged-in #mainAppSection,
+html.auth-logged-in #mAppSection,
+html.auth-logged-in #topBannerAd,
+html.auth-logged-in #mTopBannerAd {
+    display: block !important;
+}
+
+html.auth-logged-out #mainNavbar,
+html.auth-logged-out #mainAppSection,
+html.auth-logged-out #mAppSection,
+html.auth-logged-out #topBannerAd,
+html.auth-logged-out #mTopBannerAd {
+    display: none !important;
+}
+
+html.auth-logged-out #authSection,
+html.auth-logged-out #mAuthSection {
+    display: flex !important;
 }
 
 /* Print Overrides */

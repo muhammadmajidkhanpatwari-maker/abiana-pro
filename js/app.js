@@ -120,6 +120,33 @@ function applyTheme(theme) {
 // AUTHENTICATION MODULE (Email/Password Login & Signup)
 // ==========================================================================
 function setupAuth() {
+    // Fast Instant Local Session Hydration
+    const isLocalLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
+    const cachedEmail = localStorage.getItem('abiana_user_email');
+    if (isLocalLoggedIn) {
+        document.documentElement.classList.add('auth-logged-in');
+        document.documentElement.classList.remove('auth-logged-out');
+        if (cachedEmail) {
+            document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay').forEach(el => {
+                el.innerText = `👤 ${cachedEmail}`;
+                el.classList.remove('d-none');
+            });
+            document.querySelectorAll('#btnLogout, #mBtnLogout').forEach(btn => {
+                btn.classList.remove('d-none');
+            });
+        }
+        const cachedBills = sessionStorage.getItem('abiana_cached_bills');
+        if (cachedBills) {
+            try {
+                billData = JSON.parse(cachedBills);
+                renderCurrentPageTable(billData);
+            } catch (e) {}
+        }
+    } else {
+        document.documentElement.classList.remove('auth-logged-in');
+        document.documentElement.classList.add('auth-logged-out');
+    }
+
     // Extractor or Management tab elements
     const tabLogin = document.getElementById('tabLogin') || document.getElementById('mTabLogin');
     const tabSignup = document.getElementById('tabSignup') || document.getElementById('mTabSignup');
@@ -128,7 +155,6 @@ function setupAuth() {
     const authPassword = document.getElementById('authPassword') || document.getElementById('mAuthPassword');
     const btnAuthSubmit = document.getElementById('btnAuthSubmit') || document.getElementById('mBtnAuthSubmit');
     const togglePasswordBtn = document.getElementById('togglePasswordBtn') || document.getElementById('mTogglePassword');
-    const btnLogout = document.getElementById('btnLogout') || document.getElementById('mBtnLogout');
 
     if (tabLogin && tabSignup) {
         tabLogin.onclick = () => switchAuthMode('login');
@@ -158,10 +184,17 @@ function setupAuth() {
             hideAuthAlert();
 
             try {
+                let userCred;
                 if (authMode === 'login') {
-                    await signInWithEmailAndPassword(auth, email, password);
+                    userCred = await signInWithEmailAndPassword(auth, email, password);
                 } else {
-                    await createUserWithEmailAndPassword(auth, email, password);
+                    userCred = await createUserWithEmailAndPassword(auth, email, password);
+                }
+                if (userCred && userCred.user) {
+                    localStorage.setItem('abiana_logged_in', 'true');
+                    localStorage.setItem('abiana_user_email', userCred.user.email);
+                    document.documentElement.classList.add('auth-logged-in');
+                    document.documentElement.classList.remove('auth-logged-out');
                 }
             } catch (err) {
                 console.error("Auth error:", err);
@@ -186,54 +219,37 @@ function setupAuth() {
     logoutBtns.forEach(btn => {
         btn.onclick = async () => {
             if (confirm("کیا آپ لاگ آؤٹ کرنا چاہتے ہیں؟ / Do you want to sign out?")) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                sessionStorage.removeItem('abiana_cached_bills');
+                document.documentElement.classList.remove('auth-logged-in');
+                document.documentElement.classList.add('auth-logged-out');
+                currentUser = null;
+                billData = [];
+                historyStack = [];
+                redoStack = [];
+                renderCurrentPageTable([]);
                 await signOut(auth);
             }
         };
     });
 
-    // Observer for session (Smart Gatekeeper & Auto-Session Logic)
+    // Observer for session (Smart Instant Session Synchronization)
     onAuthStateChanged(auth, async (user) => {
-        const authLoaders = document.querySelectorAll('#authLoading, #mAuthLoading');
         const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
-        const authSections = document.querySelectorAll('#authSection, #mAuthSection');
-        const mainAppSections = document.querySelectorAll('#mainAppSection, #mAppSection');
-        const navbars = document.querySelectorAll('#mainNavbar, .navbar-custom');
-        const topAds = document.querySelectorAll('#topBannerAd, #mTopBannerAd');
         const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
-
-        // Dismiss verification loader once Firebase checks session
-        authLoaders.forEach(el => el.classList.add('d-none'));
 
         if (user) {
             currentUser = user;
-
-            // 1. Hide the login/signup authentication card
-            authSections.forEach(el => {
-                el.classList.add('d-none');
-                el.classList.remove('fade-in');
-            });
-
-            // 2. Smoothly reveal navigation header, workspace, dashboards, and tables
-            navbars.forEach(nav => {
-                nav.classList.remove('d-none');
-                nav.classList.add('fade-in');
-            });
-
-            mainAppSections.forEach(el => {
-                el.classList.remove('d-none');
-                el.classList.add('fade-in');
-            });
-
-            topAds.forEach(el => {
-                el.classList.remove('d-none');
-                el.classList.add('fade-in');
-            });
+            localStorage.setItem('abiana_logged_in', 'true');
+            localStorage.setItem('abiana_user_email', user.email);
+            document.documentElement.classList.add('auth-logged-in');
+            document.documentElement.classList.remove('auth-logged-out');
 
             userEmailDisplays.forEach(el => {
                 el.innerText = `👤 ${user.email}`;
                 el.classList.remove('d-none');
             });
-
             activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
 
             setCloudStatus("Cloud Synced 🟢");
@@ -244,33 +260,16 @@ function setupAuth() {
             historyStack = [];
             redoStack = [];
 
-            // STRICT GATEKEEPER: Hide entire navigation menu, workspace, tables, dashboards, and ads completely
-            navbars.forEach(nav => {
-                nav.classList.add('d-none');
-                nav.classList.remove('fade-in');
-            });
-
-            mainAppSections.forEach(el => {
-                el.classList.add('d-none');
-                el.classList.remove('fade-in');
-            });
-
-            topAds.forEach(el => {
-                el.classList.add('d-none');
-                el.classList.remove('fade-in');
-            });
+            localStorage.removeItem('abiana_logged_in');
+            localStorage.removeItem('abiana_user_email');
+            sessionStorage.removeItem('abiana_cached_bills');
+            document.documentElement.classList.remove('auth-logged-in');
+            document.documentElement.classList.add('auth-logged-out');
 
             activeLogoutBtns.forEach(btn => btn.classList.add('d-none'));
-
             userEmailDisplays.forEach(el => {
                 el.innerText = '';
                 el.classList.add('d-none');
-            });
-
-            // ONLY show the clean Login/Signup authentication card
-            authSections.forEach(el => {
-                el.classList.remove('d-none');
-                el.classList.add('fade-in');
             });
 
             renderCurrentPageTable([]);
@@ -364,6 +363,7 @@ async function loadBillsFromFirestore(uid) {
         }
 
         recordHistorySnapshot();
+        sessionStorage.setItem('abiana_cached_bills', JSON.stringify(billData));
         renderCurrentPageTable(billData);
         setCloudStatus("Cloud Synced 🟢");
     } catch (err) {
