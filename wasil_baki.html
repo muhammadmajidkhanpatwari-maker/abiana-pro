@@ -269,9 +269,15 @@
 
             <!-- Mouzas Master Table -->
             <div class="card p-3 shadow-sm">
-                <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
                     <h6 class="fw-bold text-primary mb-0">📋 موضع جات کی فہرست (Village / Mouza Directory)</h6>
-                    <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Mouza Language Toggle">
+                            <button type="button" class="btn btn-primary fw-bold" id="btnLangEng">ENG</button>
+                            <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
+                        </div>
+                        <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                    </div>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-bordered table-hover align-middle small text-center mb-0">
@@ -281,7 +287,8 @@
                                 <th>ضلع</th>
                                 <th>تحصیل</th>
                                 <th>قانونگوئی / ریونیو سرکل</th>
-                                <th>نام موضع</th>
+                                <th>نام موضع (English)</th>
+                                <th>اردو نام (Add Urdu)</th>
                                 <th>کل طلب (Demand)</th>
                                 <th>وصول شدہ (Paid)</th>
                                 <th>بقایا (Unpaid)</th>
@@ -290,7 +297,7 @@
                             </tr>
                         </thead>
                         <tbody id="masterMouzasTableBody">
-                            <tr><td colspan="10" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
+                            <tr><td colspan="11" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
                         </tbody>
                     </table>
                 </div>
