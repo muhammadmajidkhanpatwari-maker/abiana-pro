@@ -610,3 +610,14 @@ html.auth-logged-out #mAuthSection {
         margin-bottom: 12px;
     }
 }
+
+.mouza-chip-item {
+    transition: all 0.2s ease;
+}
+.mouza-chip-item label {
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.mouza-chip-item label:hover {
+    background-color: #f1f5f9;
+}
+
