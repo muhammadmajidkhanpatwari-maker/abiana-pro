@@ -265,10 +265,24 @@ document.addEventListener('DOMContentLoaded', () => {
     initTheme();
     loadCachedData();
     updateLangToggleButtons();
+    clearAutofilledSearch();
     setupAuth();
     setupWbEventListeners();
     refreshAllUI();
+    setTimeout(clearAutofilledSearch, 300);
+    setTimeout(clearAutofilledSearch, 1000);
 });
+
+function clearAutofilledSearch() {
+    const searchEl = document.getElementById('searchMasterMouzasInput');
+    if (!searchEl) return;
+    const val = (searchEl.value || '').trim().toLowerCase();
+    const cachedEmail = (localStorage.getItem('abiana_user_email') || '').trim().toLowerCase();
+    if (val && (val === cachedEmail || val.includes('@gmail.com') || val.includes('@'))) {
+        searchEl.value = '';
+        renderMasterMouzasTable();
+    }
+}
 
 function initTheme() {
     const savedTheme = localStorage.getItem('abiana_theme') || 'light';
@@ -439,6 +453,8 @@ function setupAuth() {
                 document.documentElement.classList.remove('auth-logged-out');
                 document.getElementById('wbMainSection')?.classList.remove('d-none');
                 document.getElementById('wbAuthSection')?.classList.add('d-none');
+                clearAutofilledSearch();
+                setTimeout(clearAutofilledSearch, 300);
                 refreshAllUI();
                 syncFromFirestore();
             } catch (err) {
@@ -782,34 +798,40 @@ function populateHierarchyFilters() {
     const circSelect = document.getElementById('filterRevenueCircle');
     if (!distSelect || !tehSelect || !circSelect) return;
 
+    const prevDist = distSelect.value || "all";
     const districts = getUniqueDistricts();
     distSelect.innerHTML = '<option value="all">تمام اضلاع (All Districts)</option>' +
-        districts.map(d => `<option value="${d}">${d}</option>`).join('');
+        districts.map(d => `<option value="${escapeHtml(d)}">${escapeHtml(d)}</option>`).join('');
+    distSelect.value = (prevDist !== "all" && districts.includes(prevDist)) ? prevDist : "all";
 
-    onFilterDistrictChange();
+    onFilterDistrictChange(true);
 }
 
-function onFilterDistrictChange() {
+function onFilterDistrictChange(preserveChild = false) {
     const dist = document.getElementById('filterDistrict')?.value || "all";
     const tehSelect = document.getElementById('filterTehsil');
     if (!tehSelect) return;
 
+    const prevTeh = preserveChild ? (tehSelect.value || "all") : "all";
     const tehsils = getTehsilsForDistrict(dist);
     tehSelect.innerHTML = '<option value="all">تمام تحصیلیں (All Tehsils)</option>' +
-        tehsils.map(t => `<option value="${t}">${t}</option>`).join('');
+        tehsils.map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)}</option>`).join('');
+    tehSelect.value = (prevTeh !== "all" && tehsils.includes(prevTeh)) ? prevTeh : "all";
 
-    onFilterTehsilChange();
+    onFilterTehsilChange(preserveChild);
 }
 
-function onFilterTehsilChange() {
+function onFilterTehsilChange(preserveChild = false) {
     const dist = document.getElementById('filterDistrict')?.value || "all";
     const teh = document.getElementById('filterTehsil')?.value || "all";
     const circSelect = document.getElementById('filterRevenueCircle');
     if (!circSelect) return;
 
+    const prevCircle = preserveChild ? (circSelect.value || "all") : "all";
     const circles = getCirclesForTehsil(dist, teh);
     circSelect.innerHTML = '<option value="all">تمام ریونیو سرکلز (All Circles)</option>' +
-        circles.map(c => `<option value="${c}">${c}</option>`).join('');
+        circles.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
+    circSelect.value = (prevCircle !== "all" && circles.includes(prevCircle)) ? prevCircle : "all";
 
     renderMasterMouzasTable();
 }
@@ -921,7 +943,7 @@ async function handleSaveEditedMasterMouza() {
 
     const oldCircle = m.revenueCircle;
     const oldVillage = m.village;
-    const oldDocId = `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
+    const oldDocId = m._docId || `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
 
     m.district = newDist;
     m.tehsil = newTeh;
@@ -932,6 +954,9 @@ async function handleSaveEditedMasterMouza() {
     m.unpaidAmount = newUnpaid;
     m.year = newYear;
     m.season = newSeason;
+
+    const newDocId = `${m.revenueCircle}_${m.village}_${m.year}_${m.season}`.replace(/[\/\s]/g, '_');
+    m._docId = newDocId;
 
     localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
 
@@ -978,12 +1003,12 @@ async function handleSaveEditedMasterMouza() {
 
     if (currentUser) {
         try {
-            const newDocId = `${m.revenueCircle}_${m.village}_${m.year}_${m.season}`.replace(/[\/\s]/g, '_');
             if (oldDocId !== newDocId) {
                 await deleteDoc(doc(db, "master_mouzas", oldDocId));
             }
+            const { _docId, ...payload } = m;
             await setDoc(doc(db, "master_mouzas", newDocId), {
-                ...m,
+                ...payload,
                 updatedAt: new Date().toISOString()
             });
             await setDoc(doc(db, "users", currentUser.uid, "settings", "urdu_names"), {
@@ -1009,7 +1034,7 @@ window.deleteMasterMouza = async (idx) => {
 
     if (!confirm(`کیا آپ واقعی موضع "${m.village}" (${m.revenueCircle}) کو حذف کرنا چاہتے ہیں؟`)) return;
 
-    const docId = `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
+    const docId = m._docId || `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
 
     const masterIdx = masterMouzas.indexOf(m);
     if (masterIdx >= 0) {
@@ -2035,7 +2060,7 @@ async function syncFromFirestore() {
         const snap = await getDocs(collection(db, "master_mouzas"));
         if (!snap.empty) {
             const list = [];
-            snap.forEach(d => list.push(d.data()));
+            snap.forEach(d => list.push({ ...d.data(), _docId: d.id }));
             masterMouzas = list;
             localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
             refreshAllUI();

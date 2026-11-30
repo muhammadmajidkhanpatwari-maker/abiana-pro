@@ -279,7 +279,7 @@
                     <h6 class="fw-bold text-primary mb-0">📋 موضع جات کی فہرست (Village / Mouza Directory)</h6>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <div class="input-group input-group-sm" style="width: 240px;">
-                            <input type="search" class="form-control form-control-sm fw-bold" id="searchMasterMouzasInput" placeholder="موضع یا سرکل تلاش کریں...">
+                            <input type="text" class="form-control form-control-sm fw-bold" id="searchMasterMouzasInput" name="wb_mouza_dir_filter" autocomplete="off" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly');" placeholder="موضع یا سرکل تلاش کریں..." style="background-color: var(--bs-body-bg);">
                             <button type="button" class="btn btn-primary btn-sm fw-bold" id="btnSearchMasterMouzas" title="تلاش کریں">🔍 تلاش</button>
                         </div>
                         <div class="btn-group btn-group-sm" role="group" aria-label="Mouza Language Toggle">
@@ -365,7 +365,7 @@
                             <div class="mb-2 d-flex flex-wrap justify-content-between align-items-center gap-1">
                                 <label class="form-label small fw-bold mb-0">3. زیریں موضع جات کا انتخاب کریں (Select Sub-Mouzas):</label>
                                 <div class="d-flex gap-1 align-items-center">
-                                    <input type="text" id="searchSubMouzasInput" class="form-control form-control-sm" placeholder="🔍 موضع تلاش کریں..." style="max-width: 140px;">
+                                    <input type="text" id="searchSubMouzasInput" name="wb_submouza_filter" autocomplete="off" data-lpignore="true" class="form-control form-control-sm" placeholder="🔍 موضع تلاش کریں..." style="max-width: 140px;">
                                     <div class="btn-group btn-group-sm">
                                         <button type="button" class="btn btn-outline-secondary py-0" id="btnSelectAllCircleMouzas">سب چنیں</button>
                                         <button type="button" class="btn btn-outline-secondary py-0" id="btnDeselectAllCircleMouzas">غیر منتخب</button>
@@ -420,7 +420,7 @@
                             <div class="mb-3">
                                 <label class="form-label small fw-bold">2. قانونگوئی / ریونیو سرکل منتخب کریں (Searchable):</label>
                                 <div class="input-group">
-                                    <input type="text" class="form-control" id="searchRevenueCircleInAssign" placeholder="سرکل تلاش کریں..." style="max-width: 140px;">
+                                    <input type="text" class="form-control" id="searchRevenueCircleInAssign" name="wb_assign_rc_filter" autocomplete="off" data-lpignore="true" placeholder="سرکل تلاش کریں..." style="max-width: 140px;">
                                     <select class="form-select fw-bold border-success" id="assignRevenueCircle" required>
                                         <option value="">-- ریونیو سرکل منتخب کریں --</option>
                                     </select>
@@ -430,7 +430,7 @@
                             <div class="mb-3">
                                 <label class="form-label small fw-bold">3. پٹوار سرکل منتخب کریں (غیر تفویض شدہ پٹوار سرکلز):</label>
                                 <div class="input-group">
-                                    <input type="text" class="form-control" id="searchPatwarCircleInAssign" placeholder="پٹوار سرکل تلاش..." style="max-width: 140px;">
+                                    <input type="text" class="form-control" id="searchPatwarCircleInAssign" name="wb_assign_pc_filter" autocomplete="off" data-lpignore="true" placeholder="پٹوار سرکل تلاش..." style="max-width: 140px;">
                                     <select class="form-select fw-bold border-success" id="assignPatwarCircle" required>
                                         <option value="">-- پٹوار سرکل منتخب کریں --</option>
                                     </select>
@@ -459,7 +459,7 @@
                         <small class="text-muted">ترمیم (Edit) یا حذف (Delete) کے بٹن سے کسی بھی وقت تبدیلی کر سکتے ہیں</small>
                     </div>
                     <div class="mt-2 mt-sm-0" style="min-width: 260px;">
-                        <input type="text" class="form-control form-control-sm" id="searchAssignmentsInput" placeholder="🔍 پٹواری، سرکل یا موضع تلاش کریں...">
+                        <input type="text" class="form-control form-control-sm" id="searchAssignmentsInput" name="wb_assignments_filter" autocomplete="off" data-lpignore="true" placeholder="🔍 پٹواری، سرکل یا موضع تلاش کریں...">
                     </div>
                 </div>
 
