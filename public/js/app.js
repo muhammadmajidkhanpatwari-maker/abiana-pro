@@ -371,6 +371,13 @@ function setupAuth() {
 function applyRoleUI(role) {
     const isWasilBaki = (role === 'wasil_baki');
 
+    // If user is authenticated as Wasil Baki on Patwari pages, redirect to dedicated Wasil Baki portal
+    const isLocalLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
+    if (isWasilBaki && isLocalLoggedIn && !window.location.pathname.includes('wasil_baki')) {
+        window.location.replace('wasil_baki.html');
+        return;
+    }
+
     // 1. Sync Role Radio buttons
     const rolePatwariRadio = document.getElementById('rolePatwari');
     const roleWasilBakiRadio = document.getElementById('roleWasilBaki');

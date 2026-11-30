@@ -1,0 +1,713 @@
+<!DOCTYPE html>
+<html lang="ur" dir="rtl" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>واصل باقی نویس پورٹل - پنجاب آبیانہ ریکوری سسٹم | Abiana Pro</title>
+    <meta name="description" content="پنجاب آبیانہ ریونیو و ریکوری مینجمنٹ سسٹم برائے واصل باقی نویس - ماسٹر ڈیٹا، پٹوار سرکل میپنگ، اور خودکار ریکوری رپورٹس">
+    
+    <!-- Bootstrap 5 RTL CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.rtl.min.css" rel="stylesheet">
+    <link href="css/style.css" rel="stylesheet">
+
+    <!-- Fast Local Session Hydration -->
+    <script>
+        (function() {
+            var isLogged = localStorage.getItem('abiana_logged_in') === 'true';
+            var role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
+            
+            // If logged in as Patwari, redirect to Patwari Extractor
+            if (isLogged && role === 'patwari') {
+                window.location.replace('index.html');
+                return;
+            }
+            
+            var savedTheme = localStorage.getItem('abiana_theme') || 'light';
+            document.documentElement.setAttribute('data-bs-theme', savedTheme);
+            document.documentElement.classList.add(isLogged ? 'auth-logged-in' : 'auth-logged-out');
+        })();
+    </script>
+</head>
+<body>
+
+<!-- ================================================================= -->
+<!-- NAVIGATION HEADER FOR WASIL BAKI NAWEES (No Extractor / No Khata Sync) -->
+<!-- ================================================================= -->
+<nav id="wbNavbar" class="navbar navbar-expand-lg navbar-dark navbar-custom no-print sticky-top py-2">
+    <div class="container-fluid">
+        <a class="navbar-brand navbar-brand-custom" href="wasil_baki.html">
+            <span>👑 واصل باقی نویس پورٹل</span>
+            <span class="brand-badge d-none d-sm-inline">Revenue System v4.5</span>
+        </a>
+
+        <!-- Mobile Hamburger -->
+        <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#wbNavbarNav" aria-controls="wbNavbarNav" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="wbNavbarNav">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1" id="wbNavTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active fw-bold px-3" id="nav-btn-master" data-bs-toggle="pill" data-bs-target="#pane-master-setup" type="button" role="tab">
+                        🏢 1. ماسٹر ایکسل و سرکلز
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link fw-bold px-3" id="nav-btn-mapping" data-bs-toggle="pill" data-bs-target="#pane-patwar-mapping" type="button" role="tab">
+                        🗺️ 2. پٹوار سرکلز و پٹواری تقرری
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link fw-bold px-3" id="nav-btn-reports" data-bs-toggle="pill" data-bs-target="#pane-recovery-reports" type="button" role="tab">
+                        📑 3. خودکار ریکوری رپورٹ
+                    </button>
+                </li>
+            </ul>
+
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 mt-lg-0">
+                <span class="badge bg-warning text-dark fw-bold px-2 py-1">👑 واصل باقی نویس</span>
+                <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
+                <span id="wbCloudStatus" class="cloud-status-badge">
+                    <span class="status-dot"></span> Cloud Ready
+                </span>
+                <span id="wbUserEmailDisplay" class="badge bg-light text-dark fw-bold px-3 py-2"></span>
+                <button class="btn btn-outline-light btn-sm fw-bold px-3" id="wbBtnLogout">Sign Out</button>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<!-- ================================================================= -->
+<!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
+<!-- ================================================================= -->
+<div id="wbTopBannerAd" class="adsterra-banner-container text-center no-print my-2">
+    <!-- START: Adsterra Code Here -->
+    <div class="adsterra-placeholder adsterra-top-banner d-flex flex-column align-items-center justify-content-center">
+        <span class="badge bg-primary mb-1">📢 ADSTERRA BANNER AD (728x90 / Responsive)</span>
+        <small class="text-muted">Paste your Adsterra banner ad snippet inside this container</small>
+    </div>
+    <!-- END: Adsterra Code Here -->
+</div>
+
+<!-- ================================================================= -->
+<!-- AUTHENTICATION CARD (Displayed ONLY when logged out) -->
+<!-- ================================================================= -->
+<div id="wbAuthSection" class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <h3>👑 واصل باقی نویس پورٹل</h3>
+            <p class="mb-0 small text-white-50">محکمہ انہار و آبپاشی - پنجاب آبیانہ ریونیو و ریکوری سسٹم</p>
+        </div>
+
+        <div class="auth-nav-tabs">
+            <button id="wbTabLogin" class="auth-nav-tab active">لاگ ان / Sign In</button>
+            <button id="wbTabSignup" class="auth-nav-tab">نیا اکاؤنٹ / Create Account</button>
+        </div>
+
+        <div class="auth-body">
+            <div id="wbAuthAlert" class="alert alert-danger py-2 small mb-3 d-none"></div>
+
+            <form id="wbAuthForm">
+                <!-- Two Prominent Role Choices in Urdu -->
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted d-block">کردار منتخب کریں / Select Your Role</label>
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="wbRole" id="wbRolePatwari" value="patwari">
+                        <label class="btn btn-outline-success btn-sm fw-bold py-2" for="wbRolePatwari">
+                            🌾 پٹواری لاگ ان
+                        </label>
+
+                        <input type="radio" class="btn-check" name="wbRole" id="wbRoleWasilBaki" value="wasil_baki" checked>
+                        <label class="btn btn-outline-primary btn-sm fw-bold py-2" for="wbRoleWasilBaki">
+                            👑 واصل باقی نویس لاگ ان
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">ای میل ایڈریس / Email Address</label>
+                    <input type="email" id="wbAuthEmail" class="form-control" placeholder="wasilbaki@example.com" required autocomplete="username">
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">پاس ورڈ / Password</label>
+                    <div class="input-group">
+                        <input type="password" id="wbAuthPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+                        <button class="btn btn-outline-secondary" type="button" id="wbTogglePassword">👁️</button>
+                    </div>
+                    <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                </div>
+
+                <button type="submit" id="wbBtnAuthSubmit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
+                    <span id="wbAuthSpinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
+                    <span>لاگ ان کریں / Sign In</span>
+                </button>
+            </form>
+
+            <div class="mt-3 text-center border-top pt-2">
+                <small class="text-muted">
+                    🔒 آپ کا تمام ماسٹر ڈیٹا، سرکلز اور پٹواری میپنگ Firebase Cloud پر محفوظ رہے گی
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- MAIN APPLICATION WORKSPACE (Displayed when authenticated as Wasil Baki) -->
+<!-- ================================================================= -->
+<div id="wbMainSection" class="container-fluid px-3 px-md-4 mt-2 d-none">
+    
+    <div class="tab-content" id="wbTabContent">
+
+        <!-- ============================================================= -->
+        <!-- PANE 1: MASTER EXCEL UPLOAD & HIERARCHY FILTERING              -->
+        <!-- ============================================================= -->
+        <div class="tab-pane fade show active" id="pane-master-setup" role="tabpanel">
+            
+            <!-- Excel Upload Card (Supports 1 or 5+ Excel Files) -->
+            <div class="card p-3 shadow-sm mb-3 border-primary">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                    <div>
+                        <h5 class="fw-bold text-primary mb-0">📥 ماسٹر ایکسل اپلوڈ (Multi-Excel Master Upload)</h5>
+                        <small class="text-muted">تمام موضع جات، ریونیو سرکلز، اور ڈیمانڈ خودکار طور پر کلاؤڈ میں محفوظ ہو جائیں گے</small>
+                    </div>
+                    <div class="d-flex gap-2 mt-2 mt-sm-0">
+                        <button class="btn btn-sm btn-outline-danger" id="btnClearMasterData">
+                            🗑️ ماسٹر ڈیٹا صاف کریں
+                        </button>
+                    </div>
+                </div>
+
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-8">
+                        <label class="form-label small fw-bold text-dark">ایک یا 5 سے زائد ایکسل فائلیں منتخب کریں (Multiple .xlsx / .xls files):</label>
+                        <input type="file" id="masterExcelFiles" class="form-control" multiple accept=".xlsx, .xls">
+                        <small class="text-muted">شیٹ کے کالمز: Division, District, Tehsil, WasilBaki, RevenueCircle Name, Village, Total Abiana, Status, Year, Season</small>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <button class="btn btn-primary w-100 fw-bold py-2 shadow-sm" id="btnImportMaster">
+                            ⚡ ایکسل فائلز کلاؤڈ پر امپورٹ کریں
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Progress Bar -->
+                <div class="progress mt-3 d-none" id="masterImportProgress" style="height: 10px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- KPI Dashboard Summary Cards -->
+            <div class="row g-3 mb-3">
+                <div class="col-6 col-md-2">
+                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
+                        <small class="text-muted fw-bold">کل اضلاع</small>
+                        <h4 class="fw-bold text-secondary mb-0" id="mTotalDistricts">1</h4>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
+                        <small class="text-muted fw-bold">کل تحصیلیں</small>
+                        <h4 class="fw-bold text-secondary mb-0" id="mTotalTehsils">1</h4>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
+                        <small class="text-muted fw-bold">ریونیو سرکلز (قانونگوئی)</small>
+                        <h4 class="fw-bold text-info mb-0" id="mTotalCircles">1</h4>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
+                        <small class="text-muted fw-bold">کل موضع جات</small>
+                        <h4 class="fw-bold text-dark mb-0" id="mTotalMouzas">0</h4>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
+                        <small class="text-muted fw-bold">کل ابیانہ ڈیمانڈ</small>
+                        <h5 class="fw-bold text-primary mb-0" id="mTotalMasterDemand">PKR 0</h5>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
+                        <small class="text-muted fw-bold">وصول شدہ رقم</small>
+                        <h5 class="fw-bold text-success mb-0" id="mTotalMasterPaid">PKR 0</h5>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cascading Hierarchy Selection (District -> Tehsil -> Kanongoi / Revenue Circle) -->
+            <div class="card p-3 shadow-sm mb-3 bg-light border-0">
+                <div class="fw-bold mb-2 text-dark">🔍 درجہ بندی کے لحاظ سے موضع جات تلاش کریں (Hierarchy Filter):</div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">1. ضلع منتخب کریں (Select District):</label>
+                        <select class="form-select fw-bold" id="filterDistrict">
+                            <option value="all">تمام اضلاع (All Districts)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">2. تحصیل منتخب کریں (Select Tehsil):</label>
+                        <select class="form-select fw-bold" id="filterTehsil">
+                            <option value="all">تمام تحصیلیں (All Tehsils)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">3. قانونگوئی / ریونیو سرکل (Select Kanongoi Circle):</label>
+                        <select class="form-select fw-bold border-primary" id="filterRevenueCircle">
+                            <option value="all">تمام ریونیو سرکلز (All Circles)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Mouzas Master Table -->
+            <div class="card p-3 shadow-sm">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <h6 class="fw-bold text-primary mb-0">📋 موضع جات کی فہرست (Village / Mouza Directory)</h6>
+                    <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-bordered table-hover align-middle small text-center mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>ضلع</th>
+                                <th>تحصیل</th>
+                                <th>قانونگوئی / ریونیو سرکل</th>
+                                <th>نام موضع</th>
+                                <th>کل طلب (Demand)</th>
+                                <th>وصول شدہ (Paid)</th>
+                                <th>بقایا (Unpaid)</th>
+                                <th>سال / فصل</th>
+                                <th>پٹوار سرکل اسٹیٹس</th>
+                            </tr>
+                        </thead>
+                        <tbody id="masterMouzasTableBody">
+                            <tr><td colspan="10" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ============================================================= -->
+        <!-- PANE 2: PATWAR CIRCLES CREATION & PATWARI ASSIGNMENT          -->
+        <!-- ============================================================= -->
+        <div class="tab-pane fade" id="pane-patwar-mapping" role="tabpanel">
+            
+            <div class="row g-3">
+                <!-- STEP A: CREATE PATWAR CIRCLE (پٹوار سرکل تشکیل دیں) -->
+                <div class="col-lg-6">
+                    <div class="card p-3 shadow-sm border-primary h-100">
+                        <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                            <div>
+                                <h5 class="fw-bold text-primary mb-0">➕ نیا پٹوار سرکل بنائیں (Create Patwar Circle)</h5>
+                                <small class="text-muted">پٹوار سرکل کا نام لکھیں یا مرکزی موضع چن کر زیریں موضع جات تفویض کریں</small>
+                            </div>
+                        </div>
+
+                        <form id="createCircleForm">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">1. قانونگوئی / ریونیو سرکل منتخب کریں:</label>
+                                <select class="form-select fw-bold border-primary" id="circleRevenueCircle" required>
+                                    <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                                </select>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">2. پٹوار سرکل کا نام (مرکزی موضع کا نام درج کریں):</label>
+                                <div class="input-group">
+                                    <input type="text" class="form-control fw-bold" id="circleNameInput" placeholder="مثال: پٹوار سرکل ران" required>
+                                    <select class="form-select" id="quickMainMouzaSelect" style="max-width: 140px;">
+                                        <option value="">یا مرکزی موضع چنیں</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="mb-2 d-flex justify-content-between align-items-center">
+                                <label class="form-label small fw-bold mb-0">3. زیریں موضع جات کا انتخاب کریں (Select Sub-Mouzas):</label>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-outline-secondary py-0" id="btnSelectAllCircleMouzas">سب چنیں</button>
+                                    <button type="button" class="btn btn-outline-secondary py-0" id="btnDeselectAllCircleMouzas">غیر منتخب</button>
+                                </div>
+                            </div>
+
+                            <!-- Mouzas Checkbox Chips Container -->
+                            <div class="border rounded p-2 mb-3 bg-light" style="max-height: 220px; overflow-y: auto;" id="circleMouzasChips">
+                                <div class="p-3 text-center text-muted small">پہلے اوپر سے ریونیو سرکل منتخب کریں</div>
+                            </div>
+
+                            <div class="p-2 mb-3 bg-primary-subtle rounded d-flex justify-content-between align-items-center">
+                                <span class="small fw-bold">منتخب کردہ موضع جات: <span id="circleSelectedCount" class="badge bg-primary">0</span></span>
+                                <span class="small fw-bold text-primary">کل طلب: <span id="circleSelectedDemand">PKR 0</span></span>
+                            </div>
+
+                            <button type="submit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm" id="btnSaveCircle">
+                                💾 پٹوار سرکل محفوظ کریں (Save Patwar Circle)
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- STEP B: ASSIGN PATWARI (پٹواری شامل کریں اور سرکل دیں) -->
+                <div class="col-lg-6">
+                    <div class="card p-3 shadow-sm border-success h-100">
+                        <div class="d-flex justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                            <div>
+                                <h5 class="fw-bold text-success mb-0">👤 پٹواری تعینات کریں (Assign Patwari)</h5>
+                                <small class="text-muted">پٹواری کا نام درج کر کے اس کی قانونگوئی اور پٹوار سرکل مختص کریں</small>
+                            </div>
+                        </div>
+
+                        <form id="assignPatwariForm">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">1. نام پٹواری (Patwari Name):</label>
+                                <input type="text" class="form-control fw-bold" id="patwariNameInput" placeholder="مثال: محمد ماجد خان پٹواری" required>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">2. موبائل نمبر / رابطہ (Phone - اختیاری):</label>
+                                <input type="tel" class="form-control" id="patwariPhoneInput" placeholder="0300-1234567">
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">3. قانونگوئی / ریونیو سرکل منتخب کریں (Searchable):</label>
+                                <div class="input-group">
+                                    <input type="text" class="form-control" id="searchRevenueCircleInAssign" placeholder="سرکل تلاش کریں..." style="max-width: 140px;">
+                                    <select class="form-select fw-bold border-success" id="assignRevenueCircle" required>
+                                        <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">4. پٹوار سرکل منتخب کریں (غیر تفویض شدہ پٹوار سرکلز):</label>
+                                <div class="input-group">
+                                    <input type="text" class="form-control" id="searchPatwarCircleInAssign" placeholder="پٹوار سرکل تلاش..." style="max-width: 140px;">
+                                    <select class="form-select fw-bold border-success" id="assignPatwarCircle" required>
+                                        <option value="">-- پٹوار سرکل منتخب کریں --</option>
+                                    </select>
+                                </div>
+                                <small class="text-muted">جو پٹوار سرکل کسی پٹواری کو تفویض ہو جائے گا وہ دوبارہ یہاں ظاہر نہیں ہو گا (No duplicates)</small>
+                            </div>
+
+                            <div id="assignCircleDetails" class="p-2 mb-3 bg-success-subtle rounded d-none">
+                                <div class="small fw-bold text-success">شامل موضع جات: <span id="assignCircleMouzasList">-</span></div>
+                                <div class="small fw-bold">کل طلب: <span id="assignCircleDemand" class="text-dark">PKR 0</span></div>
+                            </div>
+
+                            <button type="submit" class="btn btn-success w-100 fw-bold py-2 shadow-sm" id="btnAssignPatwari">
+                                ✅ پٹواری تعینات کریں (Assign Patwari to Circle)
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- DIRECTORY OF ASSIGNED PATWARIS & CIRCLES -->
+            <div class="card p-3 shadow-sm mt-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                    <div>
+                        <h5 class="fw-bold text-primary mb-0">📑 پٹوار سرکلز اور پٹواریوں کی فہرست (Patwari & Circle Directory)</h5>
+                        <small class="text-muted">ترمیم (Edit) یا حذف (Delete) کے بٹن سے کسی بھی وقت تبدیلی کر سکتے ہیں</small>
+                    </div>
+                    <div class="mt-2 mt-sm-0" style="min-width: 260px;">
+                        <input type="text" class="form-control form-control-sm" id="searchAssignmentsInput" placeholder="🔍 پٹواری، سرکل یا موضع تلاش کریں...">
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-hover align-middle text-center small mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>#</th>
+                                <th>نام پٹواری</th>
+                                <th>رابطہ نمبر</th>
+                                <th>قانونگوئی / ریونیو سرکل</th>
+                                <th>پٹوار سرکل</th>
+                                <th>تفویض شدہ موضع جات</th>
+                                <th>کل طلب (Demand)</th>
+                                <th>وصول شدہ</th>
+                                <th>بقایا رقم</th>
+                                <th>ایکشنز (Actions)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="assignmentsTableBody">
+                            <tr><td colspan="10" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- ============================================================= -->
+        <!-- PANE 3: CREATE RECOVERY REPORT (خودکار ریکوری رپورٹ)            -->
+        <!-- ============================================================= -->
+        <div class="tab-pane fade" id="pane-recovery-reports" role="tabpanel">
+            
+            <!-- Report Controls Card -->
+            <div class="card p-3 shadow-sm mb-3 border-info no-print">
+                <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                    <div>
+                        <h5 class="fw-bold text-dark mb-0">📑 خودکار ریکوری رپورٹ جنریٹر (Automated Recovery Report)</h5>
+                        <small class="text-muted">قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ ریکوری رپورٹ تیار کریں</small>
+                    </div>
+                </div>
+
+                <!-- Update Latest Excel Collections (Optional multi-excel refresh) -->
+                <div class="p-2 mb-3 bg-light rounded border">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-8">
+                            <label class="form-label small fw-bold mb-1">
+                                📥 نئی وصولی کی ایکسل شیٹ اپلوڈ کریں (2 یا زائد فائلیں) - صرف وصولی رقم اپڈیٹ ہو گی:
+                            </label>
+                            <input type="file" id="reportUpdateExcel" class="form-control form-control-sm" multiple accept=".xlsx, .xls">
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-bold py-1" id="btnUpdateReportExcel">
+                                🔄 وصولی رقم اپڈیٹ کریں (Update Paid/Unpaid)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 align-items-center">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">1. قانونگوئی / ریونیو سرکل منتخب کریں:</label>
+                        <select class="form-select fw-bold border-info" id="reportCircleSelect">
+                            <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">2. سال (Year):</label>
+                        <select class="form-select fw-bold" id="reportYearSelect">
+                            <option value="2025" selected>2025</option>
+                            <option value="2024">2024</option>
+                            <option value="2026">2026</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">3. فصل (Crop Season):</label>
+                        <select class="form-select fw-bold" id="reportSeasonSelect">
+                            <option value="Kharif" selected>خریف (Kharif)</option>
+                            <option value="Rabi">ربیع (Rabi)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2 d-flex flex-column justify-content-center pt-3">
+                        <!-- Optional Remission Toggle Button -->
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="reportRemissionToggle">
+                            <label class="form-check-label small fw-bold" for="reportRemissionToggle">
+                                چھوٹ / ری مشن (Optional)
+                            </label>
+                        </div>
+                        <small class="text-muted" style="font-size: 0.72rem;">آن کرنے پر چھوٹ کا کالم آئے گا</small>
+                    </div>
+                    <div class="col-md-2 d-flex align-items-end pt-2">
+                        <button type="button" class="btn btn-primary w-100 fw-bold py-2 shadow-sm" id="btnGenerateReport">
+                            🚀 رپورٹ تیار کریں
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Official Report View Container (1-Page Print-Optimized) -->
+            <div id="reportContainer" class="official-report-card p-4 shadow-sm mb-4">
+                
+                <!-- Report Header & Government Emblem -->
+                <div class="gov-report-header text-center pb-2 mb-3 border-bottom border-2 border-dark">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <div class="text-start">
+                            <small class="fw-bold text-muted">فارم نمبر 43 (محکمہ انہار)</small>
+                        </div>
+                        <div>
+                            <h4 class="fw-bold text-dark mb-0">حکومت پنجاب - محکمہ انہار و آبپاشی</h4>
+                            <h5 class="fw-bold text-primary mb-0" id="repHeadingTitle">آبیانہ وصولی و بقایا جات رپورٹ برائے سال 2025 فصل خریف</h5>
+                        </div>
+                        <div class="text-end">
+                            <small class="fw-bold text-muted">تاریخ اجرا: <span id="repGeneratedDate">-</span></small>
+                        </div>
+                    </div>
+                    
+                    <div class="d-flex justify-content-center gap-4 mt-2 report-meta-box p-2 bg-light rounded border">
+                        <span><strong>قانونگوئی / ریونیو سرکل:</strong> <span id="repCircleName" class="text-primary fw-bold">-</span></span>
+                        <span><strong>تحصیل:</strong> <span id="repTehsilName">-</span></span>
+                        <span><strong>ضلع:</strong> <span id="repDistrictName">-</span></span>
+                        <span><strong>واصل باقی:</strong> <span id="repWasilBakiName">-</span></span>
+                    </div>
+                </div>
+
+                <!-- Report Summary Stats Badges -->
+                <div class="row g-2 mb-3 text-center">
+                    <div class="col">
+                        <div class="p-2 border rounded bg-white">
+                            <small class="text-muted d-block">کل ڈیمانڈ</small>
+                            <span class="fw-bold text-dark fs-6" id="repGrandDemand">PKR 0</span>
+                        </div>
+                    </div>
+                    <div class="col">
+                        <div class="p-2 border rounded bg-white">
+                            <small class="text-muted d-block">وصول شدہ رقم</small>
+                            <span class="fw-bold text-success fs-6" id="repGrandPaid">PKR 0</span>
+                        </div>
+                    </div>
+                    <div class="col d-none" id="repRemissionBox">
+                        <div class="p-2 border rounded bg-white">
+                            <small class="text-muted d-block">چھوٹ / ری مشن</small>
+                            <span class="fw-bold text-warning fs-6" id="repGrandRemission">PKR 0</span>
+                        </div>
+                    </div>
+                    <div class="col">
+                        <div class="p-2 border rounded bg-white">
+                            <small class="text-muted d-block">بقایا رقم</small>
+                            <span class="fw-bold text-danger fs-6" id="repGrandUnpaid">PKR 0</span>
+                        </div>
+                    </div>
+                    <div class="col">
+                        <div class="p-2 border rounded bg-white">
+                            <small class="text-muted d-block">ریکوری فیصد</small>
+                            <span class="fw-bold text-primary fs-6" id="repGrandPct">0%</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Official 1-Page Table -->
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle text-center small mb-3 border-dark" id="reportMainTable">
+                        <thead class="table-light border-dark">
+                            <tr>
+                                <th style="width: 40px;">نمبر شمار</th>
+                                <th style="width: 150px;">نام پٹواری</th>
+                                <th>پٹوار سرکل و شامل موضع جات</th>
+                                <th style="width: 130px;">کل رقم / ڈیمانڈ</th>
+                                <th style="width: 130px;">وصول شدہ رقم</th>
+                                <th style="width: 110px;" id="thRemissionCol" class="d-none">چھوٹ / ری مشن</th>
+                                <th style="width: 130px;">بقایا رقم</th>
+                                <th style="width: 90px;">فیصد وصولی</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reportTableBody">
+                            <tr><td colspan="8" class="text-center py-4 text-muted">رپورٹ تیار کرنے کے لیے اوپر سے ریونیو سرکل منتخب کر کے بٹن دبائیں</td></tr>
+                        </tbody>
+                        <tfoot class="table-secondary fw-bold border-dark" id="reportTableFoot">
+                            <!-- Populated with Grand Totals -->
+                        </tfoot>
+                    </table>
+                </div>
+
+                <!-- Official Signature Block (Mandatory on Punjab Government Revenue reports) -->
+                <div class="report-signature-block mt-4 pt-4 border-top">
+                    <div class="row text-center">
+                        <div class="col-3">
+                            <div class="signature-line mb-1">______________________</div>
+                            <div class="fw-bold small">دستخط پٹواری</div>
+                            <small class="text-muted">حلقہ پٹوار</small>
+                        </div>
+                        <div class="col-3">
+                            <div class="signature-line mb-1">______________________</div>
+                            <div class="fw-bold small">دستخط قانونگو</div>
+                            <small class="text-muted">حلقہ قانونگوئی</small>
+                        </div>
+                        <div class="col-3">
+                            <div class="signature-line mb-1">______________________</div>
+                            <div class="fw-bold small">دستخط واصل باقی نویس</div>
+                            <small class="text-muted">دفتر تحصیلدار</small>
+                        </div>
+                        <div class="col-3">
+                            <div class="signature-line mb-1">______________________</div>
+                            <div class="fw-bold small">دستخط نائب تحصیلدار / تحصیلدار</div>
+                            <small class="text-muted">سب ڈویژن</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Report Action Buttons (Print & Excel) -->
+                <div class="d-flex justify-content-center gap-3 mt-4 no-print">
+                    <button class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="btnPrintReport">
+                        🖨️ پرنٹ رپورٹ (1-Page A4 Print)
+                    </button>
+                    <button class="btn btn-primary fw-bold px-4 py-2 shadow-sm" id="btnExportReportExcel">
+                        📊 ایکسل ڈاؤنلوڈ (Export Excel)
+                    </button>
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+<!-- ================================================================= -->
+<!-- ADSTERRA BOTTOM BANNER PLACEHOLDER (468x60 / Responsive)          -->
+<!-- ================================================================= -->
+<div id="wbBottomBannerAd" class="adsterra-banner-container text-center no-print my-4">
+    <!-- START: Adsterra Code Here -->
+    <div class="adsterra-placeholder adsterra-bottom-banner d-flex flex-column align-items-center justify-content-center">
+        <span class="badge bg-secondary mb-1">📢 ADSTERRA BANNER AD (468x60 / Responsive)</span>
+        <small class="text-muted">Paste your Adsterra bottom banner code snippet inside this container</small>
+    </div>
+    <!-- END: Adsterra Code Here -->
+</div>
+
+<!-- ================================================================= -->
+<!-- EDIT MAPPING MODAL                                                -->
+<!-- ================================================================= -->
+<div class="modal fade" id="editMappingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ پٹوار سرکل و پٹواری تقرری میں ترمیم</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editMappingForm">
+                    <input type="hidden" id="editMappingId">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نام پٹواری:</label>
+                            <input type="text" class="form-control fw-bold" id="editPatwariName" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">رابطہ نمبر:</label>
+                            <input type="tel" class="form-control" id="editPatwariPhone">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">قانونگوئی / ریونیو سرکل:</label>
+                            <input type="text" class="form-control" id="editRevenueCircle" readonly>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">پٹوار سرکل:</label>
+                            <input type="text" class="form-control fw-bold" id="editPatwarCircle" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold">زیریں موضع جات چنیں:</label>
+                            <div class="border rounded p-2 bg-light" style="max-height: 200px; overflow-y: auto;" id="editMouzaChipsContainer">
+                            </div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMapping">تبدیلیاں محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Essential External Libraries (CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<!-- Wasil Baki Portal Unified Script -->
+<script type="module" src="js/wasil_baki_portal.js"></script>
+
+</body>
+</html>

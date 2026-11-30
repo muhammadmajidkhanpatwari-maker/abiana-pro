@@ -16,9 +16,10 @@
             // Calculate repository or base path directory
             var segments = fullPath.split('/').filter(Boolean);
             
-            // Check if user was heading to management
+            // Check target destination
             var isManagement = fullPath.toLowerCase().indexOf('management') !== -1;
-            var targetPage = isManagement ? 'management.html' : 'index.html';
+            var isWasilBaki = fullPath.toLowerCase().indexOf('wasil') !== -1;
+            var targetPage = isWasilBaki ? 'wasil_baki.html' : (isManagement ? 'management.html' : 'index.html');
 
             // Check if GitHub Pages repo name is in the first segment
             // e.g., on user.github.io/<repo>/..., preserve repo name

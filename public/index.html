@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Abiana Pro v3.8 - High Performance Extractor</title>
+    <meta name="description" content="Abiana Management Pro - Online Cloud Punjab Abiana Bill Extractor and Recovery Management System with Firebase Authentication and Firestore Database." />
+    <meta property="og:title" content="Abiana Pro v3.8 - High Performance Extractor" />
+    <meta property="og:description" content="Abiana Management Pro - Online Cloud Punjab Abiana Bill Extractor and Recovery Management System with Firebase Authentication and Firestore Database." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
+    <script>
+        (function() {
+            var isLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
+            var role = localStorage.getItem('abiana_user_role') || 'patwari';
+            if (isLoggedIn && role === 'wasil_baki') {
+                window.location.replace('wasil_baki.html');
+                return;
+            }
+            document.documentElement.classList.add(isLoggedIn ? 'auth-logged-in' : 'auth-logged-out');
+        })();
+    </script>
+</head>
+<body>
+
+<!-- Navigation Header (Strictly Protected - Revealed only after login) -->
+<nav id="mainNavbar" class="navbar navbar-expand-lg navbar-dark navbar-custom no-print sticky-top py-2">
+    <div class="container-fluid">
+        <a class="navbar-brand navbar-brand-custom" href="index.html">
+            <span>🚀 ABIANA PRO</span>
+            <span class="brand-badge d-none d-sm-inline">Cloud v4.5</span>
+        </a>
+
+        <!-- Mobile Hamburger Toggle -->
+        <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain" aria-controls="navbarMain" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="navbarMain">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+                <li class="nav-item">
+                    <a class="nav-link active fw-bold px-3" aria-current="page" href="index.html" id="navLinkExtractor">
+                        🏠 Extractor (بلز نکالیں)
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link fw-bold px-3" href="management.html" id="navLinkManagement">
+                        📊 Management & Status Sync (اسٹیٹس اور سنک)
+                    </a>
+                </li>
+            </ul>
+
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 mt-lg-0">
+                <span id="userRoleBadge" class="badge bg-success fw-bold d-none px-2 py-1">🌾 پٹواری</span>
+                <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
+                <span id="cloudSyncStatus" class="cloud-status-badge">
+                    <span class="status-dot"></span> Cloud Ready
+                </span>
+                <span id="userEmailDisplay" class="badge bg-light text-dark fw-bold d-none px-3 py-2"></span>
+                <button class="btn btn-outline-light btn-sm fw-bold d-none px-3" id="btnLogout">Sign Out</button>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<!-- ================================================================= -->
+<!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
+<!-- Instructions: Paste your Adsterra banner script code between the comment tags below -->
+<div id="topBannerAd" class="adsterra-banner-container text-center no-print my-2">
+    <!-- START: Adsterra Code Here -->
+    <div class="adsterra-placeholder adsterra-top-banner d-flex flex-column align-items-center justify-content-center">
+        <span class="badge bg-primary mb-1">📢 ADSTERRA BANNER AD (728x90 / Responsive)</span>
+        <small class="text-muted">Paste your Adsterra ad code snippet inside this container</small>
+    </div>
+    <!-- END: Adsterra Code Here -->
+</div>
+<!-- ================================================================= -->
+
+<!-- ================================================================= -->
+<!-- 1. AUTHENTICATION SECTION (Displayed ONLY when logged out) -->
+<!-- ================================================================= -->
+<div id="authSection" class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <h3>🚀 ABIANA PRO</h3>
+            <p class="mb-0 small text-white-50">Punjab Abiana Cloud Extractor & Recovery System</p>
+        </div>
+
+        <div class="auth-nav-tabs">
+            <button id="tabLogin" class="auth-nav-tab active">لاگ ان / Sign In</button>
+            <button id="tabSignup" class="auth-nav-tab">نیا اکاؤنٹ / Create Account</button>
+        </div>
+
+        <div class="auth-body">
+            <div id="authAlert" class="alert alert-danger py-2 small mb-3 d-none"></div>
+
+            <form id="authForm">
+                <!-- Role Selection -->
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted d-block">کردار منتخب کریں / Select Your Role</label>
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="authRole" id="rolePatwari" value="patwari" checked>
+                        <label class="btn btn-outline-success btn-sm fw-bold py-2" for="rolePatwari">
+                            🌾 پٹواری لاگ ان
+                        </label>
+
+                        <input type="radio" class="btn-check" name="authRole" id="roleWasilBaki" value="wasil_baki">
+                        <label class="btn btn-outline-primary btn-sm fw-bold py-2" for="roleWasilBaki">
+                            👑 واصل باقی نویس لاگ ان
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">ای میل ایڈریس / Email Address</label>
+                    <input type="email" id="authEmail" class="form-control" placeholder="patwari@example.com" required autocomplete="username">
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">پاس ورڈ / Password</label>
+                    <div class="input-group">
+                        <input type="password" id="authPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+                        <button class="btn btn-outline-secondary" type="button" id="togglePasswordBtn">👁️</button>
+                    </div>
+                    <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                </div>
+
+                <button type="submit" id="btnAuthSubmit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
+                    <span id="authSpinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
+                    <span>لاگ ان کریں / Sign In</span>
+                </button>
+            </form>
+
+            <div class="mt-3 text-center border-top pt-2">
+                <small class="text-muted">
+                    🔒 آپ کا تمام ابیانہ ڈیٹا Firebase Firestore کلاؤڈ پر محفوظ رہتا ہے
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- 2. MAIN APPLICATION SECTION (Displayed when authenticated) -->
+<!-- ================================================================= -->
+<div id="mainAppSection" class="container-fluid px-3 px-md-4 mt-2 d-none">
+
+    <!-- Notice for Wasil Baki Nawees (Extractor is for Patwaris only) -->
+    <div id="wasilBakiNotice" class="card shadow-sm p-4 text-center my-4 d-none border-warning bg-warning-subtle">
+        <div class="fs-1 mb-2">👑</div>
+        <h4 class="fw-bold text-dark">خوش آمدید واصل باقی نویس صاحب</h4>
+        <p class="text-muted mb-3">پی ڈی ایف ایکسٹریکٹر ٹول صرف پٹواری حضرات کے لیے مختص ہے۔<br>آپ کے تمام اختیارات (ماسٹر ڈیٹا اپلوڈ، پٹوار سرکل میپنگ، اور خودکار ریکوری رپورٹس) مینجمنٹ سسٹم میں دستیاب ہیں۔</p>
+        <div>
+            <a href="management.html" class="btn btn-primary fw-bold px-4 py-2 shadow-sm">
+                📊 اوپن مینجمنٹ و ریکوری سسٹم (Open Management & Reports)
+            </a>
+        </div>
+    </div>
+
+    <div class="row" id="extractorWorkspaceRow">
+        <!-- Sidebar Section (col-md-3) -->
+        <div class="col-md-3 no-print">
+            <div class="sidebar-sticky">
+                
+                <!-- Upload Box -->
+                <div class="card p-3 shadow-sm mb-3">
+                    <div id="dropZone" class="drop-zone">
+                        <div class="fs-2 mb-1">📄</div>
+                        <p class="mb-1">ڈریگ کریں یا فائل منتخب کریں</p>
+                        <small class="text-muted">پنجاب ابیانہ پی ڈی ایف فائل</small>
+                        <input type="file" id="pdfInput" accept="application/pdf" class="form-control form-control-sm mt-3 d-none">
+                    </div>
+                    <button id="btnProcess" class="btn btn-primary w-100 mt-3 fw-bold py-2 shadow-sm" disabled>
+                        ⚡ FETCH PDF DATA
+                    </button>
+                    
+                    <!-- Processing Progress Bar -->
+                    <div class="progress mt-3 d-none" id="mainProgress" style="height: 10px;">
+                        <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <!-- Live Dashboard Card -->
+                <div class="card stat-card p-3 mb-3">
+                    <div class="fw-bold border-bottom mb-3 pb-2 text-primary d-flex justify-content-between align-items-center">
+                        <span>LIVE DASHBOARD</span>
+                        <span class="badge bg-success-subtle text-success border">Cloud Online</span>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <div class="stat-label">Total Bills</div>
+                            <div id="statTotal" class="stat-value">0</div>
+                        </div>
+                        <div class="col-6">
+                            <div class="stat-label text-danger">Duplicates</div>
+                            <div id="statDupes" class="stat-value stat-dupe">0</div>
+                        </div>
+                        <div class="col-12 mt-2 border-top pt-2">
+                            <div class="stat-label text-primary">Total Collection (Within)</div>
+                            <div id="statTotalAmount" class="stat-value stat-amount">PKR 0</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Column Selection Card -->
+                <div class="card p-3 mb-3">
+                    <div class="fw-bold border-bottom mb-2 pb-1 text-secondary small">COLUMN SELECTION</div>
+                    <div id="columnToggles" class="row g-2"></div>
+                </div>
+
+                <!-- ================================================================= -->
+                <!-- ADSTERRA SIDEBAR AD PLACEHOLDER (300x250 Medium Rectangle) -->
+                <!-- Instructions: Paste your Adsterra sidebar ad snippet between the comment tags below -->
+                <div class="adsterra-sidebar-ad my-3 text-center no-print">
+                    <!-- START: Adsterra Code Here -->
+                    <div class="adsterra-placeholder adsterra-sidebar-banner d-flex flex-column align-items-center justify-content-center">
+                        <span class="badge bg-secondary mb-2">📢 ADSTERRA BANNER (300x250)</span>
+                        <small class="text-muted">Paste your Adsterra 300x250 ad script code here</small>
+                    </div>
+                    <!-- END: Adsterra Code Here -->
+                </div>
+                <!-- ================================================================= -->
+
+            </div>
+        </div>
+
+        <!-- Main Content Section (col-md-9) -->
+        <div class="col-md-9">
+            <div class="card shadow-sm border-0 overflow-hidden">
+                
+                <!-- Action Bar -->
+                <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2 py-3 no-print border-bottom">
+                    <div class="input-group" style="max-width: 380px;">
+                        <span class="input-group-text bg-light border-primary">🔎</span>
+                        <input type="text" id="tableSearch" class="form-control border-primary" placeholder="تلاش کریں: نام، کھاتہ، PSID یا ولدیت...">
+                    </div>
+                    
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-success btn-sm btn-action px-3 fw-bold" id="exportExcel">📥 Excel</button>
+                        <a href="management.html" class="btn btn-primary btn-sm btn-action px-3 fw-bold shadow-sm" id="btnManageStatus">
+                            📋 Abiana paid/unpaid status
+                        </a>
+                        <button class="btn btn-info btn-sm text-white btn-action px-3 fw-bold" id="makeReport">🖨️ Report</button>
+                        <button class="btn btn-danger btn-sm btn-action px-3 fw-bold" id="btnClear">🗑️ Clear All</button>
+                    </div>
+                </div>
+
+                <!-- ================================================================= -->
+                <!-- ADSTERRA IN-CONTENT BANNER PLACEHOLDER (728x90 or 468x60) -->
+                <!-- Instructions: Paste your Adsterra responsive horizontal ad snippet below -->
+                <div class="adsterra-banner-container text-center no-print px-3 pt-2">
+                    <!-- START: Adsterra Code Here -->
+                    <div class="adsterra-placeholder d-flex flex-column align-items-center justify-content-center py-2" style="min-height: 60px;">
+                        <span class="badge bg-secondary mb-1">📢 ADSTERRA IN-CONTENT AD (Responsive)</span>
+                        <small class="text-muted">Paste your Adsterra horizontal ad snippet here</small>
+                    </div>
+                    <!-- END: Adsterra Code Here -->
+                </div>
+                <!-- ================================================================= -->
+
+                <div class="card-body p-0">
+                    <div id="reportHeader" class="d-none p-4 text-center">
+                        <h2 class="text-primary fw-bold">Punjab Abiana Collection System</h2>
+                        <p class="fw-bold">Detailed Recovery & Consumer Report | Date: <span id="reportDateDisplay"></span></p>
+                        <hr>
+                    </div>
+
+                    <div class="table-wrapper">
+                        <table class="table table-hover table-sm mb-0" id="mainTable">
+                            <thead>
+                                <tr id="tableHeadRow">
+                                    <th style="width: 50px;">SR</th>
+                                    <th class="sortable" data-col="psid">PSID Number</th>
+                                    <th class="sortable" data-col="khata">Khata No</th>
+                                    <th class="sortable" data-col="name">Consumer Name</th>
+                                    <th class="sortable" data-col="father">Father Name</th>
+                                    <th class="sortable" data-col="amount">Within Due</th>
+                                    <th class="sortable" data-col="late">After Due</th>
+                                    <th class="no-print" style="width: 110px;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="text-center text-muted mt-3 small no-print pb-3">
+                <span>Abiana Pro v3.8 © 2026 - Powered by Firebase Firestore Cloud Storage</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Essential External Libraries (CDN) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- Abiana Pro Application Scripts -->
+<script src="js/extractor.js"></script>
+<script type="module" src="js/app.js"></script>
+
+</body>
+</html>

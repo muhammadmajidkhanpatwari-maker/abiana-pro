@@ -17,6 +17,11 @@
     <script>
         (function() {
             var isLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
+            var role = localStorage.getItem('abiana_user_role') || 'patwari';
+            if (isLoggedIn && role === 'wasil_baki') {
+                window.location.replace('wasil_baki.html');
+                return;
+            }
             document.documentElement.classList.add(isLoggedIn ? 'auth-logged-in' : 'auth-logged-out');
         })();
     </script>
@@ -100,13 +105,13 @@
                     <label class="form-label small fw-bold text-muted d-block">کردار منتخب کریں / Select Your Role</label>
                     <div class="btn-group w-100" role="group">
                         <input type="radio" class="btn-check" name="authRole" id="rolePatwari" value="patwari" checked>
-                        <label class="btn btn-outline-primary btn-sm fw-bold py-2" for="rolePatwari">
-                            🌾 پٹواری / Patwari
+                        <label class="btn btn-outline-success btn-sm fw-bold py-2" for="rolePatwari">
+                            🌾 پٹواری لاگ ان
                         </label>
 
                         <input type="radio" class="btn-check" name="authRole" id="roleWasilBaki" value="wasil_baki">
                         <label class="btn btn-outline-primary btn-sm fw-bold py-2" for="roleWasilBaki">
-                            👑 واصل باقی نویس / Wasil Baki
+                            👑 واصل باقی نویس لاگ ان
                         </label>
                     </div>
                 </div>
