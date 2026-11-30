@@ -39,18 +39,19 @@
         <div class="collapse navbar-collapse" id="navbarMain">
             <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
                 <li class="nav-item">
-                    <a class="nav-link active fw-bold px-3" aria-current="page" href="index.html">
+                    <a class="nav-link active fw-bold px-3" aria-current="page" href="index.html" id="navLinkExtractor">
                         🏠 Extractor (بلز نکالیں)
                     </a>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link fw-bold px-3" href="management.html">
+                    <a class="nav-link fw-bold px-3" href="management.html" id="navLinkManagement">
                         📊 Management & Status Sync (اسٹیٹس اور سنک)
                     </a>
                 </li>
             </ul>
 
             <div class="d-flex align-items-center flex-wrap gap-2 mt-2 mt-lg-0">
+                <span id="userRoleBadge" class="badge bg-success fw-bold d-none px-2 py-1">🌾 پٹواری</span>
                 <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
                 <span id="cloudSyncStatus" class="cloud-status-badge">
                     <span class="status-dot"></span> Cloud Ready
@@ -94,6 +95,22 @@
             <div id="authAlert" class="alert alert-danger py-2 small mb-3 d-none"></div>
 
             <form id="authForm">
+                <!-- Role Selection -->
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted d-block">کردار منتخب کریں / Select Your Role</label>
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="authRole" id="rolePatwari" value="patwari" checked>
+                        <label class="btn btn-outline-primary btn-sm fw-bold py-2" for="rolePatwari">
+                            🌾 پٹواری / Patwari
+                        </label>
+
+                        <input type="radio" class="btn-check" name="authRole" id="roleWasilBaki" value="wasil_baki">
+                        <label class="btn btn-outline-primary btn-sm fw-bold py-2" for="roleWasilBaki">
+                            👑 واصل باقی نویس / Wasil Baki
+                        </label>
+                    </div>
+                </div>
+
                 <div class="mb-3">
                     <label class="form-label small fw-bold text-muted">ای میل ایڈریس / Email Address</label>
                     <input type="email" id="authEmail" class="form-control" placeholder="patwari@example.com" required autocomplete="username">
@@ -127,8 +144,20 @@
 <!-- 2. MAIN APPLICATION SECTION (Displayed when authenticated) -->
 <!-- ================================================================= -->
 <div id="mainAppSection" class="container-fluid px-3 px-md-4 mt-2 d-none">
-    <div class="row">
-        
+
+    <!-- Notice for Wasil Baki Nawees (Extractor is for Patwaris only) -->
+    <div id="wasilBakiNotice" class="card shadow-sm p-4 text-center my-4 d-none border-warning bg-warning-subtle">
+        <div class="fs-1 mb-2">👑</div>
+        <h4 class="fw-bold text-dark">خوش آمدید واصل باقی نویس صاحب</h4>
+        <p class="text-muted mb-3">پی ڈی ایف ایکسٹریکٹر ٹول صرف پٹواری حضرات کے لیے مختص ہے۔<br>آپ کے تمام اختیارات (ماسٹر ڈیٹا اپلوڈ، پٹوار سرکل میپنگ، اور خودکار ریکوری رپورٹس) مینجمنٹ سسٹم میں دستیاب ہیں۔</p>
+        <div>
+            <a href="management.html" class="btn btn-primary fw-bold px-4 py-2 shadow-sm">
+                📊 اوپن مینجمنٹ و ریکوری سسٹم (Open Management & Reports)
+            </a>
+        </div>
+    </div>
+
+    <div class="row" id="extractorWorkspaceRow">
         <!-- Sidebar Section (col-md-3) -->
         <div class="col-md-3 no-print">
             <div class="sidebar-sticky">

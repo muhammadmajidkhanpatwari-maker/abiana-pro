@@ -477,17 +477,75 @@ html.auth-logged-out #mAuthSection {
     display: flex !important;
 }
 
+/* Wasil Baki & Multi-Role Styles */
+.role-badge {
+    padding: 3px 10px;
+    border-radius: 16px;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+.role-badge-patwari {
+    background: #198754;
+    color: white;
+}
+.role-badge-wasilbaki {
+    background: #ffc107;
+    color: #212529;
+}
+
+.mouza-chip-wrapper {
+    user-select: none;
+}
+.cursor-pointer {
+    cursor: pointer;
+}
+.hover-bg-light:hover {
+    background-color: #f8fbff;
+    border-color: #0d6efd !important;
+}
+
+/* Official 1-Page Report Styles */
+.official-report-card {
+    background: #ffffff;
+    border: 2px solid #0d6efd;
+    border-radius: 12px;
+}
+.gov-report-header {
+    background: linear-gradient(135deg, #0f5132 0%, #198754 100%);
+    color: white;
+    padding: 18px 24px;
+    border-radius: 10px 10px 0 0;
+    text-align: center;
+}
+.report-meta-box {
+    background: #f8f9fa;
+    border-bottom: 2px solid #dee2e6;
+    padding: 12px 20px;
+    font-size: 0.9rem;
+}
+.report-signature-block {
+    margin-top: 35px;
+    padding-top: 15px;
+}
+.sig-line {
+    border-top: 1px dashed #6c757d;
+    width: 80%;
+    margin: 30px auto 5px auto;
+}
+
 /* Print Overrides */
 @media print {
     @page {
-        margin: 0.5cm;
+        size: A4 portrait;
+        margin: 0.6cm;
     }
     body {
-        font-size: 10px !important;
+        font-size: 9pt !important;
         background: white !important;
         color: black !important;
     }
     .no-print, 
+    .navbar,
     .navbar-custom, 
     .btn, 
     .drop-zone, 
@@ -496,11 +554,15 @@ html.auth-logged-out #mAuthSection {
     .modal,
     #columnToggles,
     .input-group,
+    .nav-pills,
+    .auth-wrapper,
+    #wasilBakiNotice,
+    #mismatchCard,
     th:last-child, 
     td:last-child {
         display: none !important;
     }
-    .col-md-9 {
+    .col-md-9, .col-md-3, .col-12 {
         width: 100% !important;
         flex: 0 0 100% !important;
         max-width: 100% !important;
@@ -517,13 +579,30 @@ html.auth-logged-out #mAuthSection {
     }
     th, td {
         padding: 4px 6px !important;
-        font-size: 9px !important;
-        border: 1px solid #ccc !important;
+        font-size: 8.5pt !important;
+        border: 1px solid #444 !important;
         color: black !important;
     }
     thead th {
         background: #eee !important;
         color: black !important;
+    }
+    .official-report-card {
+        border: none !important;
+        box-shadow: none !important;
+    }
+    .gov-report-header {
+        background: #f0f0f0 !important;
+        color: black !important;
+        border: 1px solid #333 !important;
+    }
+    .gov-report-header h3, .gov-report-header h4 {
+        color: black !important;
+    }
+    .report-signature-block {
+        display: flex !important;
+        justify-content: space-between !important;
+        page-break-inside: avoid;
     }
     #reportHeader {
         display: block !important;
