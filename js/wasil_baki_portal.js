@@ -1854,44 +1854,121 @@ function decodeQuotedPrintableIfNeeded(text) {
         .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
 }
 
+function extractRowsViaHtmlRegex(htmlFragment) {
+    const trMatches = htmlFragment.match(/<tr\b[^>]*>[\s\S]*?(?=<\/tr>|<tr\b|<\/table>|$)/gi);
+    if (!trMatches || trMatches.length === 0) return { rows: [], score: 0 };
+
+    const decoderEl = document.createElement('textarea');
+    const decodeHtmlText = (raw) => {
+        const noTags = raw
+            .replace(/<br\s*\/?>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ');
+        decoderEl.innerHTML = noTags;
+        return (decoderEl.value || '')
+            .replace(/\u00A0/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
+    };
+
+    const aoa = [];
+    for (let i = 0; i < trMatches.length; i++) {
+        const trHtml = trMatches[i];
+        const cells = trHtml.match(/<(td|th)\b[^>]*>[\s\S]*?(?=<\/(?:td|th)>|<(?:td|th)\b|<\/tr>|$)/gi);
+        if (!cells || cells.length === 0) continue;
+        const rowArr = cells.map(cellHtml => {
+            const inner = cellHtml.replace(/^<(?:td|th)\b[^>]*>/i, '').replace(/<\/(?:td|th)>\s*$/i, '');
+            return decodeHtmlText(inner);
+        });
+        if (rowArr.some(v => v !== '')) aoa.push(rowArr);
+    }
+    return aoaToRowObjectsWithMeta(aoa);
+}
+
 function parseHtmlTablesToRows(htmlText) {
-    const cleanedHtml = decodeQuotedPrintableIfNeeded(htmlText).replace(/<br\s*\/?>/gi, ' ');
-    const doc = new DOMParser().parseFromString(cleanedHtml, 'text/html');
-    const tables = Array.from(doc.querySelectorAll('table'));
-    const candidates = [];
+    let cleanedHtml = decodeQuotedPrintableIfNeeded(htmlText)
+        .replace(/<br\s*\/?>/gi, ' ')
+        .replace(/<(style|title|script|textarea)(\b[^>]*?)\/>/gi, '<$1$2></$1>');
 
-    tables.forEach(table => {
-        const directRows = Array.from(table.querySelectorAll('tr')).filter(tr => tr.closest('table') === table);
-        const aoa = directRows.map(tr =>
-            Array.from(tr.children)
-                .filter(el => el.tagName === 'TD' || el.tagName === 'TH')
-                .map(cell => (cell.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim())
-        ).filter(r => r.length > 0);
-        const res = aoaToRowObjectsWithMeta(aoa);
-        if (res.rows.length > 0) candidates.push(res);
-    });
+    const extractFromDom = (htmlStr) => {
+        const doc = new DOMParser().parseFromString(htmlStr, 'text/html');
+        const tables = Array.from(doc.querySelectorAll('table'));
+        const candidates = [];
 
-    const scored = candidates.filter(c => c.score > 0);
-    if (scored.length > 0) {
-        const bestScore = Math.max(...scored.map(c => c.score));
-        const merged = [];
-        scored.forEach(c => { if (c.score === bestScore || c.score >= 2) merged.push(...c.rows); });
-        return { rows: merged, score: bestScore };
+        tables.forEach(table => {
+            const directRows = Array.from(table.querySelectorAll('tr')).filter(tr => tr.closest('table') === table);
+            const aoa = directRows.map(tr =>
+                Array.from(tr.querySelectorAll('td, th'))
+                    .filter(cell => cell.closest('tr') === tr)
+                    .map(cell => (cell.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim())
+            ).filter(r => r.length > 0);
+            const res = aoaToRowObjectsWithMeta(aoa);
+            if (res.rows.length > 0) candidates.push(res);
+        });
+
+        const scored = candidates.filter(c => c.score > 0);
+        if (scored.length > 0) {
+            const bestScore = Math.max(...scored.map(c => c.score));
+            const merged = [];
+            scored.forEach(c => { if (c.score === bestScore || c.score >= 2) merged.push(...c.rows); });
+            return { rows: merged, score: bestScore };
+        }
+
+        if (candidates.length > 0) {
+            const mergedFallback = [];
+            candidates.forEach(c => mergedFallback.push(...c.rows));
+            return { rows: mergedFallback, score: 0 };
+        }
+
+        // Fallback if <tr> exists without a proper <table> container
+        const looseTrs = Array.from(doc.querySelectorAll('tr'));
+        if (looseTrs.length > 0) {
+            const aoa = looseTrs.map(tr =>
+                Array.from(tr.querySelectorAll('td, th'))
+                    .filter(cell => cell.closest('tr') === tr)
+                    .map(cell => (cell.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim())
+            ).filter(r => r.length > 0);
+            const looseRes = aoaToRowObjectsWithMeta(aoa);
+            if (looseRes.rows.length > 0) return looseRes;
+        }
+        return { rows: [], score: 0 };
+    };
+
+    let res = extractFromDom(cleanedHtml);
+    if (res.rows.length > 0 && res.score >= 2) return res;
+
+    // If unclosed <head>/<style>/<title>/<xml> swallowed the body, jump straight to <body>, <table>, or <tr>
+    const bodyMatch = cleanedHtml.match(/<body\b[^>]*>[\s\S]*/i);
+    const tableMatch = cleanedHtml.match(/<table\b[^>]*>[\s\S]*/i);
+    const trMatch = cleanedHtml.match(/<tr\b[^>]*>[\s\S]*/i);
+    const sliceCandidates = [bodyMatch?.[0], tableMatch?.[0], trMatch?.[0]].filter(Boolean);
+
+    for (const frag of sliceCandidates) {
+        const fragRes = extractFromDom(frag);
+        if (fragRes.rows.length > 0 && fragRes.score >= res.score) {
+            res = fragRes;
+            if (res.score >= 2) return res;
+        }
     }
 
-    const mergedFallback = [];
-    candidates.forEach(c => mergedFallback.push(...c.rows));
-    return { rows: mergedFallback, score: 0 };
+    // Final raw regex fallback for malformed/XHTML-namespaced tables
+    const regexSource = trMatch?.[0] || cleanedHtml;
+    const regexRes = extractRowsViaHtmlRegex(regexSource);
+    if (regexRes.rows.length > 0 && regexRes.score >= res.score) {
+        return regexRes;
+    }
+
+    return res;
 }
 
 function parseXmlSpreadsheetToRows(xmlText) {
     const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
     const worksheets = Array.from(doc.getElementsByTagNameNS('*', 'Worksheet'));
-    const wsList = worksheets.length > 0 ? worksheets : Array.from(doc.querySelectorAll('Worksheet'));
+    const wsList = worksheets.length > 0 ? worksheets : Array.from(doc.querySelectorAll('Worksheet, Table'));
     const allRows = [];
     let bestScore = 0;
 
-    wsList.forEach(ws => {
+    const containers = wsList.length > 0 ? wsList : [doc];
+    containers.forEach(ws => {
         const rowEls = Array.from(ws.getElementsByTagNameNS('*', 'Row'));
         const rows = rowEls.length > 0 ? rowEls : Array.from(ws.querySelectorAll('Row'));
         const aoa = [];
@@ -1939,6 +2016,7 @@ async function parseUploadedSpreadsheetFile(file) {
     const bytes = new Uint8Array(buf);
     let bestResult = { rows: [], score: -1 };
     let lastError = null;
+    let decodedText = '';
 
     const isOle2Binary = bytes.length >= 4 && bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0;
     const isZipBinary = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04;
@@ -1946,19 +2024,19 @@ async function parseUploadedSpreadsheetFile(file) {
     // 1. If non-binary text wrapper (HTML-XLS, MHTML, XML Spreadsheet 2003), parse DOM first
     if (!isOle2Binary && !isZipBinary) {
         try {
-            const text = decodeBufferSmart(bytes);
-            const headSample = text.slice(0, 16384);
+            decodedText = decodeBufferSmart(bytes);
+            const headSample = decodedText.slice(0, 16384);
 
-            if (/<table|<html|<tr|<td|<th|<!doctype|MIME-Version:/i.test(headSample) || text.toLowerCase().includes('<table')) {
-                const htmlRes = parseHtmlTablesToRows(text);
+            if (/<table|<html|<tr|<td|<th|<!doctype|MIME-Version:/i.test(headSample) || /<table|<tr/i.test(decodedText)) {
+                const htmlRes = parseHtmlTablesToRows(decodedText);
                 if (htmlRes.rows.length > 0 && htmlRes.score > bestResult.score) {
                     bestResult = htmlRes;
                     if (htmlRes.score >= 2) return { rows: htmlRes.rows, error: null };
                 }
             }
 
-            if (/<\?xml|<Workbook|<ss:Workbook/i.test(headSample)) {
-                const xmlRes = parseXmlSpreadsheetToRows(text);
+            if (/<\?xml|<Workbook|<ss:Workbook|<Worksheet|<ss:Row|<Row\b/i.test(decodedText)) {
+                const xmlRes = parseXmlSpreadsheetToRows(decodedText);
                 if (xmlRes.rows.length > 0 && xmlRes.score > bestResult.score) {
                     bestResult = xmlRes;
                     if (xmlRes.score >= 2) return { rows: xmlRes.rows, error: null };
@@ -1982,10 +2060,10 @@ async function parseUploadedSpreadsheetFile(file) {
         console.warn(`SheetJS array parse warning for ${file.name}:`, err);
     }
 
-    // 3. Fallback: SheetJS string/text parse (CSV/TSV/semicolon delimited saved as .xls)
+    // 3. Fallback: SheetJS string/text parse (CSV/TSV/semicolon/SYLK saved as .xls)
     if (!isOle2Binary && !isZipBinary) {
         try {
-            const text = decodeBufferSmart(bytes);
+            const text = decodedText || decodeBufferSmart(bytes);
             const wbText = XLSX.read(text, { type: 'string' });
             const textRes = parseWorkbookSheetsToRows(wbText);
             if (textRes.rows.length > 0 && textRes.score > bestResult.score) {
@@ -1998,7 +2076,10 @@ async function parseUploadedSpreadsheetFile(file) {
     }
 
     const sigHex = Array.from(bytes.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join(' ');
-    const diagErr = lastError || (bestResult.rows.length === 0 ? new Error(`0 rows parsed (${file.name}, ${bytes.length} bytes, sig: ${sigHex})`) : null);
+    const snippet = decodedText
+        ? decodedText.replace(/\s+/g, ' ').slice(0, 140)
+        : '';
+    const diagErr = lastError || (bestResult.rows.length === 0 ? new Error(`0 rows parsed (${file.name}, ${bytes.length} bytes, sig: ${sigHex}${snippet ? `, head: ${snippet}` : ''})`) : null);
     return { rows: bestResult.rows, error: bestResult.rows.length > 0 ? null : diagErr };
 }
 
