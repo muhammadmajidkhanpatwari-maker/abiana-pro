@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Abiana Management Pro v4.5 - Accurate Cloud Sync</title>
+    
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css">
+    <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
+    <script>
+        (function() {
+            var isLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
+            var role = localStorage.getItem('abiana_user_role') || 'patwari';
+            if (isLoggedIn && role === 'wasil_baki') {
+                window.location.replace('wasil_baki.html');
+                return;
+            }
+            document.documentElement.classList.add(isLoggedIn ? 'auth-logged-in' : 'auth-logged-out');
+        })();
+    </script>
+</head>
+<body>
+
+<!-- Navigation Bar (Strictly Protected - Revealed only after login) -->
+<nav id="mainNavbar" class="navbar navbar-expand-lg navbar-dark navbar-custom no-print sticky-top py-2">
+    <div class="container-fluid">
+        <a class="navbar-brand navbar-brand-custom" href="index.html">
+            <span>🚀 ABIANA PRO</span>
+            <span class="brand-badge d-none d-sm-inline">Cloud v4.5</span>
+        </a>
+
+        <!-- Mobile Hamburger Toggle -->
+        <button class="navbar-toggler border-0 shadow-none" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain" aria-controls="navbarMain" aria-expanded="false" aria-label="Toggle navigation">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+
+        <div class="collapse navbar-collapse" id="navbarMain">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+                <li class="nav-item">
+                    <a class="nav-link fw-bold px-3" href="index.html" id="mNavLinkExtractor">
+                        🏠 Extractor (بلز نکالیں)
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link active fw-bold px-3" aria-current="page" href="management.html" id="mNavLinkManagement">
+                        📊 Management & Status Sync (اسٹیٹس اور سنک)
+                    </a>
+                </li>
+            </ul>
+
+            <div class="d-flex align-items-center flex-wrap gap-2 mt-2 mt-lg-0">
+                <span id="mUserRoleBadge" class="badge bg-warning text-dark fw-bold d-none px-2 py-1">👑 واصل باقی نویس</span>
+                <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
+                <span id="mCloudStatus" class="cloud-status-badge">
+                    <span class="status-dot"></span> Cloud Ready
+                </span>
+                <span id="mUserEmailDisplay" class="badge bg-light text-dark fw-bold d-none px-3 py-2"></span>
+                <button class="btn btn-outline-light btn-sm fw-bold d-none px-3" id="mBtnLogout">Sign Out</button>
+            </div>
+        </div>
+    </div>
+</nav>
+
+<!-- ================================================================= -->
+<!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
+<!-- Instructions: Paste your Adsterra top banner script code between the comment tags below -->
+<div id="mTopBannerAd" class="adsterra-banner-container text-center no-print my-2">
+    <script>
+    atOptions = {
+    'key' : '0da56c416a72d6f571477ffdef839e15',
+    'format' : 'iframe',
+    'height' : 90,
+    'width' : 728,
+    'params' : {}
+    };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
+</div>
+<!-- ================================================================= -->
+
+<!-- ================================================================= -->
+<!-- 1. AUTHENTICATION SECTION (Displayed ONLY when logged out) -->
+<!-- ================================================================= -->
+<div id="mAuthSection" class="auth-wrapper">
+    <div class="auth-card">
+        <div class="auth-header">
+            <h3>🚀 ABIANA PRO</h3>
+            <p class="mb-0 small text-white-50">Management & Accurate Status Cloud Sync</p>
+        </div>
+
+        <div class="auth-nav-tabs">
+            <button id="mTabLogin" class="auth-nav-tab active">لاگ ان / Sign In</button>
+            <button id="mTabSignup" class="auth-nav-tab">نیا اکاؤنٹ / Create Account</button>
+        </div>
+
+        <div class="auth-body">
+            <div id="mAuthAlert" class="alert alert-danger py-2 small mb-3 d-none"></div>
+
+            <form id="mAuthForm">
+                <!-- Role Selection -->
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted d-block">کردار منتخب کریں / Select Your Role</label>
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="mAuthRole" id="mRolePatwari" value="patwari" checked>
+                        <label class="btn btn-outline-success btn-sm fw-bold py-2" for="mRolePatwari">
+                            🌾 پٹواری لاگ ان
+                        </label>
+
+                        <input type="radio" class="btn-check" name="mAuthRole" id="mRoleWasilBaki" value="wasil_baki">
+                        <label class="btn btn-outline-primary btn-sm fw-bold py-2" for="mRoleWasilBaki">
+                            👑 واصل باقی نویس لاگ ان
+                        </label>
+                    </div>
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">ای میل ایڈریس / Email Address</label>
+                    <input type="email" id="mAuthEmail" class="form-control" placeholder="wasilbaki@example.com" required autocomplete="username">
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-muted">پاس ورڈ / Password</label>
+                    <div class="input-group">
+                        <input type="password" id="mAuthPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
+                        <button class="btn btn-outline-secondary" type="button" id="mTogglePassword">👁️</button>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-1">
+                        <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                        <button type="button" id="mBtnForgotPassword" class="btn btn-link btn-sm p-0 fw-bold text-decoration-none" style="font-size: 0.8rem;">
+                            پاس ورڈ بھول گئے؟ (Forgot Password?)
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" id="mBtnAuthSubmit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
+                    <span id="mAuthSpinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
+                    <span>لاگ ان کریں / Sign In</span>
+                </button>
+            </form>
+
+            <div class="mt-3 text-center border-top pt-2">
+                <small class="text-muted">
+                    🔒 لاگ ان کے بعد آپ کا محفوظ شدہ ابیانہ ڈیٹا اور ایکسل سنک فعال ہو جائے گا
+                </small>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- 2. MAIN MANAGEMENT DASHBOARD (Displayed when logged in) -->
+<!-- ================================================================= -->
+<div id="mAppSection" class="container-fluid mt-2 d-none">
+    
+    <!-- Sub-navigation Tabs (for Wasil Baki & Patwari) -->
+    <div class="row no-print mb-3">
+        <div class="col-12">
+            <div class="card border-0 shadow-sm p-2 bg-white">
+                <ul class="nav nav-pills nav-fill gap-2" id="managementTabs" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active fw-bold py-2" id="tab-status-sync" data-bs-toggle="pill" data-bs-target="#pane-status-sync" type="button" role="tab">
+                            📊 Khata Status & Sync (کھاتہ جات و سنک)
+                        </button>
+                    </li>
+                    <li class="nav-item wasil-baki-only d-none" role="presentation">
+                        <button class="nav-link fw-bold py-2" id="tab-master-hierarchy" data-bs-toggle="pill" data-bs-target="#pane-master-hierarchy" type="button" role="tab">
+                            🏢 Master Excel & Circles (ماسٹر ڈیٹا و سرکلز)
+                        </button>
+                    </li>
+                    <li class="nav-item wasil-baki-only d-none" role="presentation">
+                        <button class="nav-link fw-bold py-2" id="tab-patwar-mapping" data-bs-toggle="pill" data-bs-target="#pane-patwar-mapping" type="button" role="tab">
+                            🗺️ Patwari & Mouza Mapping (پٹوار سرکل میپنگ)
+                        </button>
+                    </li>
+                    <li class="nav-item wasil-baki-only d-none" role="presentation">
+                        <button class="nav-link fw-bold py-2" id="tab-recovery-reports" data-bs-toggle="pill" data-bs-target="#pane-recovery-reports" type="button" role="tab">
+                            📑 Automated Recovery Reports (ریکوری رپورٹس)
+                        </button>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <!-- Tab Panes Container -->
+    <div class="tab-content" id="managementTabContent">
+        
+        <!-- =================================================================== -->
+        <!-- PANE 1: CONSUMER BILLS & KHATA STATUS SYNC (Patwari & Wasil Baki)   -->
+        <!-- =================================================================== -->
+        <div class="tab-pane fade show active" id="pane-status-sync" role="tabpanel">
+            <div class="row">
+                <!-- Sidebar -->
+                <div class="col-md-3 no-print">
+                    <div class="card p-3 border-start border-4 border-primary shadow-sm stat-card">
+                        <h6 class="fw-bold text-primary border-bottom pb-2 d-flex justify-content-between align-items-center">
+                            <span>COLLECTION DASHBOARD</span>
+                            <span class="badge bg-success-subtle text-success small">Cloud Live</span>
+                        </h6>
+                        <div class="row g-2">
+                            <div class="col-6 small text-muted">Total Bills:</div>
+                            <div id="mStatTotal" class="col-6 fw-bold text-end">0</div>
+                            
+                            <div class="col-6 small text-muted text-success">Paid Bills:</div>
+                            <div id="mStatPaid" class="col-6 fw-bold text-success text-end">0</div>
+
+                            <div class="col-6 small text-muted text-danger">Unpaid Bills:</div>
+                            <div id="mStatUnpaid" class="col-6 fw-bold text-danger text-end">0</div>
+
+                            <div class="col-6 small text-muted">Recovery %:</div>
+                            <div id="mStatRecovery" class="col-6 fw-bold text-primary text-end">0%</div>
+
+                            <div class="col-12 mt-2 pt-2 border-top">
+                                <div id="mStatAmount" class="fw-bold text-primary fs-5">PKR 0</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Mismatch Box -->
+                    <div id="mismatchCard" class="card p-3 mismatch-box d-none shadow-sm">
+                        <h6 class="fw-bold mb-1">⚠️ <span id="mismatchCount">0</span> Mismatches</h6>
+                        <p class="small mb-2">وہ کھاتے جو ایکسل میں ہیں مگر ڈیٹا بیس میں نہیں ملے۔</p>
+                        <button class="btn btn-dark btn-sm w-100 fw-bold" onclick="downloadMismatches()">📥 Download List</button>
+                    </div>
+
+                    <!-- Actions Card -->
+                    <div class="card p-3 shadow-sm">
+                        <button class="btn btn-primary btn-sm w-100 fw-bold mb-2 shadow-sm" data-bs-toggle="modal" data-bs-target="#addModal">
+                            + Add Consumer (نیا اندراج)
+                        </button>
+                        <button class="btn btn-outline-danger btn-sm w-100 fw-bold" onclick="mClearAll()">
+                            🗑️ Clear All Cloud Records
+                        </button>
+                    </div>
+
+                    <!-- ADSTERRA SIDEBAR AD PLACEHOLDER (300x250) -->
+                    <div class="adsterra-sidebar-ad my-3 text-center no-print">
+                        <div class="adsterra-placeholder adsterra-sidebar-banner d-flex flex-column align-items-center justify-content-center">
+                            <span class="badge bg-secondary mb-2">📢 ADSTERRA BANNER (300x250)</span>
+                            <small class="text-muted">Paste your Adsterra 300x250 ad script code here</small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Main Content -->
+                <div class="col-md-9">
+                    <!-- Sync From Excel Card -->
+                    <div class="card p-4 no-print border-2 border-dashed shadow-sm">
+                        <div class="text-center mb-3">
+                            <h5 class="fw-bold text-success">📤 SYNC FROM EXCEL (کلاؤڈ سنکرونائزیشن)</h5>
+                            <p class="text-muted small mb-0">کھاتہ نمبر (کالم D) اور اسٹیٹس (کالم O) میچ کیا جائے گا اور کلاؤڈ ڈیٹا بیس خودکار اپڈیٹ ہوگا۔</p>
+                        </div>
+                        <div class="input-group">
+                            <input type="file" id="mExcelFile" class="form-control" accept=".xlsx, .xls, .csv">
+                            <button class="btn btn-success fw-bold px-4 px-md-5" id="btnProcessExcel">SYNC NOW</button>
+                        </div>
+                        <div class="progress mt-2 d-none" id="excelSyncProgress" style="height: 6px;">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 100%"></div>
+                        </div>
+                    </div>
+
+                    <!-- ADSTERRA IN-CONTENT BANNER (468x60) -->
+                    <div class="adsterra-banner-container text-center no-print my-2">
+                        <script>
+                        atOptions = {
+                        'key' : 'be0bf7fc8f59594eb61201da9368ca15',
+                        'format' : 'iframe',
+                        'height' : 60,
+                        'width' : 468,
+                        'params' : {}
+                        };
+                        </script>
+                        <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
+                    </div>
+
+                    <!-- Search and Filter Bar -->
+                    <div class="d-flex flex-wrap gap-2 mb-3 no-print mt-2">
+                        <input type="text" id="mSearchInput" class="form-control border-primary shadow-sm" style="flex: 1; min-width: 200px;" placeholder="سرچ کریں: نام، کھاتہ، PSID...">
+                        <select id="mStatusFilter" class="form-select shadow-sm" style="width: 180px;">
+                            <option value="all">تمام ریکارڈز (All)</option>
+                            <option value="paid">صرف ادا شدہ (Paid Only)</option>
+                            <option value="unpaid">غیر ادا شدہ (Unpaid Only)</option>
+                        </select>
+                        <button class="btn btn-dark fw-bold px-4 shadow-sm" onclick="window.print()">🖨️ PRINT</button>
+                    </div>
+
+                    <!-- Table Wrapper -->
+                    <div class="table-wrapper shadow-sm mt-2">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th style="width: 50px;">SR</th>
+                                    <th>PSID</th>
+                                    <th>Khata</th>
+                                    <th>Consumer Name</th>
+                                    <th>Father Name</th>
+                                    <th>Amount</th>
+                                    <th>Status</th>
+                                    <th class="no-print" style="width: 70px;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="mTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- =================================================================== -->
+        <!-- PANE 2: MASTER HIERARCHY & EXCEL UPLOAD (Wasil Baki Module)        -->
+        <!-- =================================================================== -->
+        <div class="tab-pane fade wasil-baki-only d-none" id="pane-master-hierarchy" role="tabpanel">
+            <div class="card p-4 shadow-sm mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+                    <div>
+                        <h5 class="fw-bold text-primary mb-1">🏢 MASTER EXCEL & HIERARCHY UPLOAD</h5>
+                        <p class="text-muted small mb-0">ایک یا زائد ماسٹر ایکسل فائلز اپلوڈ کریں (Division, District, Tehsil, WasilBaki, RevenueCircle Name, Village, Total Abiana, Status, Year, Season)</p>
+                    </div>
+                    <button class="btn btn-outline-danger btn-sm fw-bold" id="btnClearMasterData">🗑️ Clear Master Data</button>
+                </div>
+                
+                <div class="input-group">
+                    <input type="file" id="masterExcelFiles" multiple accept=".xlsx, .xls" class="form-control">
+                    <button class="btn btn-primary fw-bold px-4" id="btnImportMaster">⚡ PROCESS & IMPORT MASTER EXCEL</button>
+                </div>
+                
+                <div class="progress mt-2 d-none" id="masterImportProgress" style="height: 6px;">
+                    <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <!-- Master KPIs -->
+            <div class="row g-3 mb-3">
+                <div class="col-md-3 col-6">
+                    <div class="card p-3 border-start border-4 border-primary shadow-sm">
+                        <div class="stat-label">REVENUE CIRCLES (سرکلز)</div>
+                        <div class="stat-value text-primary" id="mTotalCircles">0</div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="card p-3 border-start border-4 border-info shadow-sm">
+                        <div class="stat-label">TOTAL MOUZAS (موضع جات)</div>
+                        <div class="stat-value text-info" id="mTotalMouzas">0</div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="card p-3 border-start border-4 border-success shadow-sm">
+                        <div class="stat-label">TOTAL DEMAND (کل طلب)</div>
+                        <div class="stat-value text-success fs-5" id="mTotalMasterDemand">PKR 0</div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="card p-3 border-start border-4 border-warning shadow-sm">
+                        <div class="stat-label">TOTAL RECOVERED (کل وصولی)</div>
+                        <div class="stat-value text-warning fs-5" id="mTotalMasterPaid">PKR 0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Master Data Table -->
+            <div class="card shadow-sm p-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                    <h6 class="fw-bold mb-0 text-dark">📋 ماسٹر موضع جات و ریونیو سرکلز لسٹ</h6>
+                    <select id="masterCircleFilter" class="form-select form-select-sm" style="max-width: 240px;" onchange="window.filterMasterByCircle(this.value)">
+                        <option value="all">تمام ریونیو سرکلز (All)</option>
+                    </select>
+                </div>
+                <div class="table-wrapper">
+                    <table class="table table-hover table-sm mb-0">
+                        <thead>
+                            <tr class="table-light">
+                                <th style="width: 45px;">SR</th>
+                                <th>ریونیو سرکل (قانونگوئی)</th>
+                                <th>موضع (Village)</th>
+                                <th>تحصیل</th>
+                                <th>ضلع</th>
+                                <th>کل طلب (Demand)</th>
+                                <th>وصول شدہ (Paid)</th>
+                                <th>سال و فصل</th>
+                                <th>پٹوار تفویض اسٹیٹس</th>
+                            </tr>
+                        </thead>
+                        <tbody id="masterMouzasTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- =================================================================== -->
+        <!-- PANE 3: PATWAR CIRCLE & MOUZA MAPPING (Wasil Baki Module)           -->
+        <!-- =================================================================== -->
+        <div class="tab-pane fade wasil-baki-only d-none" id="pane-patwar-mapping" role="tabpanel">
+            <div class="card p-4 shadow-sm mb-3">
+                <h5 class="fw-bold text-primary border-bottom pb-2 mb-3">
+                    🗺️ نیا پٹوار سرکل بنائیں و موضع جات تفویض کریں (Patwar Circle Mapping)
+                </h5>
+
+                <form id="patwarMappingForm">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">1. ریونیو سرکل (قانونگوئی) *</label>
+                            <select id="mapRevenueCircle" class="form-select border-primary fw-bold" required></select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">2. پٹوار سرکل کا نام *</label>
+                            <input type="text" id="mapPatwarCircleName" class="form-control" placeholder="مثال: حلقہ پٹوار ران" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">3. نام پٹواری *</label>
+                            <input type="text" id="mapPatwariName" class="form-control" placeholder="مثال: محمد ماجد خان پٹواری" required>
+                        </div>
+                    </div>
+
+                    <!-- Mouzas Selection Box -->
+                    <div class="card p-3 bg-light mb-3 border">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
+                            <span class="fw-bold small text-dark">موضع جات کا انتخاب کریں (Select Sub-Villages):</span>
+                            <div class="d-flex gap-2">
+                                <input type="text" id="mouzaSearchInput" class="form-control form-control-sm" placeholder="موضع سرچ کریں..." style="width: 180px;">
+                                <button type="button" id="btnSelectAllMouzas" class="btn btn-outline-primary btn-sm">Select All</button>
+                                <button type="button" id="btnDeselectAllMouzas" class="btn btn-outline-secondary btn-sm">Deselect All</button>
+                            </div>
+                        </div>
+
+                        <div id="mouzaChipsContainer" class="row g-2" style="max-height: 250px; overflow-y: auto;">
+                            <div class="p-3 text-center text-muted">ریونیو سرکل منتخب کریں تاکہ موضع جات ظاہر ہوں</div>
+                        </div>
+
+                        <div class="mt-2 border-top pt-2 d-flex justify-content-between align-items-center small">
+                            <span>منتخب موضع جات: <strong id="selectedMouzasCount" class="text-primary">0</strong></span>
+                            <span>مجموعی طلب: <strong id="selectedMouzasDemand" class="text-success">PKR 0</strong></span>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="submit" id="btnSubmitMapping" class="btn btn-primary fw-bold px-4 py-2 shadow-sm">
+                            💾 Save Patwar Circle Mapping (محفوظ کریں)
+                        </button>
+                        <button type="button" id="btnResetMappingForm" class="btn btn-outline-secondary px-3">
+                            🔄 Reset
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <!-- Mappings Directory -->
+            <div class="card p-3 shadow-sm">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+                    <h6 class="fw-bold mb-0 text-dark">📋 پٹوار سرکل و پٹواری میپنگ ڈائرکٹری (Assigned Patwar Circles)</h6>
+                    <input type="text" id="searchMappingsInput" class="form-control form-control-sm" placeholder="سرچ کریں: پٹواری، سرکل یا موضع..." style="max-width: 280px;">
+                </div>
+                <div class="table-wrapper">
+                    <table class="table table-hover table-sm mb-0">
+                        <thead>
+                            <tr class="table-light">
+                                <th style="width: 45px;">SR</th>
+                                <th>ریونیو سرکل</th>
+                                <th>پٹوار سرکل</th>
+                                <th>نام پٹواری</th>
+                                <th>شامل موضع جات (Assigned Mouzas)</th>
+                                <th>مجموعی طلب (Demand)</th>
+                                <th class="no-print" style="width: 140px;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="patwarMappingsTableBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- =================================================================== -->
+        <!-- PANE 4: AUTOMATED RECOVERY REPORTS GENERATION (Wasil Baki Module)   -->
+        <!-- =================================================================== -->
+        <div class="tab-pane fade wasil-baki-only d-none" id="pane-recovery-reports" role="tabpanel">
+            <div class="card p-4 shadow-sm mb-3 no-print">
+                <h5 class="fw-bold text-success border-bottom pb-2 mb-3">
+                    📑 خودکار گوشوارہ و ریکوری رپورٹ جنریٹر (Automated Recovery Report Generator)
+                </h5>
+
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">ریونیو سرکل (قانونگوئی) *</label>
+                        <select id="reportRevenueCircle" class="form-select border-success fw-bold" required></select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">سال (Year) *</label>
+                        <select id="reportYear" class="form-select fw-bold">
+                            <option value="2025" selected>2025</option>
+                            <option value="2026">2026</option>
+                            <option value="2024">2024</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">فصل (Season) *</label>
+                        <select id="reportSeason" class="form-select fw-bold">
+                            <option value="Kharif" selected>خریف (Kharif)</option>
+                            <option value="Rabi">ربیع (Rabi)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="reportRemissionToggle">
+                            <label class="form-check-label small fw-bold" for="reportRemissionToggle">معافی کالم شامل کریں</label>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <button id="btnGenerateReport" class="btn btn-success fw-bold w-100 py-2 shadow-sm">
+                            ⚡ GENERATE REPORT (رپورٹ تیار کریں)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Printable Official 1-Page Recovery Report -->
+            <div id="reportOutputCard" class="official-report-card shadow-sm p-0 mb-4 d-none">
+                <!-- Action Bar (no-print) -->
+                <div class="p-3 bg-light d-flex justify-content-between align-items-center border-bottom no-print">
+                    <span class="fw-bold text-success">✅ رپورٹ کامیابی سے تیار ہو گئی ہے۔</span>
+                    <div class="d-flex gap-2">
+                        <button id="btnPrintReport" class="btn btn-dark btn-sm fw-bold px-3">🖨️ پرنٹ 1-Page Report</button>
+                        <button id="btnExportReportExcel" class="btn btn-success btn-sm fw-bold px-3">📥 ایکسل ڈاؤنلوڈ</button>
+                    </div>
+                </div>
+
+                <!-- Printable 1-Page A4 Sheet -->
+                <div class="p-4" id="printableReportWrapper">
+                    <div class="gov-report-header mb-3">
+                        <h4 class="fw-bold mb-1">حکومت پنجاب - محکمہ انہار و آبپاشی</h4>
+                        <h5 class="fw-bold mb-1">PUNJAB IRRIGATION DEPARTMENT - REVENUE & WASIL BAKI BRANCH</h5>
+                        <p class="mb-0 fs-6">گوشوارہ وصولیابی ابیانہ و بقایا جات برائے پٹوار سرکلز</p>
+                    </div>
+
+                    <div class="report-meta-box d-flex flex-wrap justify-content-between align-items-center mb-3 rounded">
+                        <div>ریونیو سرکل: <strong id="repHeaderCircle" class="text-primary">-</strong></div>
+                        <div>سال: <strong id="repHeaderYear">-</strong> | فصل: <strong id="repHeaderSeason">-</strong></div>
+                        <div>تاریخ رپورٹ: <strong id="repHeaderDate">-</strong></div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table id="printableReportTable" class="table table-bordered table-sm printable-table mb-0">
+                            <thead></thead>
+                            <tbody></tbody>
+                            <tfoot></tfoot>
+                        </table>
+                    </div>
+
+                    <!-- Signatures Block -->
+                    <div class="report-signature-block row text-center">
+                        <div class="col-4">
+                            <div class="sig-line"></div>
+                            <span class="fw-bold small">دستخط پٹواری حلقہ</span>
+                        </div>
+                        <div class="col-4">
+                            <div class="sig-line"></div>
+                            <span class="fw-bold small">دستخط گرداور قانونگو</span>
+                        </div>
+                        <div class="col-4">
+                            <div class="sig-line"></div>
+                            <span class="fw-bold small">دستخط واصل باقی نویس</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+            <!-- Footer note -->
+            <div class="text-center text-muted mt-3 small no-print pb-3">
+                <span>Abiana Management Pro v4.5 © 2026 - Cloud Storage by Firebase Firestore</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Add New Consumer -->
+<div class="modal fade" id="addModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">+ نیا کھاتہ دار شامل کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">کھاتہ نمبر / Khata No *</label>
+                    <input type="text" id="newKhata" class="form-control" placeholder="مثال: 12">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">کھاتہ دار کا نام / Consumer Name *</label>
+                    <input type="text" id="newName" class="form-control" placeholder="مثال: محمد احمد">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">ولدیت / Father Name</label>
+                    <input type="text" id="newFather" class="form-control" placeholder="مثال: علی محمد">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">PSID نمبر</label>
+                    <input type="text" id="newPsid" class="form-control" placeholder="17 ہندسوں کا PSID">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">رقم / Amount (PKR)</label>
+                    <input type="number" id="newAmount" class="form-control" placeholder="مثال: 1500">
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" onclick="addNewConsumer()">کلاؤڈ پر محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- FORGOT PASSWORD MODAL (Gmail Password Reset)                      -->
+<!-- ================================================================= -->
+<div class="modal fade" id="forgotPasswordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">🔐 پاس ورڈ ری سیٹ (Recover Password)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="fpModalAlert" class="alert py-2 small mb-3 d-none"></div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold">اپنا Gmail / ای میل ایڈریس درج کریں:</label>
+                    <input type="email" dir="ltr" class="form-control fw-bold" id="fpEmailInput" placeholder="yourname@gmail.com">
+                </div>
+                <button type="button" class="btn btn-primary w-100 fw-bold" id="fpBtnSendEmailReset">📧 Gmail پر ری سیٹ لنک بھیجیں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Essential External Libraries (CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<!-- Management Controller Module (Unified Static App Script) -->
+<script type="module" src="js/app.js"></script>
+
+</body>
+</html>

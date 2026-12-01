@@ -81,12 +81,16 @@
 <!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
 <!-- ================================================================= -->
 <div id="wbTopBannerAd" class="adsterra-banner-container text-center no-print my-2">
-    <!-- START: Adsterra Code Here -->
-    <div class="adsterra-placeholder adsterra-top-banner d-flex flex-column align-items-center justify-content-center">
-        <span class="badge bg-primary mb-1">📢 ADSTERRA BANNER AD (728x90 / Responsive)</span>
-        <small class="text-muted">Paste your Adsterra banner ad snippet inside this container</small>
-    </div>
-    <!-- END: Adsterra Code Here -->
+    <script>
+    atOptions = {
+    'key' : '0da56c416a72d6f571477ffdef839e15',
+    'format' : 'iframe',
+    'height' : 90,
+    'width' : 728,
+    'params' : {}
+    };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
 </div>
 
 <!-- ================================================================= -->
@@ -135,7 +139,12 @@
                         <input type="password" id="wbAuthPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
                         <button class="btn btn-outline-secondary" type="button" id="wbTogglePassword">👁️</button>
                     </div>
-                    <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                    <div class="d-flex justify-content-between align-items-center mt-1">
+                        <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                        <button type="button" id="wbBtnForgotPassword" class="btn btn-link btn-sm p-0 fw-bold text-decoration-none" style="font-size: 0.8rem;">
+                            پاس ورڈ بھول گئے؟ (Forgot Password?)
+                        </button>
+                    </div>
                 </div>
 
                 <button type="submit" id="wbBtnAuthSubmit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
@@ -264,29 +273,55 @@
             </div>
 
             <!-- Mouzas Master Table -->
-            <div class="card p-3 shadow-sm">
-                <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="card p-2 p-md-3 shadow-sm">
+                <div class="d-flex flex-wrap justify-content-between align-items-center mb-2 gap-2">
                     <h6 class="fw-bold text-primary mb-0">📋 موضع جات کی فہرست (Village / Mouza Directory)</h6>
-                    <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <div class="input-group input-group-sm" style="width: 240px;">
+                            <input type="text" class="form-control form-control-sm fw-bold" id="searchMasterMouzasInput" name="wb_mouza_dir_filter" autocomplete="off" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly');" placeholder="موضع یا سرکل تلاش کریں..." style="background-color: var(--bs-body-bg);">
+                            <button type="button" class="btn btn-primary btn-sm fw-bold" id="btnSearchMasterMouzas" title="تلاش کریں">🔍 تلاش</button>
+                        </div>
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Mouza Language Toggle">
+                            <button type="button" class="btn btn-primary fw-bold" id="btnLangEng">ENG</button>
+                            <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
+                        </div>
+                        <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                    </div>
                 </div>
                 <div class="table-responsive">
-                    <table class="table table-bordered table-hover align-middle small text-center mb-0">
+                    <table class="table table-bordered table-hover table-sm align-middle text-center mb-0 mouza-directory-table">
+                        <colgroup>
+                            <col style="width: 3%;">
+                            <col style="width: 8%;">
+                            <col style="width: 6%;">
+                            <col style="width: 8%;">
+                            <col style="width: 13%;">
+                            <col style="width: 11%;">
+                            <col style="width: 8%;">
+                            <col style="width: 8%;">
+                            <col style="width: 8%;">
+                            <col style="width: 8%;">
+                            <col style="width: 12%;">
+                            <col style="width: 7%;">
+                        </colgroup>
                         <thead class="table-light">
                             <tr>
                                 <th>#</th>
                                 <th>ضلع</th>
                                 <th>تحصیل</th>
-                                <th>قانونگوئی / ریونیو سرکل</th>
-                                <th>نام موضع</th>
-                                <th>کل طلب (Demand)</th>
-                                <th>وصول شدہ (Paid)</th>
-                                <th>بقایا (Unpaid)</th>
+                                <th>ریونیو سرکل</th>
+                                <th>نام موضع (English)</th>
+                                <th>اردو نام</th>
+                                <th>کل طلب</th>
+                                <th>وصول شدہ</th>
+                                <th>بقایا</th>
                                 <th>سال / فصل</th>
-                                <th>پٹوار سرکل اسٹیٹس</th>
+                                <th>اسٹیٹس</th>
+                                <th>ایکشن</th>
                             </tr>
                         </thead>
                         <tbody id="masterMouzasTableBody">
-                            <tr><td colspan="10" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
+                            <tr><td colspan="12" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -329,7 +364,7 @@
                             <div class="mb-2 d-flex flex-wrap justify-content-between align-items-center gap-1">
                                 <label class="form-label small fw-bold mb-0">3. زیریں موضع جات کا انتخاب کریں (Select Sub-Mouzas):</label>
                                 <div class="d-flex gap-1 align-items-center">
-                                    <input type="text" id="searchSubMouzasInput" class="form-control form-control-sm" placeholder="🔍 موضع تلاش کریں..." style="max-width: 140px;">
+                                    <input type="text" id="searchSubMouzasInput" name="wb_submouza_filter" autocomplete="off" data-lpignore="true" class="form-control form-control-sm" placeholder="🔍 موضع تلاش کریں..." style="max-width: 140px;">
                                     <div class="btn-group btn-group-sm">
                                         <button type="button" class="btn btn-outline-secondary py-0" id="btnSelectAllCircleMouzas">سب چنیں</button>
                                         <button type="button" class="btn btn-outline-secondary py-0" id="btnDeselectAllCircleMouzas">غیر منتخب</button>
@@ -382,14 +417,9 @@
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label small fw-bold">2. موبائل نمبر / رابطہ (Phone - اختیاری):</label>
-                                <input type="tel" class="form-control" id="patwariPhoneInput" placeholder="0300-1234567">
-                            </div>
-
-                            <div class="mb-3">
-                                <label class="form-label small fw-bold">3. قانونگوئی / ریونیو سرکل منتخب کریں (Searchable):</label>
+                                <label class="form-label small fw-bold">2. قانونگوئی / ریونیو سرکل منتخب کریں (Searchable):</label>
                                 <div class="input-group">
-                                    <input type="text" class="form-control" id="searchRevenueCircleInAssign" placeholder="سرکل تلاش کریں..." style="max-width: 140px;">
+                                    <input type="text" class="form-control" id="searchRevenueCircleInAssign" name="wb_assign_rc_filter" autocomplete="off" data-lpignore="true" placeholder="سرکل تلاش کریں..." style="max-width: 140px;">
                                     <select class="form-select fw-bold border-success" id="assignRevenueCircle" required>
                                         <option value="">-- ریونیو سرکل منتخب کریں --</option>
                                     </select>
@@ -397,9 +427,9 @@
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label small fw-bold">4. پٹوار سرکل منتخب کریں (غیر تفویض شدہ پٹوار سرکلز):</label>
+                                <label class="form-label small fw-bold">3. پٹوار سرکل منتخب کریں (غیر تفویض شدہ پٹوار سرکلز):</label>
                                 <div class="input-group">
-                                    <input type="text" class="form-control" id="searchPatwarCircleInAssign" placeholder="پٹوار سرکل تلاش..." style="max-width: 140px;">
+                                    <input type="text" class="form-control" id="searchPatwarCircleInAssign" name="wb_assign_pc_filter" autocomplete="off" data-lpignore="true" placeholder="پٹوار سرکل تلاش..." style="max-width: 140px;">
                                     <select class="form-select fw-bold border-success" id="assignPatwarCircle" required>
                                         <option value="">-- پٹوار سرکل منتخب کریں --</option>
                                     </select>
@@ -428,7 +458,7 @@
                         <small class="text-muted">ترمیم (Edit) یا حذف (Delete) کے بٹن سے کسی بھی وقت تبدیلی کر سکتے ہیں</small>
                     </div>
                     <div class="mt-2 mt-sm-0" style="min-width: 260px;">
-                        <input type="text" class="form-control form-control-sm" id="searchAssignmentsInput" placeholder="🔍 پٹواری، سرکل یا موضع تلاش کریں...">
+                        <input type="text" class="form-control form-control-sm" id="searchAssignmentsInput" name="wb_assignments_filter" autocomplete="off" data-lpignore="true" placeholder="🔍 پٹواری، سرکل یا موضع تلاش کریں...">
                     </div>
                 </div>
 
@@ -438,7 +468,6 @@
                             <tr>
                                 <th>#</th>
                                 <th>نام پٹواری</th>
-                                <th>رابطہ نمبر</th>
                                 <th>قانونگوئی / ریونیو سرکل</th>
                                 <th>پٹوار سرکل</th>
                                 <th>تفویض شدہ موضع جات</th>
@@ -449,7 +478,7 @@
                             </tr>
                         </thead>
                         <tbody id="assignmentsTableBody">
-                            <tr><td colspan="10" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>
+                            <tr><td colspan="9" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -612,32 +641,6 @@
                     </table>
                 </div>
 
-                <!-- Official Signature Block (Mandatory on Punjab Government Revenue reports) -->
-                <div class="report-signature-block mt-4 pt-4 border-top">
-                    <div class="row text-center">
-                        <div class="col-3">
-                            <div class="signature-line mb-1">______________________</div>
-                            <div class="fw-bold small">دستخط پٹواری</div>
-                            <small class="text-muted">حلقہ پٹوار</small>
-                        </div>
-                        <div class="col-3">
-                            <div class="signature-line mb-1">______________________</div>
-                            <div class="fw-bold small">دستخط قانونگو</div>
-                            <small class="text-muted">حلقہ قانونگوئی</small>
-                        </div>
-                        <div class="col-3">
-                            <div class="signature-line mb-1">______________________</div>
-                            <div class="fw-bold small">دستخط واصل باقی نویس</div>
-                            <small class="text-muted">دفتر تحصیلدار</small>
-                        </div>
-                        <div class="col-3">
-                            <div class="signature-line mb-1">______________________</div>
-                            <div class="fw-bold small">دستخط نائب تحصیلدار / تحصیلدار</div>
-                            <small class="text-muted">سب ڈویژن</small>
-                        </div>
-                    </div>
-                </div>
-
                 <!-- Report Action Buttons (Print & Excel) -->
                 <div class="d-flex justify-content-center gap-3 mt-4 no-print">
                     <button class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="btnPrintReport">
@@ -660,12 +663,16 @@
 <!-- ADSTERRA BOTTOM BANNER PLACEHOLDER (468x60 / Responsive)          -->
 <!-- ================================================================= -->
 <div id="wbBottomBannerAd" class="adsterra-banner-container text-center no-print my-4">
-    <!-- START: Adsterra Code Here -->
-    <div class="adsterra-placeholder adsterra-bottom-banner d-flex flex-column align-items-center justify-content-center">
-        <span class="badge bg-secondary mb-1">📢 ADSTERRA BANNER AD (468x60 / Responsive)</span>
-        <small class="text-muted">Paste your Adsterra bottom banner code snippet inside this container</small>
-    </div>
-    <!-- END: Adsterra Code Here -->
+    <script>
+    atOptions = {
+    'key' : 'be0bf7fc8f59594eb61201da9368ca15',
+    'format' : 'iframe',
+    'height' : 60,
+    'width' : 468,
+    'params' : {}
+    };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
 </div>
 
 <!-- ================================================================= -->
@@ -682,13 +689,9 @@
                 <form id="editMappingForm">
                     <input type="hidden" id="editMappingId">
                     <div class="row g-3">
-                        <div class="col-md-6">
+                        <div class="col-md-12">
                             <label class="form-label small fw-bold">نام پٹواری:</label>
                             <input type="text" class="form-control fw-bold" id="editPatwariName" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold">رابطہ نمبر:</label>
-                            <input type="tel" class="form-control" id="editPatwariPhone">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label small fw-bold">قانونگوئی / ریونیو سرکل:</label>
@@ -709,6 +712,95 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
                 <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMapping">تبدیلیاں محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- EDIT MASTER MOUZA MODAL                                           -->
+<!-- ================================================================= -->
+<div class="modal fade" id="editMasterMouzaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ موضع کے ریکارڈ میں ترمیم (Edit Mouza)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editMasterMouzaForm">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">ضلع (District):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaDistrict" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">تحصیل (Tehsil):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaTehsil" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">ریونیو سرکل (Circle):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaCircle" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نام موضع (English):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaVillage" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">اردو نام (اختیاری):</label>
+                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="editMouzaUrdu" placeholder="اردو نام لکھیں...">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">کل طلب (Demand):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="editMouzaDemand" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">وصول شدہ (Paid):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="editMouzaPaid" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">بقایا (Unpaid):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="editMouzaUnpaid" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">سال (Year):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaYear" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">فصل (Season):</label>
+                            <select class="form-select form-select-sm fw-bold" id="editMouzaSeason">
+                                <option value="Kharif">Kharif (خریف)</option>
+                                <option value="Rabi">Rabi (ربیع)</option>
+                            </select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMasterMouza">محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- FORGOT PASSWORD MODAL (Gmail Password Reset)                      -->
+<!-- ================================================================= -->
+<div class="modal fade" id="forgotPasswordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">🔐 پاس ورڈ ری سیٹ (Recover Password)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="fpModalAlert" class="alert py-2 small mb-3 d-none"></div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold">اپنا Gmail / ای میل ایڈریس درج کریں:</label>
+                    <input type="email" dir="ltr" class="form-control fw-bold" id="fpEmailInput" placeholder="yourname@gmail.com">
+                </div>
+                <button type="button" class="btn btn-primary w-100 fw-bold" id="fpBtnSendEmailReset">📧 Gmail پر ری سیٹ لنک بھیجیں</button>
             </div>
         </div>
     </div>

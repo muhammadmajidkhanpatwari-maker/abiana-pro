@@ -17,6 +17,7 @@ import {
     getAuth, 
     signInWithEmailAndPassword, 
     createUserWithEmailAndPassword, 
+    sendPasswordResetEmail,
     onAuthStateChanged, 
     signOut 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -270,6 +271,72 @@ function setupAuth() {
                 showAuthAlert(msg, "danger");
             } finally {
                 setAuthLoading(false);
+            }
+        };
+    }
+
+    // Forgot Password Modal Handlers
+    const forgotPwdBtn = document.getElementById('btnForgotPassword') || document.getElementById('mBtnForgotPassword');
+    const fpModalEl = document.getElementById('forgotPasswordModal');
+    const fpEmailInput = document.getElementById('fpEmailInput');
+    const fpModalAlert = document.getElementById('fpModalAlert');
+    const fpBtnSendReset = document.getElementById('fpBtnSendEmailReset');
+
+    if (forgotPwdBtn && fpModalEl) {
+        forgotPwdBtn.onclick = () => {
+            if (fpModalAlert) fpModalAlert.classList.add('d-none');
+            if (fpEmailInput && authEmail && authEmail.value.trim()) {
+                fpEmailInput.value = authEmail.value.trim();
+            }
+            if (window.bootstrap && window.bootstrap.Modal) {
+                const modal = window.bootstrap.Modal.getOrCreateInstance(fpModalEl);
+                modal.show();
+            }
+        };
+    }
+
+    if (fpBtnSendReset) {
+        fpBtnSendReset.onclick = async () => {
+            const email = (fpEmailInput ? fpEmailInput.value : '').trim();
+            if (!email || !email.includes('@')) {
+                if (fpModalAlert) {
+                    fpModalAlert.className = 'alert alert-danger py-2 small mb-3';
+                    fpModalAlert.innerText = "براہ کرم درست ای میل ایڈریس درج کریں / Please enter a valid email address.";
+                    fpModalAlert.classList.remove('d-none');
+                }
+                return;
+            }
+
+            const origText = fpBtnSendReset.innerText;
+            fpBtnSendReset.disabled = true;
+            fpBtnSendReset.innerText = "بھیجا جا رہا ہے... / Sending...";
+            if (fpModalAlert) fpModalAlert.classList.add('d-none');
+
+            try {
+                await sendPasswordResetEmail(auth, email);
+                if (fpModalAlert) {
+                    fpModalAlert.className = 'alert alert-success py-2 small mb-3';
+                    fpModalAlert.innerText = `✅ پاس ورڈ ری سیٹ لنک (${email}) پر بھیج دیا گیا ہے! براہ کرم اپنا Gmail ان باکس یا Spam فولڈر چیک کریں۔`;
+                    fpModalAlert.classList.remove('d-none');
+                }
+            } catch (err) {
+                console.error("Password reset error:", err);
+                let msg = err.message;
+                if (err.code === 'auth/user-not-found') {
+                    msg = "اس ای میل پر کوئی اکاؤنٹ موجود نہیں ہے / No account found with this email.";
+                } else if (err.code === 'auth/invalid-email') {
+                    msg = "درست ای میل ایڈریس درج کریں / Invalid email address.";
+                } else if (err.code === 'auth/too-many-requests') {
+                    msg = "بہت زیادہ درخواستیں! براہ کرم کچھ دیر بعد دوبارہ کوشش کریں۔";
+                }
+                if (fpModalAlert) {
+                    fpModalAlert.className = 'alert alert-danger py-2 small mb-3';
+                    fpModalAlert.innerText = msg;
+                    fpModalAlert.classList.remove('d-none');
+                }
+            } finally {
+                fpBtnSendReset.disabled = false;
+                fpBtnSendReset.innerText = origText;
             }
         };
     }

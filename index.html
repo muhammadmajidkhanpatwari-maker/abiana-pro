@@ -72,12 +72,16 @@
 <!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
 <!-- Instructions: Paste your Adsterra banner script code between the comment tags below -->
 <div id="topBannerAd" class="adsterra-banner-container text-center no-print my-2">
-    <!-- START: Adsterra Code Here -->
-    <div class="adsterra-placeholder adsterra-top-banner d-flex flex-column align-items-center justify-content-center">
-        <span class="badge bg-primary mb-1">📢 ADSTERRA BANNER AD (728x90 / Responsive)</span>
-        <small class="text-muted">Paste your Adsterra ad code snippet inside this container</small>
-    </div>
-    <!-- END: Adsterra Code Here -->
+    <script>
+    atOptions = {
+    'key' : '0da56c416a72d6f571477ffdef839e15',
+    'format' : 'iframe',
+    'height' : 90,
+    'width' : 728,
+    'params' : {}
+    };
+    </script>
+    <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
 </div>
 <!-- ================================================================= -->
 
@@ -127,7 +131,12 @@
                         <input type="password" id="authPassword" class="form-control" placeholder="••••••••" required autocomplete="current-password">
                         <button class="btn btn-outline-secondary" type="button" id="togglePasswordBtn">👁️</button>
                     </div>
-                    <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                    <div class="d-flex justify-content-between align-items-center mt-1">
+                        <small class="text-muted" style="font-size: 0.75rem;">کم از کم 6 ہندسے / Min 6 characters</small>
+                        <button type="button" id="btnForgotPassword" class="btn btn-link btn-sm p-0 fw-bold text-decoration-none" style="font-size: 0.8rem;">
+                            پاس ورڈ بھول گئے؟ (Forgot Password?)
+                        </button>
+                    </div>
                 </div>
 
                 <button type="submit" id="btnAuthSubmit" class="btn btn-primary w-100 fw-bold py-2 shadow-sm d-flex align-items-center justify-content-center gap-2">
@@ -254,12 +263,16 @@
                 <!-- ADSTERRA IN-CONTENT BANNER PLACEHOLDER (728x90 or 468x60) -->
                 <!-- Instructions: Paste your Adsterra responsive horizontal ad snippet below -->
                 <div class="adsterra-banner-container text-center no-print px-3 pt-2">
-                    <!-- START: Adsterra Code Here -->
-                    <div class="adsterra-placeholder d-flex flex-column align-items-center justify-content-center py-2" style="min-height: 60px;">
-                        <span class="badge bg-secondary mb-1">📢 ADSTERRA IN-CONTENT AD (Responsive)</span>
-                        <small class="text-muted">Paste your Adsterra horizontal ad snippet here</small>
-                    </div>
-                    <!-- END: Adsterra Code Here -->
+                    <script>
+                    atOptions = {
+                    'key' : 'be0bf7fc8f59594eb61201da9368ca15',
+                    'format' : 'iframe',
+                    'height' : 60,
+                    'width' : 468,
+                    'params' : {}
+                    };
+                    </script>
+                    <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
                 </div>
                 <!-- ================================================================= -->
 
@@ -293,6 +306,28 @@
             <!-- Footer -->
             <div class="text-center text-muted mt-3 small no-print pb-3">
                 <span>Abiana Pro v3.8 © 2026 - Powered by Firebase Firestore Cloud Storage</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- FORGOT PASSWORD MODAL (Gmail Password Reset)                      -->
+<!-- ================================================================= -->
+<div class="modal fade" id="forgotPasswordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">🔐 پاس ورڈ ری سیٹ (Recover Password)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="fpModalAlert" class="alert py-2 small mb-3 d-none"></div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold">اپنا Gmail / ای میل ایڈریس درج کریں:</label>
+                    <input type="email" dir="ltr" class="form-control fw-bold" id="fpEmailInput" placeholder="yourname@gmail.com">
+                </div>
+                <button type="button" class="btn btn-primary w-100 fw-bold" id="fpBtnSendEmailReset">📧 Gmail پر ری سیٹ لنک بھیجیں</button>
             </div>
         </div>
     </div>

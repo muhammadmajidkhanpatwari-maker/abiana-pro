@@ -517,11 +517,22 @@ html.auth-logged-out #mAuthSection {
     border-radius: 10px 10px 0 0;
     text-align: center;
 }
+.gov-report-header h4,
+.gov-report-header h5,
+.gov-report-header .text-dark,
+.gov-report-header .text-primary,
+.gov-report-header .text-muted {
+    color: #ffffff !important;
+}
 .report-meta-box {
     background: #f8f9fa;
+    color: #212529 !important;
     border-bottom: 2px solid #dee2e6;
     padding: 12px 20px;
     font-size: 0.9rem;
+}
+.report-meta-box .text-primary {
+    color: #0d6efd !important;
 }
 .report-signature-block {
     margin-top: 35px;
@@ -783,3 +794,28 @@ html.auth-logged-out #mAuthSection {
     background-color: #f1f5f9;
 }
 
+/* Mouza Directory 12-Column Table Layout */
+.mouza-directory-table {
+    table-layout: fixed;
+    width: 100%;
+}
+.mouza-directory-table thead th {
+    position: static !important;
+    padding: 8px 4px !important;
+    font-size: 0.78rem !important;
+    white-space: normal !important;
+    line-height: 1.25;
+    vertical-align: middle;
+}
+.mouza-directory-table tbody td {
+    padding: 6px 4px !important;
+    font-size: 0.8rem !important;
+    word-wrap: break-word;
+    overflow-wrap: anywhere;
+    vertical-align: middle;
+}
+.mouza-directory-table .badge {
+    white-space: normal;
+    font-size: 0.72rem;
+    line-height: 1.25;
+}
