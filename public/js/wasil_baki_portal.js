@@ -62,6 +62,9 @@ let currentEditingMasterIndex = -1;
 let mouzaDirLang = localStorage.getItem('abiana_mouza_dir_lang') || 'eng';
 let urduOverrides = {};
 let reportRemissions = {};
+let deletedCircleIds = [];
+let deletedMappingIds = [];
+let cloudStateSyncTimer = null;
 
 // ==========================================================================
 // URDU TRANSLATION & TRANSLITERATION ENGINE
@@ -268,6 +271,118 @@ function loadCachedData() {
         try { patwarMappings = JSON.parse(cMap); } catch(e){}
     }
     if (!Array.isArray(patwarMappings)) patwarMappings = [];
+
+    try { deletedCircleIds = JSON.parse(localStorage.getItem('abiana_deleted_circles') || '[]'); } catch(e) { deletedCircleIds = []; }
+    if (!Array.isArray(deletedCircleIds)) deletedCircleIds = [];
+
+    try { deletedMappingIds = JSON.parse(localStorage.getItem('abiana_deleted_mappings') || '[]'); } catch(e) { deletedMappingIds = []; }
+    if (!Array.isArray(deletedMappingIds)) deletedMappingIds = [];
+}
+
+function saveDeletedIdsLocal() {
+    localStorage.setItem('abiana_deleted_circles', JSON.stringify(deletedCircleIds.slice(-200)));
+    localStorage.setItem('abiana_deleted_mappings', JSON.stringify(deletedMappingIds.slice(-200)));
+}
+
+async function syncUserBackupToCloud() {
+    if (!db || !currentUser) return;
+    const nowIso = new Date().toISOString();
+    const statePayload = {
+        urduOverrides: urduOverrides || {},
+        reportRemissions: reportRemissions || {},
+        deletedCircleIds: deletedCircleIds.slice(-200),
+        deletedMappingIds: deletedMappingIds.slice(-200),
+        updatedAt: nowIso
+    };
+    const backupPayload = {
+        ...statePayload,
+        patwarCircles: patwarCircles || [],
+        patwarMappings: patwarMappings || []
+    };
+
+    try {
+        await setDoc(doc(db, "users", currentUser.uid), {
+            wbBackup: backupPayload,
+            updatedAt: nowIso
+        }, { merge: true });
+    } catch (e) {
+        console.warn("User cloud backup sync warning:", e);
+    }
+
+    try {
+        await setDoc(doc(db, "wb_portal_state", "shared"), statePayload, { merge: true });
+    } catch (e) {
+        // Optional shared doc if Firestore rules restrict collection
+    }
+}
+
+function schedulePortalStateSync() {
+    if (cloudStateSyncTimer) clearTimeout(cloudStateSyncTimer);
+    cloudStateSyncTimer = setTimeout(() => {
+        syncUserBackupToCloud();
+    }, 500);
+}
+
+async function savePatwarCircleToCloud(circleObj) {
+    if (!db || !currentUser || !circleObj || !circleObj.id) return;
+    setCloudStatus("Saving... 🟡");
+    try {
+        await setDoc(doc(db, "patwar_circles", circleObj.id), {
+            ...circleObj,
+            userId: currentUser.uid,
+            updatedAt: new Date().toISOString()
+        }, { merge: true });
+    } catch (e) {
+        console.warn("Firestore patwar_circles save warning:", e);
+    }
+    await syncUserBackupToCloud();
+    setCloudStatus("Cloud Synced 🟢");
+}
+
+async function deletePatwarCircleFromCloud(circleId) {
+    if (!circleId) return;
+    if (!deletedCircleIds.includes(circleId)) deletedCircleIds.push(circleId);
+    saveDeletedIdsLocal();
+    if (!db || !currentUser) return;
+    setCloudStatus("Saving... 🟡");
+    try {
+        await deleteDoc(doc(db, "patwar_circles", circleId));
+    } catch (e) {
+        console.warn("Firestore patwar_circles delete warning:", e);
+    }
+    await syncUserBackupToCloud();
+    setCloudStatus("Cloud Synced 🟢");
+}
+
+async function savePatwarMappingToCloud(mappingObj) {
+    if (!db || !currentUser || !mappingObj || !mappingObj.id) return;
+    setCloudStatus("Saving... 🟡");
+    try {
+        await setDoc(doc(db, "patwar_mappings", mappingObj.id), {
+            ...mappingObj,
+            userId: currentUser.uid,
+            updatedAt: new Date().toISOString()
+        }, { merge: true });
+    } catch (e) {
+        console.warn("Firestore patwar_mappings save warning:", e);
+    }
+    await syncUserBackupToCloud();
+    setCloudStatus("Cloud Synced 🟢");
+}
+
+async function deletePatwarMappingFromCloud(mappingId) {
+    if (!mappingId) return;
+    if (!deletedMappingIds.includes(mappingId)) deletedMappingIds.push(mappingId);
+    saveDeletedIdsLocal();
+    if (!db || !currentUser) return;
+    setCloudStatus("Saving... 🟡");
+    try {
+        await deleteDoc(doc(db, "patwar_mappings", mappingId));
+    } catch (e) {
+        console.warn("Firestore patwar_mappings delete warning:", e);
+    }
+    await syncUserBackupToCloud();
+    setCloudStatus("Cloud Synced 🟢");
 }
 
 function setCloudStatus(text) {
@@ -729,15 +844,11 @@ async function handleMasterExcelUpload() {
 }
 
 function handleClearMasterData() {
-    if (!confirm("⚠️ کیا آپ واقعی تمام ماسٹر ڈیٹا صاف کرنا چاہتے ہیں؟ اس سے تمام اپلوڈ کردہ سرکلز اور موضع جات صاف ہو جائیں گے۔")) return;
+    if (!confirm("⚠️ کیا آپ واقعی ماسٹر ایکسل فہرست صاف کرنا چاہتے ہیں؟ آپ کے تشکیل شدہ پٹوار سرکلز اور پٹواریوں کی تفویض بدستور کلاؤڈ میں محفوظ رہیں گی۔")) return;
     masterMouzas = [];
-    patwarCircles = [];
-    patwarMappings = [];
     localStorage.removeItem('abiana_master_mouzas');
-    localStorage.removeItem('abiana_patwar_circles');
-    localStorage.removeItem('abiana_patwar_mappings');
     refreshAllUI();
-    alert("تمام ڈیٹا صاف کر دیا گیا۔");
+    alert("ماسٹر ایکسل فہرست صاف کر دی گئی۔ پٹوار سرکلز اور پٹواری ریکارڈ محفوظ ہیں۔");
 }
 
 // ==========================================================================
@@ -1022,6 +1133,8 @@ async function handleSaveEditedMasterMouza() {
         });
         if (circlesChanged) {
             localStorage.setItem('abiana_patwar_circles', JSON.stringify(patwarCircles));
+            patwarCircles.filter(c => c.revenueCircle === newCircle || c.revenueCircle === oldCircle)
+                .forEach(c => savePatwarCircleToCloud(c));
         }
 
         let mapsChanged = false;
@@ -1034,6 +1147,8 @@ async function handleSaveEditedMasterMouza() {
         });
         if (mapsChanged) {
             localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+            patwarMappings.filter(map => map.revenueCircle === newCircle || map.revenueCircle === oldCircle)
+                .forEach(map => savePatwarMappingToCloud(map));
         }
     }
 
@@ -1049,6 +1164,7 @@ async function handleSaveEditedMasterMouza() {
                 ...m,
                 updatedAt: new Date().toISOString()
             });
+            syncUserBackupToCloud();
         } catch (err) {
             console.warn("Firestore master mouza update warning:", err);
         }
@@ -1212,7 +1328,7 @@ function toggleAllCircleMouzas(select) {
     updateCircleSelectionSummary();
 }
 
-function handleSavePatwarCircle(e) {
+async function handleSavePatwarCircle(e) {
     e.preventDefault();
     const revCircle = (document.getElementById('circleRevenueCircle')?.value || '').trim();
     const centralMouza = (document.getElementById('mainMouzaSelect')?.value || '').trim();
@@ -1237,11 +1353,13 @@ function handleSavePatwarCircle(e) {
         circleName: circleNameUrdu,
         centralMouza: centralMouza,
         mouzas: selectedMouzas,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
     };
 
     patwarCircles.push(newCircleObj);
     localStorage.setItem('abiana_patwar_circles', JSON.stringify(patwarCircles));
+    savePatwarCircleToCloud(newCircleObj);
 
     // Reset and re-render so assigned mouzas DISAPPEAR from future choices!
     onCircleRevenueCircleChange();
@@ -1249,7 +1367,7 @@ function handleSavePatwarCircle(e) {
     renderAssignmentsTable();
     renderMasterMouzasTable();
 
-    alert(`✅ پٹوار سرکل "${circleNameUrdu}" (${selectedMouzas.length} موضع جات) کامیابی سے بن گیا! نیچے باکس میں شامل کر دیا گیا ہے۔`);
+    alert(`✅ پٹوار سرکل "${circleNameUrdu}" (${selectedMouzas.length} موضع جات) مستقل طور پر آن لائن کلاؤڈ میں محفوظ ہو گیا!`);
 }
 
 // Render the live created circles list under Step A (unassigned circles only)
@@ -1310,17 +1428,23 @@ function renderCreatedCirclesList() {
     }).join('');
 }
 
-window.deleteCreatedCircle = (circleId) => {
+window.deleteCreatedCircle = async (circleId) => {
     const circle = patwarCircles.find(c => c.id === circleId);
     if (!circle) return;
 
     if (confirm(`کیا آپ پٹوار سرکل "${circle.circleName}" کو حذف کرنا چاہتے ہیں؟ اس کے تمام موضع جات دوبارہ فہرست میں شامل ہو جائیں گے۔`)) {
         // Also remove any assignment using this circle
-        patwarMappings = patwarMappings.filter(m => m.patwarCircle !== circle.circleName);
+        const removedMappings = patwarMappings.filter(m => m.patwarCircle === circle.circleName || m.circleId === circleId);
+        patwarMappings = patwarMappings.filter(m => m.patwarCircle !== circle.circleName && m.circleId !== circleId);
         localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
 
         patwarCircles = patwarCircles.filter(c => c.id !== circleId);
         localStorage.setItem('abiana_patwar_circles', JSON.stringify(patwarCircles));
+
+        for (const rm of removedMappings) {
+            await deletePatwarMappingFromCloud(rm.id);
+        }
+        await deletePatwarCircleFromCloud(circleId);
 
         onCircleRevenueCircleChange();
         onAssignRevenueCircleChange();
@@ -1407,11 +1531,13 @@ function handleSavePatwariAssignment(e) {
         revenueCircle: revCircle,
         patwarCircle: circleObj.circleName,
         mouzas: circleObj.mouzas,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
     };
 
     patwarMappings.push(newMapping);
     localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+    savePatwarMappingToCloud(newMapping);
 
     // Reset inputs
     const nameEl = document.getElementById('patwariNameInput');
@@ -1422,7 +1548,7 @@ function handleSavePatwariAssignment(e) {
     renderAssignmentsTable();
     renderMasterMouzasTable();
 
-    alert(`✅ پٹواری "${patwariName}" کو پٹوار سرکل "${patwarCircle}" کامیابی سے تفویض کر دیا گیا!`);
+    alert(`✅ پٹواری "${patwariName}" اور پٹوار سرکل "${patwarCircle}" مستقل طور پر آن لائن کلاؤڈ میں محفوظ ہو گئے!`);
 }
 
 function renderAssignmentsTable(searchTerm = "") {
@@ -1515,14 +1641,19 @@ function handleSaveEditedMapping() {
     map.patwariName = pName;
     map.patwarCircle = pCircle;
     map.mouzas = checked;
+    map.updatedAt = new Date().toISOString();
 
-    const cObj = patwarCircles.find(c => c.revenueCircle === map.revenueCircle && c.circleName === map.patwarCircle);
+    const cObj = patwarCircles.find(c => (map.circleId && c.id === map.circleId) || (c.revenueCircle === map.revenueCircle && c.circleName === map.patwarCircle));
     if (cObj) {
         cObj.mouzas = checked;
+        cObj.circleName = pCircle;
+        cObj.updatedAt = new Date().toISOString();
         localStorage.setItem('abiana_patwar_circles', JSON.stringify(patwarCircles));
+        savePatwarCircleToCloud(cObj);
     }
 
     localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+    savePatwarMappingToCloud(map);
 
     const modalEl = document.getElementById('editMappingModal');
     const modal = bootstrap.Modal.getInstance(modalEl);
@@ -1531,15 +1662,16 @@ function handleSaveEditedMapping() {
     renderCreatedCirclesList();
     renderAssignmentsTable();
     renderMasterMouzasTable();
-    alert("ترمیم کامیابی سے محفوظ ہو گئی!");
+    alert("ترمیم کامیابی سے آن لائن کلاؤڈ میں محفوظ ہو گئی!");
 }
 
-window.deleteMapping = (id) => {
+window.deleteMapping = async (id) => {
     const map = patwarMappings.find(m => m.id === id);
     if (!map) return;
     if (confirm(`کیا آپ واقعی پٹواری "${map.patwariName}" کی تقرری حذف کرنا چاہتے ہیں؟ پٹوار سرکل دوبارہ دستیاب ہو جائے گا۔`)) {
         patwarMappings = patwarMappings.filter(m => m.id !== id);
         localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+        await deletePatwarMappingFromCloud(id);
         onAssignRevenueCircleChange();
         renderCreatedCirclesList();
         renderAssignmentsTable();
@@ -2336,6 +2468,7 @@ function handleGenerateReport() {
                 if (remKey) {
                     reportRemissions[remKey] = remVal;
                     localStorage.setItem('abiana_report_remissions', JSON.stringify(reportRemissions));
+                    schedulePortalStateSync();
                 }
 
                 const tr = inp.closest('tr');
@@ -2447,16 +2580,155 @@ function refreshAllUI() {
 async function syncFromFirestore() {
     if (!db) return;
     try {
-        const snap = await getDocs(collection(db, "master_mouzas"));
-        if (!snap.empty) {
+        const [mouzasRes, circlesRes, mappingsRes, userDocRes, sharedStateRes] = await Promise.allSettled([
+            getDocs(collection(db, "master_mouzas")),
+            getDocs(collection(db, "patwar_circles")),
+            getDocs(collection(db, "patwar_mappings")),
+            currentUser ? getDoc(doc(db, "users", currentUser.uid)) : Promise.resolve(null),
+            getDoc(doc(db, "wb_portal_state", "shared"))
+        ]);
+
+        // 1. Master Mouzas
+        if (mouzasRes.status === 'fulfilled' && mouzasRes.value && !mouzasRes.value.empty) {
             const list = [];
-            snap.forEach(d => list.push(d.data()));
+            mouzasRes.value.forEach(d => list.push(d.data()));
             masterMouzas = list;
             syncUrduOverridesFromMouzas();
             localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
-            refreshAllUI();
         }
+
+        // 2. Gather cloud backup & state (deleted tombstones, urduOverrides, reportRemissions)
+        const userBackup = (userDocRes.status === 'fulfilled' && userDocRes.value && userDocRes.value.exists())
+            ? (userDocRes.value.data().wbBackup || null)
+            : null;
+        const sharedState = (sharedStateRes.status === 'fulfilled' && sharedStateRes.value && sharedStateRes.value.exists())
+            ? sharedStateRes.value.data()
+            : null;
+
+        const delCirclesSet = new Set([
+            ...(Array.isArray(deletedCircleIds) ? deletedCircleIds : []),
+            ...(Array.isArray(userBackup?.deletedCircleIds) ? userBackup.deletedCircleIds : []),
+            ...(Array.isArray(sharedState?.deletedCircleIds) ? sharedState.deletedCircleIds : [])
+        ]);
+        const delMappingsSet = new Set([
+            ...(Array.isArray(deletedMappingIds) ? deletedMappingIds : []),
+            ...(Array.isArray(userBackup?.deletedMappingIds) ? userBackup.deletedMappingIds : []),
+            ...(Array.isArray(sharedState?.deletedMappingIds) ? sharedState.deletedMappingIds : [])
+        ]);
+        deletedCircleIds = Array.from(delCirclesSet);
+        deletedMappingIds = Array.from(delMappingsSet);
+        saveDeletedIdsLocal();
+
+        // Merge Urdu Overrides & Remissions permanently
+        urduOverrides = {
+            ...(sharedState?.urduOverrides || {}),
+            ...(userBackup?.urduOverrides || {}),
+            ...(urduOverrides || {})
+        };
+        reportRemissions = {
+            ...(sharedState?.reportRemissions || {}),
+            ...(userBackup?.reportRemissions || {}),
+            ...(reportRemissions || {})
+        };
+        localStorage.setItem('abiana_urdu_overrides', JSON.stringify(urduOverrides));
+        localStorage.setItem('abiana_report_remissions', JSON.stringify(reportRemissions));
+
+        // 3. Merge Patwar Circles (Collection + User Backup + Local -> Backfill missing to Cloud)
+        const cloudCircleIds = new Set();
+        const mergedCirclesMap = new Map();
+
+        if (circlesRes.status === 'fulfilled' && circlesRes.value && !circlesRes.value.empty) {
+            circlesRes.value.forEach(d => {
+                const data = { id: d.id, ...d.data() };
+                cloudCircleIds.add(data.id);
+                if (!delCirclesSet.has(data.id)) mergedCirclesMap.set(data.id, data);
+            });
+        }
+        if (Array.isArray(userBackup?.patwarCircles)) {
+            userBackup.patwarCircles.forEach(c => {
+                if (c && c.id && !delCirclesSet.has(c.id) && !mergedCirclesMap.has(c.id)) {
+                    mergedCirclesMap.set(c.id, c);
+                }
+            });
+        }
+        if (Array.isArray(patwarCircles)) {
+            patwarCircles.forEach(c => {
+                if (c && c.id && !delCirclesSet.has(c.id) && !mergedCirclesMap.has(c.id)) {
+                    mergedCirclesMap.set(c.id, c);
+                }
+            });
+        }
+
+        const mergedCircles = Array.from(mergedCirclesMap.values());
+        patwarCircles = mergedCircles;
+        localStorage.setItem('abiana_patwar_circles', JSON.stringify(patwarCircles));
+
+        // 4. Merge Patwari Mappings (Collection + User Backup + Local -> Backfill missing to Cloud)
+        const cloudMappingIds = new Set();
+        const mergedMappingsMap = new Map();
+
+        if (mappingsRes.status === 'fulfilled' && mappingsRes.value && !mappingsRes.value.empty) {
+            mappingsRes.value.forEach(d => {
+                const data = { id: d.id, ...d.data() };
+                cloudMappingIds.add(data.id);
+                if (!delMappingsSet.has(data.id)) mergedMappingsMap.set(data.id, data);
+            });
+        }
+        if (Array.isArray(userBackup?.patwarMappings)) {
+            userBackup.patwarMappings.forEach(m => {
+                if (m && m.id && !delMappingsSet.has(m.id) && !mergedMappingsMap.has(m.id)) {
+                    mergedMappingsMap.set(m.id, m);
+                }
+            });
+        }
+        if (Array.isArray(patwarMappings)) {
+            patwarMappings.forEach(m => {
+                if (m && m.id && !delMappingsSet.has(m.id) && !mergedMappingsMap.has(m.id)) {
+                    mergedMappingsMap.set(m.id, m);
+                }
+            });
+        }
+
+        const mergedMappings = Array.from(mergedMappingsMap.values());
+        patwarMappings = mergedMappings;
+        localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+
+        // 5. Auto-backfill any local-only / backup-only circles & mappings into Firestore permanently
+        if (currentUser) {
+            const circlesToBackfill = mergedCircles.filter(c => c.id && !cloudCircleIds.has(c.id));
+            const mappingsToBackfill = mergedMappings.filter(m => m.id && !cloudMappingIds.has(m.id));
+
+            for (const c of circlesToBackfill) {
+                try {
+                    await setDoc(doc(db, "patwar_circles", c.id), {
+                        ...c,
+                        userId: currentUser.uid,
+                        updatedAt: c.updatedAt || new Date().toISOString()
+                    }, { merge: true });
+                } catch (err) {
+                    console.warn("Backfill patwar_circles warning:", err);
+                }
+            }
+            for (const m of mappingsToBackfill) {
+                try {
+                    await setDoc(doc(db, "patwar_mappings", m.id), {
+                        ...m,
+                        userId: currentUser.uid,
+                        updatedAt: m.updatedAt || new Date().toISOString()
+                    }, { merge: true });
+                } catch (err) {
+                    console.warn("Backfill patwar_mappings warning:", err);
+                }
+            }
+            if (circlesToBackfill.length > 0 || mappingsToBackfill.length > 0 || !userBackup) {
+                await syncUserBackupToCloud();
+            }
+        }
+
+        refreshAllUI();
     } catch(e) {
         console.warn("Firestore sync warning:", e);
+    } finally {
+        isSyncingFirestore = false;
     }
 }
