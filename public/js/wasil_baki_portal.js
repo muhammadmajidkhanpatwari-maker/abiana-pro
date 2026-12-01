@@ -1150,10 +1150,9 @@ function renderSubMouzaChips(availableVillages) {
         return `
             <div class="mouza-chip-item mb-2" data-name="${urduName.toLowerCase()} ${m.village.toLowerCase()}">
                 <label class="card p-2 border shadow-sm cursor-pointer d-flex flex-row align-items-center gap-2 hover-bg-light ${isCentral ? 'border-primary bg-primary-subtle' : ''}">
-                    <input type="checkbox" class="form-check-input circle-mouza-checkbox" value="${m.village}" data-demand="${m.totalDemand || 0}" ${isCentral ? 'checked disabled' : ''}>
+                    <input type="checkbox" class="form-check-input circle-mouza-checkbox" value="${m.village}" ${isCentral ? 'checked disabled' : ''}>
                     <div class="flex-grow-1">
                         <div class="fw-bold text-dark">${urduName} <small class="text-muted fw-normal">(${m.village})</small> ${isCentral ? '<span class="badge bg-primary ms-1">مرکزی موضع</span>' : ''}</div>
-                        <small class="text-primary fw-semibold">طلب: ${(m.totalDemand || 0).toLocaleString()}</small>
                     </div>
                 </label>
             </div>
@@ -1188,15 +1187,7 @@ function filterSubMouzaChips(e) {
 function updateCircleSelectionSummary() {
     const checked = document.querySelectorAll('#circleMouzasChips .circle-mouza-checkbox:checked');
     const countEl = document.getElementById('circleSelectedCount');
-    const demandEl = document.getElementById('circleSelectedDemand');
-
-    let sum = 0;
-    checked.forEach(chk => {
-        sum += parseFloat(chk.dataset.demand || '0') || 0;
-    });
-
     if (countEl) countEl.innerText = checked.length;
-    if (demandEl) demandEl.innerText = sum.toLocaleString();
 }
 
 function toggleAllCircleMouzas(select) {
@@ -1260,14 +1251,15 @@ function renderCreatedCirclesList() {
     }
 
     const normRev = normalizeEngKey(revCircle);
-    const assignedCircleKeys = new Set(
-        patwarMappings
-            .filter(m => normalizeEngKey(m.revenueCircle) === normRev)
-            .map(m => normalizeEngKey(m.patwarCircle))
-    );
+    const mappingsInRev = patwarMappings.filter(m => normalizeEngKey(m.revenueCircle) === normRev);
+    const assignedCircleKeys = new Set(mappingsInRev.map(m => normalizeEngKey(m.patwarCircle)));
+    const assignedCircleIds = new Set(mappingsInRev.map(m => m.circleId).filter(Boolean));
 
     const allInRev = patwarCircles.filter(c => normalizeEngKey(c.revenueCircle) === normRev);
-    const circlesInThisRev = allInRev.filter(c => !assignedCircleKeys.has(normalizeEngKey(c.circleName)));
+    const circlesInThisRev = allInRev.filter(c =>
+        !assignedCircleKeys.has(normalizeEngKey(c.circleName)) &&
+        (!c.id || !assignedCircleIds.has(c.id))
+    );
     if (countBadge) countBadge.innerText = circlesInThisRev.length;
 
     if (circlesInThisRev.length === 0) {
@@ -1279,12 +1271,6 @@ function renderCreatedCirclesList() {
     }
 
     container.innerHTML = circlesInThisRev.map(c => {
-        let totalDemand = 0;
-        c.mouzas.forEach(v => {
-            const m = masterMouzas.find(x => normalizeEngKey(x.revenueCircle) === normRev && normalizeEngKey(x.village) === normalizeEngKey(v));
-            if (m) totalDemand += (m.totalDemand || 0);
-        });
-
         const urduMouzasList = c.mouzas.map(v => toUrduName(v)).join('، ');
 
         return `
@@ -1297,7 +1283,6 @@ function renderCreatedCirclesList() {
                         <div class="small text-muted" style="font-size: 0.8rem;">
                             شامل موضع جات: <span class="text-dark fw-semibold">${urduMouzasList}</span>
                         </div>
-                        <small class="badge bg-light text-primary border">کل طلب: ${totalDemand.toLocaleString()}</small>
                     </div>
                     <div>
                         <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 fw-bold" onclick="window.deleteCreatedCircle('${c.id}')" title="حذف کریں اور موضع جات آزاد کریں">
@@ -1346,12 +1331,13 @@ function onAssignRevenueCircleChange() {
 
     const normRev = normalizeEngKey(revCircle);
     const allCirclesInRev = patwarCircles.filter(c => normalizeEngKey(c.revenueCircle) === normRev);
-    const assignedCircleNames = new Set(
-        patwarMappings
-            .filter(m => normalizeEngKey(m.revenueCircle) === normRev)
-            .map(m => normalizeEngKey(m.patwarCircle))
+    const mappingsInRev = patwarMappings.filter(m => normalizeEngKey(m.revenueCircle) === normRev);
+    const assignedCircleNames = new Set(mappingsInRev.map(m => normalizeEngKey(m.patwarCircle)));
+    const assignedCircleIds = new Set(mappingsInRev.map(m => m.circleId).filter(Boolean));
+    const availableCircles = allCirclesInRev.filter(c =>
+        !assignedCircleNames.has(normalizeEngKey(c.circleName)) &&
+        (!c.id || !assignedCircleIds.has(c.id))
     );
-    const availableCircles = allCirclesInRev.filter(c => !assignedCircleNames.has(normalizeEngKey(c.circleName)));
 
     if (availableCircles.length === 0) {
         patwarSelect.innerHTML = '<option value="">-- تمام پٹوار سرکلز تفویض ہو چکے ہیں یا کوئی سرکل نہیں بنا --</option>';
@@ -1370,21 +1356,13 @@ function onAssignPatwarCircleChange() {
     const patwarCircleName = document.getElementById('assignPatwarCircle')?.value;
     const detailsDiv = document.getElementById('assignCircleDetails');
     const listSpan = document.getElementById('assignCircleMouzasList');
-    const demandSpan = document.getElementById('assignCircleDemand');
 
     if (!patwarCircleName || !detailsDiv) return;
 
-    const circleObj = patwarCircles.find(c => c.revenueCircle === revCircle && c.circleName === patwarCircleName);
+    const circleObj = patwarCircles.find(c => normalizeEngKey(c.revenueCircle) === normalizeEngKey(revCircle) && normalizeEngKey(c.circleName) === normalizeEngKey(patwarCircleName));
     if (circleObj) {
-        let demand = 0;
-        circleObj.mouzas.forEach(v => {
-            const m = masterMouzas.find(x => x.revenueCircle === revCircle && x.village === v);
-            if (m) demand += (m.totalDemand || 0);
-        });
-
         const urduMouzas = circleObj.mouzas.map(v => toUrduName(v)).join('، ');
         if (listSpan) listSpan.innerText = urduMouzas;
-        if (demandSpan) demandSpan.innerText = demand.toLocaleString();
         detailsDiv.classList.remove('d-none');
     } else {
         detailsDiv.classList.add('d-none');
@@ -1401,7 +1379,7 @@ function handleSavePatwariAssignment(e) {
         return alert("نام پٹواری، ریونیو سرکل اور پٹوار سرکل کا انتخاب لازمی ہے!");
     }
 
-    const circleObj = patwarCircles.find(c => c.revenueCircle === revCircle && c.circleName === patwarCircle);
+    const circleObj = patwarCircles.find(c => normalizeEngKey(c.revenueCircle) === normalizeEngKey(revCircle) && normalizeEngKey(c.circleName) === normalizeEngKey(patwarCircle));
     if (!circleObj) {
         return alert("منتخب پٹوار سرکل نہیں مل سکا!");
     }
@@ -1409,9 +1387,10 @@ function handleSavePatwariAssignment(e) {
     const mappingId = `map_${Date.now()}`;
     const newMapping = {
         id: mappingId,
+        circleId: circleObj.id,
         patwariName,
         revenueCircle: revCircle,
-        patwarCircle,
+        patwarCircle: circleObj.circleName,
         mouzas: circleObj.mouzas,
         createdAt: new Date().toISOString()
     };
