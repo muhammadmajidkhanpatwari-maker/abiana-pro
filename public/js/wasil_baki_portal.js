@@ -608,12 +608,9 @@ async function handleMasterExcelUpload() {
     for (let i = 0; i < files.length; i++) {
         const file = files[i];
         try {
-            const buf = await file.arrayBuffer();
-            const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
-            const sheet = wb.Sheets[wb.SheetNames[0]];
-            const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
-            if (rows && rows.length > 0) {
-                aggregatedRows = aggregatedRows.concat(rows);
+            const parsed = await parseUploadedSpreadsheetFile(file);
+            if (parsed.rows && parsed.rows.length > 0) {
+                aggregatedRows = aggregatedRows.concat(parsed.rows);
             }
         } catch (err) {
             console.error(`Error reading file ${file.name}:`, err);
@@ -635,20 +632,25 @@ async function handleMasterExcelUpload() {
     });
 
     let newOrUpdatedCount = 0;
+    let prevMasterVillage = '';
     aggregatedRows.forEach(row => {
-        const division = String(row['Division'] || row['ڈویژن'] || "Kotadu").trim();
-        const district = String(row['District'] || row['ضلع'] || "Muzaffargarh").trim();
-        const tehsil = String(row['Tehsil'] || row['تحصیل'] || "Kot Adu").trim();
-        const wasilBaki = String(row['WasilBaki'] || row['Wasil Baqi'] || row['واصل باقی'] || "wbnkotaddu").trim();
-        const circle = String(row['RevenueCircle Name'] || row['RevenueCircle'] || row['ریونیو سرکل'] || row['قانونگوئی'] || "").trim();
-        const village = String(row['Village'] || row['Mouza'] || row['موضع'] || row['گاؤں'] || "").trim();
+        const division = String(getExcelField(row, ['Division', 'ڈویژن']) || "Kotadu").trim();
+        const district = String(getExcelField(row, ['District', 'ضلع']) || "Muzaffargarh").trim();
+        const tehsil = String(getExcelField(row, ['Tehsil', 'تحصیل']) || "Kot Adu").trim();
+        const wasilBaki = String(getExcelField(row, ['WasilBaki', 'Wasil Baqi', 'واصل باقی']) || "wbnkotaddu").trim();
+        const circle = String(getExcelField(row, ['RevenueCircle Name', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
+        let village = String(getExcelField(row, ['Village', 'Village Name', 'Mouza', 'Mouza Name', 'Mauza', 'موضع', 'گاؤں'])).trim();
 
+        if (/^-+do-+$/i.test(village) || village === '"' || village === '〃') {
+            village = prevMasterVillage;
+        }
         if (!village || !circle) return;
+        prevMasterVillage = village;
 
-        const rawDemand = parseFloat(String(row['Total Abiana'] || row['TotalAbiana'] || row['Demand'] || row['کل ابیانہ'] || "0").replace(/,/g, '')) || 0;
-        const status = String(row['Status'] || row['اسٹیٹس'] || "UNPAID").toUpperCase().trim();
-        const year = String(row['Year'] || row['سال'] || "2025").trim();
-        const season = String(row['Season'] || row['Crop Season'] || row['فصل'] || "Kharif").trim();
+        const rawDemand = parseExcelAmount(getExcelField(row, ['Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Total', 'کل ابیانہ', 'کل رقم']) || 0);
+        const status = classifyPaymentStatus(getExcelField(row, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']) || "UNPAID");
+        const year = String(getExcelField(row, ['Year', 'Assessment Year', 'سال']) || "2025").trim();
+        const season = normalizeSeasonValue(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل']) || "Kharif", "Kharif");
 
         const key = `${circle}___${village}___${year}___${season}`.toLowerCase();
 
@@ -1554,6 +1556,16 @@ function stripMouzaPrefix(str) {
     return normalizeEngKey(str).replace(/^(mouza|mauza|moza)\s+/, '').trim();
 }
 
+function cleanHeaderToken(str) {
+    return String(str || '')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/\u00A0/g, ' ')
+        .trim()
+        .toLowerCase()
+        .replace(/[_-]+/g, ' ')
+        .replace(/\s+/g, ' ');
+}
+
 function getExcelField(row, candidates) {
     if (!row || typeof row !== 'object') return '';
     for (let i = 0; i < candidates.length; i++) {
@@ -1561,10 +1573,10 @@ function getExcelField(row, candidates) {
             return row[candidates[i]];
         }
     }
-    const normalizedCandSet = new Set(candidates.map(c => normalizeEngKey(c).replace(/_/g, ' ')));
+    const normalizedCandSet = new Set(candidates.map(c => cleanHeaderToken(c)));
     const keys = Object.keys(row);
     for (let k = 0; k < keys.length; k++) {
-        const nk = normalizeEngKey(keys[k]).replace(/_/g, ' ');
+        const nk = cleanHeaderToken(keys[k]);
         if (normalizedCandSet.has(nk)) {
             const val = row[keys[k]];
             if (val !== undefined && val !== null && String(val).trim() !== '') {
@@ -1573,6 +1585,274 @@ function getExcelField(row, candidates) {
         }
     }
     return '';
+}
+
+function fixSheetRef(sheet) {
+    if (!sheet || typeof sheet !== 'object') return sheet;
+    let maxR = 0, maxC = 0;
+    let minR = Infinity, minC = Infinity;
+    let cellCount = 0;
+    const keys = Object.keys(sheet);
+    for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        if (k[0] === '!' || !/^[A-Za-z]{1,3}\d+$/.test(k)) continue;
+        try {
+            const pos = XLSX.utils.decode_cell(k);
+            if (pos && Number.isFinite(pos.r) && Number.isFinite(pos.c)) {
+                cellCount++;
+                if (pos.r < minR) minR = pos.r;
+                if (pos.c < minC) minC = pos.c;
+                if (pos.r > maxR) maxR = pos.r;
+                if (pos.c > maxC) maxC = pos.c;
+            }
+        } catch (e) {}
+    }
+    if (cellCount > 0) {
+        const computedRange = XLSX.utils.encode_range({ s: { r: minR, c: minC }, e: { r: maxR, c: maxC } });
+        if (!sheet['!ref']) {
+            sheet['!ref'] = computedRange;
+        } else {
+            try {
+                const cur = XLSX.utils.decode_range(sheet['!ref']);
+                const merged = {
+                    s: { r: Math.min(cur.s.r, minR), c: Math.min(cur.s.c, minC) },
+                    e: { r: Math.max(cur.e.r, maxR), c: Math.max(cur.e.c, maxC) }
+                };
+                sheet['!ref'] = XLSX.utils.encode_range(merged);
+            } catch (e) {
+                sheet['!ref'] = computedRange;
+            }
+        }
+    }
+    return sheet;
+}
+
+function aoaToRowObjectsWithMeta(aoa) {
+    if (!Array.isArray(aoa) || aoa.length === 0) return { rows: [], score: 0 };
+    const headerKeywords = new Set([
+        'revenuecircle name', 'revenuecircle', 'revenue circle', 'circle name', 'circle', 'qanungoi', 'kanongoi',
+        'village', 'village name', 'mouza', 'mouza name', 'mauza',
+        'total abiana', 'totalabiana', 'abiana', 'total demand', 'demand', 'status', 'payment status', 'bill status',
+        'paid amount', 'paidamount', 'unpaid amount', 'unpaidamount', 'division', 'district', 'tehsil',
+        'wasilbaki', 'wasil baqi', 'lumberdar', 'paid by', 'year', 'season',
+        'ریونیو سرکل', 'قانونگوئی', 'موضع', 'گاؤں', 'کل ابیانہ', 'اسٹیٹس'
+    ]);
+
+    let headerRowIdx = -1;
+    let bestScore = 0;
+    const scanLimit = Math.min(aoa.length, 30);
+    for (let r = 0; r < scanLimit; r++) {
+        const row = aoa[r];
+        if (!Array.isArray(row)) continue;
+        let score = 0;
+        for (let c = 0; c < row.length; c++) {
+            const tok = cleanHeaderToken(row[c]);
+            if (tok && headerKeywords.has(tok)) score++;
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            headerRowIdx = r;
+        }
+    }
+
+    if (headerRowIdx === -1) {
+        headerRowIdx = aoa.findIndex(r => Array.isArray(r) && r.some(cell => String(cell ?? '').trim() !== ''));
+        if (headerRowIdx === -1) return { rows: [], score: 0 };
+    }
+
+    const rawHeaders = aoa[headerRowIdx] || [];
+    const headers = rawHeaders.map((h, idx) => {
+        const cleaned = String(h ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\u00A0/g, ' ').trim();
+        return cleaned || `__COL_${idx}`;
+    });
+
+    const objects = [];
+    for (let r = headerRowIdx + 1; r < aoa.length; r++) {
+        const row = aoa[r];
+        if (!Array.isArray(row)) continue;
+        let hasValue = false;
+        const obj = {};
+        for (let c = 0; c < headers.length; c++) {
+            const val = row[c] !== undefined && row[c] !== null ? row[c] : '';
+            if (String(val).trim() !== '') hasValue = true;
+            obj[headers[c]] = typeof val === 'string' ? val.replace(/\u00A0/g, ' ').trim() : val;
+        }
+        if (hasValue) objects.push(obj);
+    }
+    return { rows: objects, score: bestScore };
+}
+
+function decodeBufferSmart(bytes) {
+    if (bytes.length >= 2 && bytes[0] === 0xFF && bytes[1] === 0xFE) {
+        return new TextDecoder('utf-16le').decode(bytes);
+    }
+    if (bytes.length >= 2 && bytes[0] === 0xFE && bytes[1] === 0xFF) {
+        return new TextDecoder('utf-16be').decode(bytes);
+    }
+    let nullOdd = 0;
+    const sampleLen = Math.min(bytes.length, 200);
+    for (let i = 1; i < sampleLen; i += 2) {
+        if (bytes[i] === 0) nullOdd++;
+    }
+    if (sampleLen > 20 && nullOdd > sampleLen * 0.3) {
+        return new TextDecoder('utf-16le').decode(bytes);
+    }
+    return new TextDecoder('utf-8').decode(bytes);
+}
+
+function decodeQuotedPrintableIfNeeded(text) {
+    if (!/Content-Transfer-Encoding:\s*quoted-printable|=3D<|xmlns:x=3D/i.test(text.slice(0, 16384))) {
+        return text;
+    }
+    return text
+        .replace(/=\r?\n/g, '')
+        .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+}
+
+function parseHtmlTablesToRows(htmlText) {
+    const cleanedHtml = decodeQuotedPrintableIfNeeded(htmlText);
+    const doc = new DOMParser().parseFromString(cleanedHtml, 'text/html');
+    const tables = Array.from(doc.querySelectorAll('table'));
+    const candidates = [];
+
+    tables.forEach(table => {
+        const directRows = Array.from(table.querySelectorAll('tr')).filter(tr => tr.closest('table') === table);
+        const aoa = directRows.map(tr =>
+            Array.from(tr.children)
+                .filter(el => el.tagName === 'TD' || el.tagName === 'TH')
+                .map(cell => (cell.textContent || '').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim())
+        ).filter(r => r.length > 0);
+        const res = aoaToRowObjectsWithMeta(aoa);
+        if (res.rows.length > 0) candidates.push(res);
+    });
+
+    const scored = candidates.filter(c => c.score > 0);
+    if (scored.length > 0) {
+        const bestScore = Math.max(...scored.map(c => c.score));
+        const merged = [];
+        scored.forEach(c => { if (c.score === bestScore || c.score >= 2) merged.push(...c.rows); });
+        return { rows: merged, score: bestScore };
+    }
+
+    const mergedFallback = [];
+    candidates.forEach(c => mergedFallback.push(...c.rows));
+    return { rows: mergedFallback, score: 0 };
+}
+
+function parseXmlSpreadsheetToRows(xmlText) {
+    const doc = new DOMParser().parseFromString(xmlText, 'text/xml');
+    const worksheets = Array.from(doc.getElementsByTagNameNS('*', 'Worksheet'));
+    const wsList = worksheets.length > 0 ? worksheets : Array.from(doc.querySelectorAll('Worksheet'));
+    const allRows = [];
+    let bestScore = 0;
+
+    wsList.forEach(ws => {
+        const rowEls = Array.from(ws.getElementsByTagNameNS('*', 'Row'));
+        const rows = rowEls.length > 0 ? rowEls : Array.from(ws.querySelectorAll('Row'));
+        const aoa = [];
+        rows.forEach(rowEl => {
+            const cellEls = Array.from(rowEl.getElementsByTagNameNS('*', 'Cell'));
+            const cells = cellEls.length > 0 ? cellEls : Array.from(rowEl.querySelectorAll('Cell'));
+            const rowArr = [];
+            let colIdx = 0;
+            cells.forEach(cell => {
+                const idxAttr = cell.getAttribute('ss:Index') || cell.getAttribute('Index');
+                if (idxAttr) {
+                    const target = parseInt(idxAttr, 10) - 1;
+                    while (colIdx < target) { rowArr.push(''); colIdx++; }
+                }
+                const dataEl = cell.getElementsByTagNameNS('*', 'Data')[0] || cell.querySelector('Data');
+                rowArr.push((dataEl ? dataEl.textContent : cell.textContent || '').trim());
+                colIdx++;
+            });
+            if (rowArr.some(v => v !== '')) aoa.push(rowArr);
+        });
+        const res = aoaToRowObjectsWithMeta(aoa);
+        if (res.score > bestScore) bestScore = res.score;
+        if (res.rows.length > 0) allRows.push(...res.rows);
+    });
+    return { rows: allRows, score: bestScore };
+}
+
+function parseWorkbookSheetsToRows(wb) {
+    const allRows = [];
+    let bestScore = 0;
+    if (wb && Array.isArray(wb.SheetNames)) {
+        wb.SheetNames.forEach(sName => {
+            const sheet = fixSheetRef(wb.Sheets[sName]);
+            const aoa = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+            const res = aoaToRowObjectsWithMeta(aoa);
+            if (res.score > bestScore) bestScore = res.score;
+            if (res.rows.length > 0) allRows.push(...res.rows);
+        });
+    }
+    return { rows: allRows, score: bestScore };
+}
+
+async function parseUploadedSpreadsheetFile(file) {
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let bestResult = { rows: [], score: -1 };
+    let lastError = null;
+
+    const isOle2Binary = bytes.length >= 4 && bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0;
+    const isZipBinary = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04;
+
+    // 1. If non-binary text wrapper (HTML-XLS, MHTML, XML Spreadsheet 2003), parse DOM first
+    if (!isOle2Binary && !isZipBinary) {
+        try {
+            const text = decodeBufferSmart(bytes);
+            const headSample = text.slice(0, 16384);
+
+            if (/<table|<html|<tr|<td|<th|<!doctype|MIME-Version:/i.test(headSample) || text.toLowerCase().includes('<table')) {
+                const htmlRes = parseHtmlTablesToRows(text);
+                if (htmlRes.rows.length > 0 && htmlRes.score > bestResult.score) {
+                    bestResult = htmlRes;
+                    if (htmlRes.score >= 2) return { rows: htmlRes.rows, error: null };
+                }
+            }
+
+            if (/<\?xml|<Workbook|<ss:Workbook/i.test(headSample)) {
+                const xmlRes = parseXmlSpreadsheetToRows(text);
+                if (xmlRes.rows.length > 0 && xmlRes.score > bestResult.score) {
+                    bestResult = xmlRes;
+                    if (xmlRes.score >= 2) return { rows: xmlRes.rows, error: null };
+                }
+            }
+        } catch (textPreErr) {
+            lastError = textPreErr;
+        }
+    }
+
+    // 2. Try SheetJS binary/array parse
+    try {
+        const wb = XLSX.read(bytes, { type: 'array' });
+        const xlsxRes = parseWorkbookSheetsToRows(wb);
+        if (xlsxRes.rows.length > 0 && xlsxRes.score >= bestResult.score) {
+            bestResult = xlsxRes;
+            if (xlsxRes.score >= 2) return { rows: xlsxRes.rows, error: null };
+        }
+    } catch (err) {
+        lastError = lastError || err;
+        console.warn(`SheetJS array parse warning for ${file.name}:`, err);
+    }
+
+    // 3. Fallback: SheetJS string/text parse (CSV/TSV/semicolon delimited saved as .xls)
+    if (!isOle2Binary && !isZipBinary) {
+        try {
+            const text = decodeBufferSmart(bytes);
+            const wbText = XLSX.read(text, { type: 'string' });
+            const textRes = parseWorkbookSheetsToRows(wbText);
+            if (textRes.rows.length > 0 && textRes.score > bestResult.score) {
+                bestResult = textRes;
+            }
+        } catch (err2) {
+            lastError = lastError || err2;
+            console.warn(`Text fallback parse warning for ${file.name}:`, err2);
+        }
+    }
+
+    return { rows: bestResult.rows, error: bestResult.rows.length > 0 ? null : lastError };
 }
 
 function parseExcelAmount(val) {
@@ -1632,108 +1912,122 @@ async function handleUpdateCollectionsExcel() {
     let batchHasUnpaid = false;
     const excelExplicitYears = new Set();
     const excelExplicitSeasons = new Set();
+    const parseErrors = [];
+    let sampleRowKeys = [];
 
     for (let f = 0; f < files.length; f++) {
         const file = files[f];
         try {
-            const buf = await file.arrayBuffer();
-            const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
-            for (let sIdx = 0; sIdx < wb.SheetNames.length; sIdx++) {
-                const sheet = wb.Sheets[wb.SheetNames[sIdx]];
-                const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
-                if (!rows || rows.length === 0) continue;
-
-                rows.forEach(row => {
-                    const circle = String(getExcelField(row, ['RevenueCircle Name', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
-                    const village = String(getExcelField(row, ['Village', 'Village Name', 'Mouza', 'Mouza Name', 'Mauza', 'موضع', 'گاؤں'])).trim();
-                    if (!village || !circle) return;
-
-                    totalRowsRead++;
-                    const rawYear = String(getExcelField(row, ['Year', 'Assessment Year', 'سال'])).trim();
-                    const rawSeason = String(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل'])).trim();
-
-                    const year = rawYear || selectedReportYear;
-                    const season = normalizeSeasonValue(rawSeason, selectedReportSeason);
-                    if (rawYear) excelExplicitYears.add(rawYear);
-                    if (rawSeason) excelExplicitSeasons.add(season);
-
-                    const division = String(getExcelField(row, ['Division', 'ڈویژن'])).trim();
-                    const district = String(getExcelField(row, ['District', 'ضلع'])).trim();
-                    const tehsil = String(getExcelField(row, ['Tehsil', 'تحصیل'])).trim();
-                    const wasilBaki = String(getExcelField(row, ['WasilBaki', 'Wasil Baqi', 'واصل باقی'])).trim();
-
-                    const paidColRaw = getExcelField(row, ['Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
-                    const unpaidColRaw = getExcelField(row, ['Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
-                    const statusRaw = getExcelField(row, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
-                    const demandRaw = getExcelField(row, ['Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Bill Amount', 'Total', 'کل ابیانہ', 'کل رقم']);
-
-                    const normCircle = normalizeEngKey(circle);
-                    const normVillage = normalizeEngKey(village);
-                    const normYear = normalizeEngKey(year);
-                    const normSeason = normalizeEngKey(season);
-                    const key = `${normCircle}___${normVillage}___${normYear}___${normSeason}`;
-
-                    if (!aggMap.has(key)) {
-                        aggMap.set(key, {
-                            circle,
-                            village,
-                            division,
-                            district,
-                            tehsil,
-                            wasilBaki,
-                            normCircle,
-                            normVillage,
-                            year,
-                            season,
-                            normYear,
-                            normSeason,
-                            demandSum: 0,
-                            paidSum: 0,
-                            unpaidSum: 0,
-                            hasPaid: false,
-                            hasUnpaid: false
-                        });
-                    }
-                    const entry = aggMap.get(key);
-
-                    if ((paidColRaw !== '' || unpaidColRaw !== '') && statusRaw === '') {
-                        const pVal = parseExcelAmount(paidColRaw);
-                        const dRowVal = demandRaw !== '' ? parseExcelAmount(demandRaw) : 0;
-                        const uVal = unpaidColRaw !== '' ? parseExcelAmount(unpaidColRaw) : (dRowVal > 0 ? Math.max(0, dRowVal - pVal) : 0);
-                        entry.demandSum += (dRowVal > 0 ? dRowVal : (pVal + uVal));
-                        if (pVal > 0 || paidColRaw !== '') {
-                            entry.paidSum += pVal;
-                            entry.hasPaid = true;
-                            batchHasPaid = true;
-                        }
-                        if (uVal > 0 || unpaidColRaw !== '' || dRowVal > 0) {
-                            entry.unpaidSum += uVal;
-                            entry.hasUnpaid = true;
-                            batchHasUnpaid = true;
-                        }
-                    } else {
-                        const rawDemand = parseExcelAmount(demandRaw);
-                        const status = classifyPaymentStatus(statusRaw);
-                        entry.demandSum += rawDemand;
-                        if (status === 'PAID') {
-                            entry.paidSum += rawDemand;
-                            entry.hasPaid = true;
-                            batchHasPaid = true;
-                        } else {
-                            entry.unpaidSum += rawDemand;
-                            entry.hasUnpaid = true;
-                            batchHasUnpaid = true;
-                        }
-                    }
-                });
+            const parsed = await parseUploadedSpreadsheetFile(file);
+            if (parsed.error && (!parsed.rows || parsed.rows.length === 0)) {
+                parseErrors.push(`${file.name}: ${parsed.error.message || parsed.error}`);
             }
+            const rows = parsed.rows || [];
+            if (rows.length === 0) continue;
+
+            if (sampleRowKeys.length === 0 && rows[0]) {
+                sampleRowKeys = Object.keys(rows[0]).filter(k => !k.startsWith('__COL_'));
+            }
+
+            let prevVillage = '';
+            rows.forEach(row => {
+                const circle = String(getExcelField(row, ['RevenueCircle Name', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
+                let village = String(getExcelField(row, ['Village', 'Village Name', 'Mouza', 'Mouza Name', 'Mauza', 'موضع', 'گاؤں'])).trim();
+                if (/^-+do-+$/i.test(village) || village === '"' || village === '〃') {
+                    village = prevVillage;
+                }
+                if (!village || !circle) return;
+                prevVillage = village;
+
+                totalRowsRead++;
+                const rawYear = String(getExcelField(row, ['Year', 'Assessment Year', 'سال'])).trim();
+                const rawSeason = String(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل'])).trim();
+
+                const year = rawYear || selectedReportYear;
+                const season = normalizeSeasonValue(rawSeason, selectedReportSeason);
+                if (rawYear) excelExplicitYears.add(rawYear);
+                if (rawSeason) excelExplicitSeasons.add(season);
+
+                const division = String(getExcelField(row, ['Division', 'ڈویژن'])).trim();
+                const district = String(getExcelField(row, ['District', 'ضلع'])).trim();
+                const tehsil = String(getExcelField(row, ['Tehsil', 'تحصیل'])).trim();
+                const wasilBaki = String(getExcelField(row, ['WasilBaki', 'Wasil Baqi', 'واصل باقی'])).trim();
+
+                const paidColRaw = getExcelField(row, ['Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
+                const unpaidColRaw = getExcelField(row, ['Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
+                const statusRaw = getExcelField(row, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
+                const demandRaw = getExcelField(row, ['Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Bill Amount', 'Total', 'کل ابیانہ', 'کل رقم']);
+
+                const normCircle = normalizeEngKey(circle);
+                const normVillage = normalizeEngKey(village);
+                const normYear = normalizeEngKey(year);
+                const normSeason = normalizeEngKey(season);
+                const key = `${normCircle}___${normVillage}___${normYear}___${normSeason}`;
+
+                if (!aggMap.has(key)) {
+                    aggMap.set(key, {
+                        circle,
+                        village,
+                        division,
+                        district,
+                        tehsil,
+                        wasilBaki,
+                        normCircle,
+                        normVillage,
+                        year,
+                        season,
+                        normYear,
+                        normSeason,
+                        demandSum: 0,
+                        paidSum: 0,
+                        unpaidSum: 0,
+                        hasPaid: false,
+                        hasUnpaid: false
+                    });
+                }
+                const entry = aggMap.get(key);
+
+                if ((paidColRaw !== '' || unpaidColRaw !== '') && statusRaw === '') {
+                    const pVal = parseExcelAmount(paidColRaw);
+                    const dRowVal = demandRaw !== '' ? parseExcelAmount(demandRaw) : 0;
+                    const uVal = unpaidColRaw !== '' ? parseExcelAmount(unpaidColRaw) : (dRowVal > 0 ? Math.max(0, dRowVal - pVal) : 0);
+                    entry.demandSum += (dRowVal > 0 ? dRowVal : (pVal + uVal));
+                    if (pVal > 0 || paidColRaw !== '') {
+                        entry.paidSum += pVal;
+                        entry.hasPaid = true;
+                        batchHasPaid = true;
+                    }
+                    if (uVal > 0 || unpaidColRaw !== '' || dRowVal > 0) {
+                        entry.unpaidSum += uVal;
+                        entry.hasUnpaid = true;
+                        batchHasUnpaid = true;
+                    }
+                } else {
+                    const rawDemand = parseExcelAmount(demandRaw);
+                    const status = classifyPaymentStatus(statusRaw);
+                    entry.demandSum += rawDemand;
+                    if (status === 'PAID') {
+                        entry.paidSum += rawDemand;
+                        entry.hasPaid = true;
+                        batchHasPaid = true;
+                    } else {
+                        entry.unpaidSum += rawDemand;
+                        entry.hasUnpaid = true;
+                        batchHasUnpaid = true;
+                    }
+                }
+            });
         } catch (e) {
             console.error("Error reading update file:", e);
+            parseErrors.push(`${file.name}: ${e.message || e}`);
         }
     }
 
     if (aggMap.size === 0) {
-        return alert("اپلوڈ کردہ ایکسل فائلز میں درست کالمز (RevenueCircle Name, Village, Total Abiana, Status) نہیں ملے!");
+        const extraInfo = parseErrors.length > 0
+            ? `\nخرابی: ${parseErrors.join(' | ')}`
+            : (sampleRowKeys.length > 0 ? `\nفائل میں موجود کالمز: ${sampleRowKeys.join(', ')}` : '');
+        return alert(`اپلوڈ کردہ ایکسل فائلز میں درست کالمز (RevenueCircle Name, Village, Total Abiana, Status) نہیں ملے!${extraInfo}`);
     }
 
     // Resolve all Excel entries to (circle, village, year, season) records, creating fresh annual records if new year/season
