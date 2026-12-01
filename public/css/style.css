@@ -279,6 +279,8 @@ td[contenteditable="true"]:focus {
 .auth-wrapper {
     min-height: 80vh;
     display: flex;
+    flex-direction: column;
+    gap: 16px;
     align-items: center;
     justify-content: center;
     padding: 20px;

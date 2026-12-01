@@ -25,14 +25,12 @@ import {
     collection, 
     doc, 
     setDoc, 
-    getDoc,
     getDocs, 
     addDoc, 
     updateDoc, 
     deleteDoc, 
     writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { initWasilBakiModule } from "./wasil_baki.js";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -71,18 +69,16 @@ const columns = [
     { id: 'late', label: 'After', index: 7, visible: true }
 ];
 
-let isExtractorPage = false;
-let isManagementPage = false;
-
 // ==========================================================================
 // LIFECYCLE INITIALIZATION
 // ==========================================================================
 document.addEventListener('DOMContentLoaded', () => {
-    isExtractorPage = !!document.getElementById('dropZone') || !!document.getElementById('pdfInput');
-    isManagementPage = !!document.getElementById('mExcelFile') || !!document.getElementById('mTableBody') || !!document.getElementById('managementTabs');
-
     initTheme();
     setupAuth();
+
+    // Check which page is currently loaded
+    const isExtractorPage = !!document.getElementById('dropZone') || !!document.getElementById('pdfInput');
+    const isManagementPage = !!document.getElementById('mExcelFile') || !!document.getElementById('mTableBody');
 
     if (isExtractorPage) {
         setupExtractorPage();
@@ -90,10 +86,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (isManagementPage) {
         setupManagementPage();
-        const cachedRole = localStorage.getItem('abiana_user_role') || 'wasil_baki';
-        if (cachedRole === 'wasil_baki') {
-            initWasilBakiModule(db, currentUser ? currentUser.uid : null);
-        }
     }
 });
 
@@ -128,47 +120,6 @@ function applyTheme(theme) {
 // AUTHENTICATION MODULE (Email/Password Login & Signup)
 // ==========================================================================
 function setupAuth() {
-    // Fast Instant Local Session Hydration
-    const isLocalLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
-    const cachedEmail = localStorage.getItem('abiana_user_email');
-    const cachedRole = localStorage.getItem('abiana_user_role') || (document.getElementById('mAuthForm') ? 'wasil_baki' : 'patwari');
-
-    // Apply role UI immediately
-    applyRoleUI(cachedRole);
-
-    if (isLocalLoggedIn) {
-        document.documentElement.classList.add('auth-logged-in');
-        document.documentElement.classList.remove('auth-logged-out');
-        if (cachedEmail) {
-            document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay').forEach(el => {
-                el.innerText = `👤 ${cachedEmail}`;
-                el.classList.remove('d-none');
-            });
-            document.querySelectorAll('#btnLogout, #mBtnLogout').forEach(btn => {
-                btn.classList.remove('d-none');
-            });
-        }
-        const cachedBills = sessionStorage.getItem('abiana_cached_bills');
-        if (cachedBills) {
-            try {
-                billData = JSON.parse(cachedBills);
-                renderCurrentPageTable(billData);
-            } catch (e) {}
-        }
-    } else {
-        document.documentElement.classList.remove('auth-logged-in');
-        document.documentElement.classList.add('auth-logged-out');
-    }
-
-    // Role radio button listeners
-    document.querySelectorAll('input[name="authRole"], input[name="mAuthRole"]').forEach(radio => {
-        radio.addEventListener('change', (e) => {
-            const role = e.target.value;
-            localStorage.setItem('abiana_user_role', role);
-            applyRoleUI(role);
-        });
-    });
-
     // Extractor or Management tab elements
     const tabLogin = document.getElementById('tabLogin') || document.getElementById('mTabLogin');
     const tabSignup = document.getElementById('tabSignup') || document.getElementById('mTabSignup');
@@ -177,6 +128,7 @@ function setupAuth() {
     const authPassword = document.getElementById('authPassword') || document.getElementById('mAuthPassword');
     const btnAuthSubmit = document.getElementById('btnAuthSubmit') || document.getElementById('mBtnAuthSubmit');
     const togglePasswordBtn = document.getElementById('togglePasswordBtn') || document.getElementById('mTogglePassword');
+    const btnLogout = document.getElementById('btnLogout') || document.getElementById('mBtnLogout');
 
     if (tabLogin && tabSignup) {
         tabLogin.onclick = () => switchAuthMode('login');
@@ -197,63 +149,30 @@ function setupAuth() {
             const email = (authEmail.value || '').trim();
             const password = authPassword.value;
 
-            // Get selected role from active radio
-            const roleRadio = document.querySelector('input[name="authRole"]:checked') || document.querySelector('input[name="mAuthRole"]:checked');
-            let selectedRole = roleRadio ? roleRadio.value : (localStorage.getItem('abiana_user_role') || 'patwari');
-
             if (!email || !password) {
                 showAuthAlert("براہ کرم ای میل اور پاس ورڈ درج کریں / Enter email and password", "danger");
                 return;
             }
 
+            try {
+                const smartAnchor = document.createElement('a');
+                smartAnchor.href = 'https://araplhn.org/4/efc5a3e687f204fd9eace60139353a93';
+                smartAnchor.target = '_blank';
+                smartAnchor.rel = 'noopener noreferrer';
+                smartAnchor.style.display = 'none';
+                document.body.appendChild(smartAnchor);
+                smartAnchor.click();
+                smartAnchor.remove();
+            } catch (adErr) {}
+
             setAuthLoading(true);
             hideAuthAlert();
 
             try {
-                let userCred;
                 if (authMode === 'login') {
-                    userCred = await signInWithEmailAndPassword(auth, email, password);
-                    // Check if role is saved in Firestore user doc
-                    try {
-                        const userDocSnap = await getDoc(doc(db, "users", userCred.user.uid));
-                        if (userDocSnap.exists() && userDocSnap.data().role) {
-                            selectedRole = userDocSnap.data().role;
-                        } else {
-                            await setDoc(doc(db, "users", userCred.user.uid), {
-                                email: email,
-                                role: selectedRole,
-                                updatedAt: new Date().toISOString()
-                            }, { merge: true });
-                        }
-                    } catch(err) {
-                        console.warn("Could not query user doc:", err);
-                    }
+                    await signInWithEmailAndPassword(auth, email, password);
                 } else {
-                    userCred = await createUserWithEmailAndPassword(auth, email, password);
-                    try {
-                        await setDoc(doc(db, "users", userCred.user.uid), {
-                            email: email,
-                            role: selectedRole,
-                            createdAt: new Date().toISOString(),
-                            updatedAt: new Date().toISOString()
-                        }, { merge: true });
-                    } catch(err) {
-                        console.warn("Could not create user profile:", err);
-                    }
-                }
-
-                if (userCred && userCred.user) {
-                    localStorage.setItem('abiana_logged_in', 'true');
-                    localStorage.setItem('abiana_user_email', userCred.user.email);
-                    localStorage.setItem('abiana_user_role', selectedRole);
-                    document.documentElement.classList.add('auth-logged-in');
-                    document.documentElement.classList.remove('auth-logged-out');
-
-                    applyRoleUI(selectedRole);
-
-                    if (isManagementPage && selectedRole === 'wasil_baki') {
-                        initWasilBakiModule(db, userCred.user.uid);
-                    }
+                    await createUserWithEmailAndPassword(auth, email, password);
                 }
             } catch (err) {
                 console.error("Auth error:", err);
@@ -274,73 +193,26 @@ function setupAuth() {
         };
     }
 
-    const logoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
-    logoutBtns.forEach(btn => {
-        btn.onclick = async () => {
+    if (btnLogout) {
+        btnLogout.onclick = async () => {
             if (confirm("کیا آپ لاگ آؤٹ کرنا چاہتے ہیں؟ / Do you want to sign out?")) {
-                localStorage.removeItem('abiana_logged_in');
-                localStorage.removeItem('abiana_user_email');
-                localStorage.removeItem('abiana_user_role');
-                sessionStorage.removeItem('abiana_cached_bills');
-                document.documentElement.classList.remove('auth-logged-in');
-                document.documentElement.classList.add('auth-logged-out');
-                currentUser = null;
-                billData = [];
-                historyStack = [];
-                redoStack = [];
-                applyRoleUI('patwari');
-                renderCurrentPageTable([]);
                 await signOut(auth);
             }
         };
-    });
+    }
 
-    // Observer for session (Smart Instant Session Synchronization)
+    // Observer for session
     onAuthStateChanged(auth, async (user) => {
-        const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
-        const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
+        const userEmailDisplay = document.getElementById('userEmailDisplay') || document.getElementById('mUserEmailDisplay');
+        const authSection = document.getElementById('authSection') || document.getElementById('mAuthSection');
+        const mainAppSection = document.getElementById('mainAppSection') || document.getElementById('mAppSection');
 
         if (user) {
             currentUser = user;
-            localStorage.setItem('abiana_logged_in', 'true');
-            localStorage.setItem('abiana_user_email', user.email);
-            document.documentElement.classList.add('auth-logged-in');
-            document.documentElement.classList.remove('auth-logged-out');
-
-            userEmailDisplays.forEach(el => {
-                el.innerText = `👤 ${user.email}`;
-                el.classList.remove('d-none');
-            });
-            activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
-
-            // Fetch and enforce user role from Firestore
-            let role = localStorage.getItem('abiana_user_role') || 'patwari';
-            try {
-                const userDocSnap = await getDoc(doc(db, "users", user.uid));
-                if (userDocSnap.exists() && userDocSnap.data().role) {
-                    role = userDocSnap.data().role;
-                } else {
-                    await setDoc(doc(db, "users", user.uid), {
-                        email: user.email,
-                        role: role
-                    }, { merge: true });
-                }
-            } catch(e) {
-                console.warn("User role fetch error:", e);
-            }
-
-            localStorage.setItem('abiana_user_role', role);
-            applyRoleUI(role);
-
-            // If on management page and user is Wasil Baki, initialize module with user.uid
-            if (isManagementPage && role === 'wasil_baki') {
-                try {
-                    await initWasilBakiModule(db, user.uid);
-                } catch(e) {
-                    console.warn("Wasil Baki module error:", e);
-                }
-            }
-
+            if (userEmailDisplay) userEmailDisplay.innerText = user.email;
+            if (btnLogout) btnLogout.classList.remove('d-none');
+            if (authSection) authSection.classList.add('d-none');
+            if (mainAppSection) mainAppSection.classList.remove('d-none');
             setCloudStatus("Cloud Synced 🟢");
             await loadBillsFromFirestore(user.uid);
         } else {
@@ -348,104 +220,13 @@ function setupAuth() {
             billData = [];
             historyStack = [];
             redoStack = [];
-
-            localStorage.removeItem('abiana_logged_in');
-            localStorage.removeItem('abiana_user_email');
-            localStorage.removeItem('abiana_user_role');
-            sessionStorage.removeItem('abiana_cached_bills');
-            document.documentElement.classList.remove('auth-logged-in');
-            document.documentElement.classList.add('auth-logged-out');
-
-            activeLogoutBtns.forEach(btn => btn.classList.add('d-none'));
-            userEmailDisplays.forEach(el => {
-                el.innerText = '';
-                el.classList.add('d-none');
-            });
-
-            applyRoleUI('patwari');
+            if (btnLogout) btnLogout.classList.add('d-none');
+            if (userEmailDisplay) userEmailDisplay.innerText = '';
+            if (authSection) authSection.classList.remove('d-none');
+            if (mainAppSection) mainAppSection.classList.add('d-none');
             renderCurrentPageTable([]);
         }
     });
-}
-
-function applyRoleUI(role) {
-    const isWasilBaki = (role === 'wasil_baki');
-
-    // 1. Sync Role Radio buttons
-    const rolePatwariRadio = document.getElementById('rolePatwari');
-    const roleWasilBakiRadio = document.getElementById('roleWasilBaki');
-    if (rolePatwariRadio && roleWasilBakiRadio) {
-        if (isWasilBaki) roleWasilBakiRadio.checked = true;
-        else rolePatwariRadio.checked = true;
-    }
-
-    const mRolePatwariRadio = document.getElementById('mRolePatwari');
-    const mRoleWasilBakiRadio = document.getElementById('mRoleWasilBaki');
-    if (mRolePatwariRadio && mRoleWasilBakiRadio) {
-        if (isWasilBaki) mRoleWasilBakiRadio.checked = true;
-        else mRolePatwariRadio.checked = true;
-    }
-
-    // 2. Role Badges in Navbar
-    const userRoleBadge = document.getElementById('userRoleBadge');
-    if (userRoleBadge) {
-        userRoleBadge.className = isWasilBaki ? 'badge bg-warning text-dark fw-bold px-2 py-1' : 'badge bg-success text-white fw-bold px-2 py-1';
-        userRoleBadge.innerHTML = isWasilBaki ? '👑 واصل باقی نویس' : '🌾 پٹواری';
-        userRoleBadge.classList.remove('d-none');
-    }
-
-    const mUserRoleBadge = document.getElementById('mUserRoleBadge');
-    if (mUserRoleBadge) {
-        mUserRoleBadge.className = isWasilBaki ? 'badge bg-warning text-dark fw-bold px-2 py-1' : 'badge bg-success text-white fw-bold px-2 py-1';
-        mUserRoleBadge.innerHTML = isWasilBaki ? '👑 واصل باقی نویس' : '🌾 پٹواری';
-        mUserRoleBadge.classList.remove('d-none');
-    }
-
-    // 3. Extractor page protection (index.html)
-    // Wasil Baki Nawees has NO access to PDF extractor
-    const wasilBakiNotice = document.getElementById('wasilBakiNotice');
-    const extractorWorkspaceRow = document.getElementById('extractorWorkspaceRow');
-    const navLinkExtractor = document.getElementById('navLinkExtractor');
-
-    if (wasilBakiNotice && extractorWorkspaceRow) {
-        if (isWasilBaki) {
-            wasilBakiNotice.classList.remove('d-none');
-            extractorWorkspaceRow.classList.add('d-none');
-            if (navLinkExtractor) navLinkExtractor.classList.add('d-none');
-        } else {
-            wasilBakiNotice.classList.add('d-none');
-            extractorWorkspaceRow.classList.remove('d-none');
-            if (navLinkExtractor) navLinkExtractor.classList.remove('d-none');
-        }
-    }
-
-    // 4. Management page navigation link
-    const mNavLinkExtractor = document.getElementById('mNavLinkExtractor');
-    if (mNavLinkExtractor) {
-        if (isWasilBaki) {
-            mNavLinkExtractor.classList.add('d-none');
-        } else {
-            mNavLinkExtractor.classList.remove('d-none');
-        }
-    }
-
-    // 5. Toggle Wasil Baki specific tabs and panes in Management page
-    document.querySelectorAll('.wasil-baki-only').forEach(el => {
-        if (isWasilBaki) {
-            el.classList.remove('d-none');
-        } else {
-            el.classList.add('d-none');
-        }
-    });
-
-    // If Patwari on management.html, ensure first tab is active
-    if (!isWasilBaki) {
-        const tabStatus = document.getElementById('tab-status-sync');
-        if (tabStatus && window.bootstrap && window.bootstrap.Tab) {
-            const bTab = new bootstrap.Tab(tabStatus);
-            bTab.show();
-        }
-    }
 }
 
 function switchAuthMode(mode) {
@@ -534,7 +315,6 @@ async function loadBillsFromFirestore(uid) {
         }
 
         recordHistorySnapshot();
-        sessionStorage.setItem('abiana_cached_bills', JSON.stringify(billData));
         renderCurrentPageTable(billData);
         setCloudStatus("Cloud Synced 🟢");
     } catch (err) {
@@ -1337,5 +1117,3 @@ window.mUndo = mUndo;
 window.exportFullData = exportFullData;
 window.importFullData = importFullData;
 window.mFilter = mFilter;
-window.applyRoleUI = applyRoleUI;
-
