@@ -209,40 +209,28 @@
 
             <!-- KPI Dashboard Summary Cards -->
             <div class="row g-3 mb-3">
-                <div class="col-6 col-md-2">
+                <div class="col-6 col-md-3">
                     <div class="card p-2 text-center border-0 shadow-sm bg-white">
                         <small class="text-muted fw-bold">کل اضلاع</small>
                         <h4 class="fw-bold text-secondary mb-0" id="mTotalDistricts">0</h4>
                     </div>
                 </div>
-                <div class="col-6 col-md-2">
+                <div class="col-6 col-md-3">
                     <div class="card p-2 text-center border-0 shadow-sm bg-white">
                         <small class="text-muted fw-bold">کل تحصیلیں</small>
                         <h4 class="fw-bold text-secondary mb-0" id="mTotalTehsils">0</h4>
                     </div>
                 </div>
-                <div class="col-6 col-md-2">
+                <div class="col-6 col-md-3">
                     <div class="card p-2 text-center border-0 shadow-sm bg-white">
                         <small class="text-muted fw-bold">ریونیو سرکلز (قانونگوئی)</small>
                         <h4 class="fw-bold text-info mb-0" id="mTotalCircles">0</h4>
                     </div>
                 </div>
-                <div class="col-6 col-md-2">
+                <div class="col-6 col-md-3">
                     <div class="card p-2 text-center border-0 shadow-sm bg-white">
                         <small class="text-muted fw-bold">کل موضع جات</small>
                         <h4 class="fw-bold text-dark mb-0" id="mTotalMouzas">0</h4>
-                    </div>
-                </div>
-                <div class="col-6 col-md-2">
-                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
-                        <small class="text-muted fw-bold">کل ابیانہ ڈیمانڈ</small>
-                        <h5 class="fw-bold text-primary mb-0" id="mTotalMasterDemand">0</h5>
-                    </div>
-                </div>
-                <div class="col-6 col-md-2">
-                    <div class="card p-2 text-center border-0 shadow-sm bg-white">
-                        <small class="text-muted fw-bold">وصول شدہ رقم</small>
-                        <h5 class="fw-bold text-success mb-0" id="mTotalMasterPaid">0</h5>
                     </div>
                 </div>
             </div>
@@ -292,14 +280,13 @@
                     <table class="table table-bordered table-hover table-sm align-middle text-center mb-0 mouza-directory-table">
                         <colgroup>
                             <col style="width: 4%;">
-                            <col style="width: 10%;">
-                            <col style="width: 9%;">
                             <col style="width: 11%;">
-                            <col style="width: 17%;">
-                            <col style="width: 14%;">
                             <col style="width: 10%;">
+                            <col style="width: 12%;">
                             <col style="width: 18%;">
-                            <col style="width: 7%;">
+                            <col style="width: 16%;">
+                            <col style="width: 21%;">
+                            <col style="width: 8%;">
                         </colgroup>
                         <thead class="table-light">
                             <tr>
@@ -309,13 +296,12 @@
                                 <th>ریونیو سرکل</th>
                                 <th>نام موضع (English)</th>
                                 <th>اردو نام</th>
-                                <th>کل طلب</th>
                                 <th>اسٹیٹس</th>
                                 <th>ایکشن</th>
                             </tr>
                         </thead>
                         <tbody id="masterMouzasTableBody">
-                            <tr><td colspan="9" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
+                            <tr><td colspan="8" class="text-center py-4 text-muted">ڈیٹا لوڈ ہو رہا ہے...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -465,14 +451,11 @@
                                 <th>قانونگوئی / ریونیو سرکل</th>
                                 <th>پٹوار سرکل</th>
                                 <th>تفویض شدہ موضع جات</th>
-                                <th>کل طلب (Demand)</th>
-                                <th>وصول شدہ</th>
-                                <th>بقایا رقم</th>
                                 <th>ایکشنز (Actions)</th>
                             </tr>
                         </thead>
                         <tbody id="assignmentsTableBody">
-                            <tr><td colspan="9" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>
+                            <tr><td colspan="6" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -499,13 +482,13 @@
                     <div class="row g-2 align-items-center">
                         <div class="col-md-8">
                             <label class="form-label small fw-bold mb-1">
-                                📥 نئی وصولی کی ایکسل شیٹ اپلوڈ کریں (2 یا زائد فائلیں) - صرف وصولی رقم اپڈیٹ ہو گی:
+                                📥 نئی سالانہ / وصولی کی ایکسل شیٹ اپلوڈ کریں (2 یا زائد فائلیں) - کل طلب اور وصولی رقم اپڈیٹ ہو گی:
                             </label>
                             <input type="file" id="reportUpdateExcel" class="form-control form-control-sm" multiple accept=".xlsx, .xls, .csv">
                         </div>
                         <div class="col-md-4 d-flex align-items-end">
                             <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-bold py-1" id="btnUpdateReportExcel">
-                                🔄 وصولی رقم اپڈیٹ کریں (Update Paid/Unpaid)
+                                🔄 سالانہ ڈیمانڈ اور وصولی اپڈیٹ کریں (Update Demand &amp; Paid/Unpaid)
                             </button>
                         </div>
                     </div>
@@ -524,6 +507,7 @@
                             <option value="2025" selected>2025</option>
                             <option value="2024">2024</option>
                             <option value="2026">2026</option>
+                            <option value="2027">2027</option>
                         </select>
                     </div>
                     <div class="col-md-2">

@@ -806,6 +806,34 @@ function setMouzaDirLang(lang) {
     renderMasterMouzasTable();
 }
 
+function getUniqueMouzaEntries() {
+    const seen = new Set();
+    const result = [];
+    masterMouzas.forEach((m, masterIdx) => {
+        const k = `${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.village)}`;
+        if (!seen.has(k)) {
+            seen.add(k);
+            result.push({ m, masterIdx });
+        }
+    });
+    return result;
+}
+
+function getUniqueVillagesInCircle(revCircle) {
+    const normC = normalizeEngKey(revCircle);
+    const seen = new Set();
+    const result = [];
+    masterMouzas.forEach(m => {
+        if (normalizeEngKey(m.revenueCircle) !== normC) return;
+        const nv = normalizeEngKey(m.village);
+        if (!seen.has(nv)) {
+            seen.add(nv);
+            result.push(m);
+        }
+    });
+    return result;
+}
+
 function renderMasterMouzasTable() {
     const tbody = document.getElementById('masterMouzasTableBody');
     const countBadge = document.getElementById('filteredMouzasCount');
@@ -816,7 +844,7 @@ function renderMasterMouzasTable() {
     const circle = document.getElementById('filterRevenueCircle')?.value || "all";
     const searchTerm = (document.getElementById('searchMasterMouzasInput')?.value || "").toLowerCase().trim();
 
-    let list = masterMouzas.map((m, masterIdx) => ({ m, masterIdx }));
+    let list = getUniqueMouzaEntries();
     if (dist !== "all") list = list.filter(x => (x.m.district || "Muzaffargarh") === dist);
     if (teh !== "all") list = list.filter(x => (x.m.tehsil || "Kot Adu") === teh);
     if (circle !== "all") list = list.filter(x => x.m.revenueCircle === circle);
@@ -834,7 +862,6 @@ function renderMasterMouzasTable() {
                 m.revenueCircle, uCircle,
                 m.district, uDist,
                 m.tehsil, uTeh,
-                m.year, m.season,
                 assignedMap ? `${assignedMap.patwariName} ${assignedMap.patwarCircle}` : '',
                 assignedCircle ? assignedCircle.circleName : ''
             ].join(' ').toLowerCase();
@@ -845,7 +872,7 @@ function renderMasterMouzasTable() {
     if (countBadge) countBadge.innerText = `${list.length} موضع جات`;
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-muted">کوئی موضع موجود نہیں ہے۔ اوپر سے ایکسل فائل امپورٹ کریں۔</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center py-4 text-muted">کوئی موضع موجود نہیں ہے۔ اوپر سے ایکسل فائل امپورٹ کریں۔</td></tr>`;
         return;
     }
 
@@ -878,7 +905,6 @@ function renderMasterMouzasTable() {
                 <td class="fw-bold">${circleDisp}</td>
                 <td class="fw-bold text-dark" dir="ltr">${m.village}</td>
                 <td class="fw-bold text-primary">${urduVillage}</td>
-                <td class="fw-bold">${(m.totalDemand || 0).toLocaleString()}</td>
                 <td>${statusBadge}</td>
                 <td>
                     <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="window.openEditMasterMouzaModal(${masterIdx})" title="ترمیم (Edit)">
@@ -1083,7 +1109,7 @@ function onCircleRevenueCircleChange() {
     const container = document.getElementById('circleMouzasChips');
     if (!circle || !mainSelect || !container) return;
 
-    const allVillagesInCircle = masterMouzas.filter(m => m.revenueCircle === circle);
+    const allVillagesInCircle = getUniqueVillagesInCircle(circle);
     const assignedSet = getAssignedMouzasSet(circle);
 
     // Filter out already assigned mouzas!
@@ -1143,7 +1169,7 @@ function onMainMouzaSelectChange() {
     const circle = document.getElementById('circleRevenueCircle')?.value;
     if (!circle) return;
 
-    const allVillagesInCircle = masterMouzas.filter(m => m.revenueCircle === circle);
+    const allVillagesInCircle = getUniqueVillagesInCircle(circle);
     const assignedSet = getAssignedMouzasSet(circle);
     const availableVillages = allVillagesInCircle.filter(m => !assignedSet.has(m.village.toLowerCase()));
 
@@ -1220,7 +1246,7 @@ function handleSavePatwarCircle(e) {
     alert(`✅ پٹوار سرکل "${circleNameUrdu}" (${selectedMouzas.length} موضع جات) کامیابی سے بن گیا! نیچے باکس میں شامل کر دیا گیا ہے۔`);
 }
 
-// Render the live created circles list under Step A
+// Render the live created circles list under Step A (unassigned circles only)
 function renderCreatedCirclesList() {
     const revCircle = document.getElementById('circleRevenueCircle')?.value;
     const container = document.getElementById('createdCirclesList');
@@ -1233,18 +1259,29 @@ function renderCreatedCirclesList() {
         return;
     }
 
-    const circlesInThisRev = patwarCircles.filter(c => c.revenueCircle === revCircle);
+    const normRev = normalizeEngKey(revCircle);
+    const assignedCircleKeys = new Set(
+        patwarMappings
+            .filter(m => normalizeEngKey(m.revenueCircle) === normRev)
+            .map(m => normalizeEngKey(m.patwarCircle))
+    );
+
+    const allInRev = patwarCircles.filter(c => normalizeEngKey(c.revenueCircle) === normRev);
+    const circlesInThisRev = allInRev.filter(c => !assignedCircleKeys.has(normalizeEngKey(c.circleName)));
     if (countBadge) countBadge.innerText = circlesInThisRev.length;
 
     if (circlesInThisRev.length === 0) {
-        container.innerHTML = `<div class="text-muted small text-center py-2">اس ریونیو سرکل میں ابھی کوئی پٹوار سرکل نہیں بنا</div>`;
+        const emptyMsg = allInRev.length > 0
+            ? 'اس ریونیو سرکل کے تمام تشکیل شدہ پٹوار سرکلز پٹواریوں کو تفویض ہو چکے ہیں'
+            : 'اس ریونیو سرکل میں ابھی کوئی پٹوار سرکل نہیں بنا';
+        container.innerHTML = `<div class="text-muted small text-center py-2">${emptyMsg}</div>`;
         return;
     }
 
     container.innerHTML = circlesInThisRev.map(c => {
         let totalDemand = 0;
         c.mouzas.forEach(v => {
-            const m = masterMouzas.find(x => x.revenueCircle === revCircle && x.village === v);
+            const m = masterMouzas.find(x => normalizeEngKey(x.revenueCircle) === normRev && normalizeEngKey(x.village) === normalizeEngKey(v));
             if (m) totalDemand += (m.totalDemand || 0);
         });
 
@@ -1307,9 +1344,14 @@ function onAssignRevenueCircleChange() {
         return;
     }
 
-    const allCirclesInRev = patwarCircles.filter(c => c.revenueCircle === revCircle);
-    const assignedCircleNames = new Set(patwarMappings.map(m => m.patwarCircle));
-    const availableCircles = allCirclesInRev.filter(c => !assignedCircleNames.has(c.circleName));
+    const normRev = normalizeEngKey(revCircle);
+    const allCirclesInRev = patwarCircles.filter(c => normalizeEngKey(c.revenueCircle) === normRev);
+    const assignedCircleNames = new Set(
+        patwarMappings
+            .filter(m => normalizeEngKey(m.revenueCircle) === normRev)
+            .map(m => normalizeEngKey(m.patwarCircle))
+    );
+    const availableCircles = allCirclesInRev.filter(c => !assignedCircleNames.has(normalizeEngKey(c.circleName)));
 
     if (availableCircles.length === 0) {
         patwarSelect.innerHTML = '<option value="">-- تمام پٹوار سرکلز تفویض ہو چکے ہیں یا کوئی سرکل نہیں بنا --</option>';
@@ -1382,6 +1424,7 @@ function handleSavePatwariAssignment(e) {
     if (nameEl) nameEl.value = '';
     onAssignRevenueCircleChange();
 
+    renderCreatedCirclesList();
     renderAssignmentsTable();
     renderMasterMouzasTable();
 
@@ -1404,21 +1447,11 @@ function renderAssignmentsTable(searchTerm = "") {
     }
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-muted">کوئی پٹواری یا پٹوار سرکل تعینات نہیں ہے۔ اوپر فارم سے شامل کریں۔</td></tr>`;
         return;
     }
 
     tbody.innerHTML = list.map((m, idx) => {
-        let demand = 0, paid = 0, unpaid = 0;
-        m.mouzas.forEach(v => {
-            const item = masterMouzas.find(x => x.revenueCircle === m.revenueCircle && x.village === v);
-            if (item) {
-                demand += (item.totalDemand || 0);
-                paid += (item.paidAmount || 0);
-                unpaid += (item.unpaidAmount || 0);
-            }
-        });
-
         const urduMouzas = m.mouzas.map(v => toUrduName(v)).join('، ');
         const urduCircle = toUrduName(m.revenueCircle);
 
@@ -1429,9 +1462,6 @@ function renderAssignmentsTable(searchTerm = "") {
                 <td class="fw-bold text-primary">${urduCircle}</td>
                 <td class="fw-bold">${m.patwarCircle}</td>
                 <td class="text-start">${urduMouzas}</td>
-                <td class="fw-bold">${demand.toLocaleString()}</td>
-                <td class="text-success fw-bold">${paid.toLocaleString()}</td>
-                <td class="text-danger fw-bold">${unpaid.toLocaleString()}</td>
                 <td>
                     <div class="btn-group btn-group-sm">
                         <button type="button" class="btn btn-outline-primary py-0 px-2 fw-bold" onclick="window.openEditMappingModal('${m.id}')" title="ترمیم">
@@ -1458,7 +1488,7 @@ window.openEditMappingModal = (id) => {
     document.getElementById('editPatwarCircle').value = map.patwarCircle;
 
     const container = document.getElementById('editMouzaChipsContainer');
-    const villages = masterMouzas.filter(m => m.revenueCircle === map.revenueCircle);
+    const villages = getUniqueVillagesInCircle(map.revenueCircle);
 
     container.innerHTML = villages.map(v => {
         const isChecked = map.mouzas.includes(v.village);
@@ -1504,6 +1534,7 @@ function handleSaveEditedMapping() {
     const modal = bootstrap.Modal.getInstance(modalEl);
     if (modal) modal.hide();
 
+    renderCreatedCirclesList();
     renderAssignmentsTable();
     renderMasterMouzasTable();
     alert("ترمیم کامیابی سے محفوظ ہو گئی!");
@@ -1516,6 +1547,7 @@ window.deleteMapping = (id) => {
         patwarMappings = patwarMappings.filter(m => m.id !== id);
         localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
         onAssignRevenueCircleChange();
+        renderCreatedCirclesList();
         renderAssignmentsTable();
         renderMasterMouzasTable();
     }
@@ -1583,6 +1615,28 @@ function classifyPaymentStatus(statusRaw) {
     return 'UNPAID';
 }
 
+function normalizeSeasonValue(rawSeason, fallback = 'Kharif') {
+    const s = String(rawSeason || '').trim();
+    if (!s) return fallback;
+    const lower = s.toLowerCase();
+    if (lower.includes('rabi') || s.includes('ربیع')) return 'Rabi';
+    if (lower.includes('kharif') || s.includes('خریف')) return 'Kharif';
+    return s;
+}
+
+function populateReportYearDropdown() {
+    const yearSel = document.getElementById('reportYearSelect');
+    if (!yearSel) return;
+    const curVal = yearSel.value || '2025';
+    const years = new Set(['2024', '2025', '2026', '2027']);
+    masterMouzas.forEach(m => {
+        if (m && m.year && String(m.year).trim()) years.add(String(m.year).trim());
+    });
+    const sorted = Array.from(years).sort();
+    yearSel.innerHTML = sorted.map(y => `<option value="${y}">${y}</option>`).join('');
+    yearSel.value = years.has(curVal) ? curVal : (years.has('2025') ? '2025' : sorted[sorted.length - 1]);
+}
+
 async function handleUpdateCollectionsExcel() {
     const input = document.getElementById('reportUpdateExcel');
     const files = input ? input.files : null;
@@ -1590,14 +1644,15 @@ async function handleUpdateCollectionsExcel() {
         return alert("براہ کرم نئی وصولی شیٹ منتخب کریں!");
     }
 
-    if (!masterMouzas || masterMouzas.length === 0) {
-        return alert("پہلے ٹیب 1 (ماسٹر ایکسل و سرکلز) میں ماسٹر ایکسل اپلوڈ کریں!");
-    }
+    const selectedReportYear = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+    const selectedReportSeason = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
 
     const aggMap = new Map();
     let totalRowsRead = 0;
     let batchHasPaid = false;
     let batchHasUnpaid = false;
+    const excelExplicitYears = new Set();
+    const excelExplicitSeasons = new Set();
 
     for (let f = 0; f < files.length; f++) {
         const file = files[f];
@@ -1615,8 +1670,18 @@ async function handleUpdateCollectionsExcel() {
                     if (!village || !circle) return;
 
                     totalRowsRead++;
-                    const year = String(getExcelField(row, ['Year', 'Assessment Year', 'سال'])).trim();
-                    const season = String(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل'])).trim();
+                    const rawYear = String(getExcelField(row, ['Year', 'Assessment Year', 'سال'])).trim();
+                    const rawSeason = String(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل'])).trim();
+
+                    const year = rawYear || selectedReportYear;
+                    const season = normalizeSeasonValue(rawSeason, selectedReportSeason);
+                    if (rawYear) excelExplicitYears.add(rawYear);
+                    if (rawSeason) excelExplicitSeasons.add(season);
+
+                    const division = String(getExcelField(row, ['Division', 'ڈویژن'])).trim();
+                    const district = String(getExcelField(row, ['District', 'ضلع'])).trim();
+                    const tehsil = String(getExcelField(row, ['Tehsil', 'تحصیل'])).trim();
+                    const wasilBaki = String(getExcelField(row, ['WasilBaki', 'Wasil Baqi', 'واصل باقی'])).trim();
 
                     const paidColRaw = getExcelField(row, ['Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
                     const unpaidColRaw = getExcelField(row, ['Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
@@ -1633,12 +1698,17 @@ async function handleUpdateCollectionsExcel() {
                         aggMap.set(key, {
                             circle,
                             village,
+                            division,
+                            district,
+                            tehsil,
+                            wasilBaki,
                             normCircle,
                             normVillage,
                             year,
                             season,
                             normYear,
                             normSeason,
+                            demandSum: 0,
                             paidSum: 0,
                             unpaidSum: 0,
                             hasPaid: false,
@@ -1649,13 +1719,15 @@ async function handleUpdateCollectionsExcel() {
 
                     if ((paidColRaw !== '' || unpaidColRaw !== '') && statusRaw === '') {
                         const pVal = parseExcelAmount(paidColRaw);
-                        const uVal = parseExcelAmount(unpaidColRaw);
-                        if (pVal > 0) {
+                        const dRowVal = demandRaw !== '' ? parseExcelAmount(demandRaw) : 0;
+                        const uVal = unpaidColRaw !== '' ? parseExcelAmount(unpaidColRaw) : (dRowVal > 0 ? Math.max(0, dRowVal - pVal) : 0);
+                        entry.demandSum += (dRowVal > 0 ? dRowVal : (pVal + uVal));
+                        if (pVal > 0 || paidColRaw !== '') {
                             entry.paidSum += pVal;
                             entry.hasPaid = true;
                             batchHasPaid = true;
                         }
-                        if (uVal > 0) {
+                        if (uVal > 0 || unpaidColRaw !== '' || dRowVal > 0) {
                             entry.unpaidSum += uVal;
                             entry.hasUnpaid = true;
                             batchHasUnpaid = true;
@@ -1663,6 +1735,7 @@ async function handleUpdateCollectionsExcel() {
                     } else {
                         const rawDemand = parseExcelAmount(demandRaw);
                         const status = classifyPaymentStatus(statusRaw);
+                        entry.demandSum += rawDemand;
                         if (status === 'PAID') {
                             entry.paidSum += rawDemand;
                             entry.hasPaid = true;
@@ -1684,7 +1757,7 @@ async function handleUpdateCollectionsExcel() {
         return alert("اپلوڈ کردہ ایکسل فائلز میں درست کالمز (RevenueCircle Name, Village, Total Abiana, Status) نہیں ملے!");
     }
 
-    // Resolve all Excel entries to backend masterMouzas first, merging across multiple files
+    // Resolve all Excel entries to (circle, village, year, season) records, creating fresh annual records if new year/season
     const resolvedUpdates = new Map();
 
     aggMap.forEach(entry => {
@@ -1692,40 +1765,63 @@ async function handleUpdateCollectionsExcel() {
         const entryVillageUrdu = toUrduName(entry.village);
         const entryVillageStripped = stripMouzaPrefix(entry.village);
 
-        // 1. Exact (circle, village, year, season) match if year & season present in Excel
-        let matches = [];
-        if (entry.normYear && entry.normSeason) {
-            matches = masterMouzas.filter(m =>
-                normalizeEngKey(m.revenueCircle) === entry.normCircle &&
-                normalizeEngKey(m.village) === entry.normVillage &&
-                normalizeEngKey(m.year || '2025') === entry.normYear &&
-                normalizeEngKey(m.season || 'Kharif') === entry.normSeason
-            );
+        // 1. Exact (circle, village, year, season) match
+        let matches = masterMouzas.filter(m =>
+            normalizeEngKey(m.revenueCircle) === entry.normCircle &&
+            normalizeEngKey(m.village) === entry.normVillage &&
+            normalizeEngKey(m.year || '2025') === entry.normYear &&
+            normalizeEngKey(normalizeSeasonValue(m.season, 'Kharif')) === entry.normSeason
+        );
+
+        // 2. Fallback within the SAME year & season: stripped "Mouza " prefix or Urdu transliteration
+        if (matches.length === 0) {
+            matches = masterMouzas.filter(m => {
+                if (normalizeEngKey(m.year || '2025') !== entry.normYear) return false;
+                if (normalizeEngKey(normalizeSeasonValue(m.season, 'Kharif')) !== entry.normSeason) return false;
+                const sameCircle = normalizeEngKey(m.revenueCircle) === entry.normCircle || toUrduName(m.revenueCircle) === entryCircleUrdu;
+                if (!sameCircle) return false;
+                return stripMouzaPrefix(m.village) === entryVillageStripped || toUrduName(m.village) === entryVillageUrdu;
+            });
         }
 
-        // 2. Fallback: match (circle, village) regardless of year/season
+        // 3. New year/season (or new village): clone metadata from base mouza & create dedicated record for this year/season
         if (matches.length === 0) {
-            matches = masterMouzas.filter(m =>
+            let base = masterMouzas.find(m =>
                 normalizeEngKey(m.revenueCircle) === entry.normCircle &&
                 normalizeEngKey(m.village) === entry.normVillage
             );
-        }
+            if (!base) {
+                base = masterMouzas.find(m => {
+                    const sameCircle = normalizeEngKey(m.revenueCircle) === entry.normCircle || toUrduName(m.revenueCircle) === entryCircleUrdu;
+                    if (!sameCircle) return false;
+                    return stripMouzaPrefix(m.village) === entryVillageStripped || toUrduName(m.village) === entryVillageUrdu;
+                });
+            }
 
-        // 3. Fallback: stripped "Mouza " prefix or Urdu transliteration match within circle
-        if (matches.length === 0) {
-            matches = masterMouzas.filter(m => {
-                const sameCircle = normalizeEngKey(m.revenueCircle) === entry.normCircle || toUrduName(m.revenueCircle) === entryCircleUrdu;
-                if (!sameCircle) return false;
-                const sameVillage = stripMouzaPrefix(m.village) === entryVillageStripped || toUrduName(m.village) === entryVillageUrdu;
-                return sameVillage;
-            });
+            const newAnnualRec = {
+                division: base?.division || entry.division || "Kotadu",
+                district: base?.district || entry.district || "Muzaffargarh",
+                tehsil: base?.tehsil || entry.tehsil || "Kot Adu",
+                wasilBaki: base?.wasilBaki || entry.wasilBaki || "wbnkotaddu",
+                revenueCircle: base?.revenueCircle || entry.circle,
+                village: base?.village || entry.village,
+                ...(base?.urduName ? { urduName: base.urduName } : {}),
+                totalDemand: 0,
+                paidAmount: 0,
+                unpaidAmount: 0,
+                year: entry.year,
+                season: entry.season
+            };
+            masterMouzas.push(newAnnualRec);
+            matches = [newAnnualRec];
         }
 
         matches.forEach(match => {
             if (!resolvedUpdates.has(match)) {
-                resolvedUpdates.set(match, { paidSum: 0, unpaidSum: 0, hasPaid: false, hasUnpaid: false });
+                resolvedUpdates.set(match, { demandSum: 0, paidSum: 0, unpaidSum: 0, hasPaid: false, hasUnpaid: false });
             }
             const acc = resolvedUpdates.get(match);
+            acc.demandSum += entry.demandSum;
             acc.paidSum += entry.paidSum;
             acc.unpaidSum += entry.unpaidSum;
             if (entry.hasPaid) acc.hasPaid = true;
@@ -1734,6 +1830,7 @@ async function handleUpdateCollectionsExcel() {
     });
 
     let updatedVillagesCount = 0;
+    let totalFilteredDemand = 0;
     let totalFilteredPaid = 0;
     let totalFilteredUnpaid = 0;
     const matchedCirclesSet = new Set();
@@ -1743,18 +1840,27 @@ async function handleUpdateCollectionsExcel() {
         if ((acc.hasPaid && acc.hasUnpaid) || (batchHasPaid && batchHasUnpaid)) {
             match.paidAmount = acc.paidSum;
             match.unpaidAmount = acc.unpaidSum;
-            if (acc.paidSum + acc.unpaidSum > 0) {
-                match.totalDemand = acc.paidSum + acc.unpaidSum;
-            }
+            match.totalDemand = acc.demandSum > 0 ? acc.demandSum : (acc.paidSum + acc.unpaidSum);
         } else if (acc.hasPaid && !batchHasUnpaid) {
             match.paidAmount = acc.paidSum;
+            if (acc.demandSum > acc.paidSum) {
+                match.totalDemand = acc.demandSum;
+            } else if (!match.totalDemand || match.totalDemand < acc.paidSum) {
+                match.totalDemand = acc.paidSum;
+            }
             match.unpaidAmount = Math.max(0, (match.totalDemand || 0) - acc.paidSum);
         } else if (acc.hasUnpaid && !batchHasPaid) {
             match.unpaidAmount = acc.unpaidSum;
+            if (acc.demandSum > acc.unpaidSum) {
+                match.totalDemand = acc.demandSum;
+            } else if (!match.totalDemand || match.totalDemand < acc.unpaidSum) {
+                match.totalDemand = acc.unpaidSum;
+            }
             match.paidAmount = Math.max(0, (match.totalDemand || 0) - acc.unpaidSum);
         }
 
         updatedVillagesCount++;
+        totalFilteredDemand += (match.totalDemand || 0);
         totalFilteredPaid += (match.paidAmount || 0);
         totalFilteredUnpaid += (match.unpaidAmount || 0);
         matchedCirclesSet.add(match.revenueCircle);
@@ -1763,7 +1869,7 @@ async function handleUpdateCollectionsExcel() {
 
     localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
 
-    // Sync updated Paid/Unpaid data back to Firestore so reload preserves changes
+    // Sync updated annual Demand/Paid/Unpaid data back to Firestore so reload preserves changes
     if (currentUser && updatedMouzasForFirestore.length > 0) {
         try {
             const chunkSize = 300;
@@ -1786,6 +1892,26 @@ async function handleUpdateCollectionsExcel() {
 
     refreshAllUI();
 
+    const repYearSel = document.getElementById('reportYearSelect');
+    if (repYearSel && excelExplicitYears.size === 1) {
+        const uploadedYear = Array.from(excelExplicitYears)[0];
+        if (!Array.from(repYearSel.options).some(o => o.value === uploadedYear)) {
+            const opt = document.createElement('option');
+            opt.value = uploadedYear;
+            opt.text = uploadedYear;
+            repYearSel.appendChild(opt);
+        }
+        repYearSel.value = uploadedYear;
+    }
+
+    const repSeasonSel = document.getElementById('reportSeasonSelect');
+    if (repSeasonSel && excelExplicitSeasons.size === 1) {
+        const uploadedSeason = Array.from(excelExplicitSeasons)[0];
+        if (uploadedSeason === 'Kharif' || uploadedSeason === 'Rabi') {
+            repSeasonSel.value = uploadedSeason;
+        }
+    }
+
     const repCircleSel = document.getElementById('reportCircleSelect');
     if (repCircleSel) {
         if ((!repCircleSel.value || !matchedCirclesSet.has(repCircleSel.value)) && matchedCirclesSet.size > 0) {
@@ -1796,13 +1922,13 @@ async function handleUpdateCollectionsExcel() {
         }
     }
 
-    alert(`✅ انگریزی ایکسل فائلز (${files.length}) سے Paid/Unpaid فلٹر ہو کر اردو سسٹم میں شامل ہو گیا!\nکل ریکارڈز پڑھے گئے: ${totalRowsRead}\nمیچ اور اپڈیٹ شدہ موضع جات: ${updatedVillagesCount}\nکل وصول شدہ: ${totalFilteredPaid.toLocaleString()} | کل بقایا: ${totalFilteredUnpaid.toLocaleString()}`);
+    alert(`✅ انگریزی ایکسل فائلز (${files.length}) سے نئی سالانہ ڈیمانڈ اور Paid/Unpaid فلٹر ہو کر اردو سسٹم میں شامل ہو گیا!\nکل ریکارڈز پڑھے گئے: ${totalRowsRead}\nمیچ اور اپڈیٹ شدہ موضع جات: ${updatedVillagesCount}\nکل ڈیمانڈ: ${totalFilteredDemand.toLocaleString()} | وصول شدہ: ${totalFilteredPaid.toLocaleString()} | بقایا: ${totalFilteredUnpaid.toLocaleString()}`);
 }
 
 function handleGenerateReport() {
     const circle = document.getElementById('reportCircleSelect')?.value;
-    const year = document.getElementById('reportYearSelect')?.value || "2025";
-    const season = document.getElementById('reportSeasonSelect')?.value || "Kharif";
+    const year = (document.getElementById('reportYearSelect')?.value || "2025").trim();
+    const season = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || "Kharif", "Kharif");
     const showRemission = document.getElementById('reportRemissionToggle')?.checked || false;
 
     if (!circle) {
@@ -1848,14 +1974,13 @@ function handleGenerateReport() {
         map.mouzas.forEach(v => {
             const normC = normalizeEngKey(circle);
             const normV = normalizeEngKey(v);
+            const strippedV = stripMouzaPrefix(v);
+            const normSeason = normalizeEngKey(season);
             const m = masterMouzas.find(x =>
                 normalizeEngKey(x.revenueCircle) === normC &&
-                normalizeEngKey(x.village) === normV &&
-                String(x.year || '2025') === String(year) &&
-                normalizeEngKey(x.season || 'Kharif') === normalizeEngKey(season)
-            ) || masterMouzas.find(x =>
-                normalizeEngKey(x.revenueCircle) === normC &&
-                normalizeEngKey(x.village) === normV
+                (normalizeEngKey(x.village) === normV || stripMouzaPrefix(x.village) === strippedV) &&
+                String(x.year || '2025').trim() === year &&
+                normalizeEngKey(normalizeSeasonValue(x.season, 'Kharif')) === normSeason
             );
             if (m) {
                 mDemand += (m.totalDemand || 0);
@@ -2003,36 +2128,28 @@ function getUniqueCircles() {
 }
 
 function refreshAllUI() {
-    // 1. KPI Cards
+    // 1. KPI Cards (4 summary cards: Districts, Tehsils, Revenue Circles, Unique Mouzas)
     const districts = getUniqueDistricts();
     const tehsils = getTehsilsForDistrict("all");
     const circles = getUniqueCircles();
-
-    let totalDemand = 0, totalPaid = 0;
-    masterMouzas.forEach(m => {
-        totalDemand += (m.totalDemand || 0);
-        totalPaid += (m.paidAmount || 0);
-    });
+    const uniqueMouzas = getUniqueMouzaEntries();
 
     const dEl = document.getElementById('mTotalDistricts');
     const tEl = document.getElementById('mTotalTehsils');
     const cEl = document.getElementById('mTotalCircles');
     const mEl = document.getElementById('mTotalMouzas');
-    const demEl = document.getElementById('mTotalMasterDemand');
-    const pEl = document.getElementById('mTotalMasterPaid');
 
     if (dEl) dEl.innerText = districts.length;
     if (tEl) tEl.innerText = tehsils.length;
     if (cEl) cEl.innerText = circles.length;
-    if (mEl) mEl.innerText = masterMouzas.length;
-    if (demEl) demEl.innerText = totalDemand.toLocaleString();
-    if (pEl) pEl.innerText = totalPaid.toLocaleString();
+    if (mEl) mEl.innerText = uniqueMouzas.length;
 
     // 2. Hierarchy Filters
     populateHierarchyFilters();
 
     // 3. Dropdowns
     populateAllCircleDropdowns();
+    populateReportYearDropdown();
 
     // 4. Tables
     renderAssignmentsTable();
