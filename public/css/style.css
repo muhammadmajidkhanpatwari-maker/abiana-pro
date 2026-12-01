@@ -449,41 +449,31 @@ td[contenteditable="true"]:focus {
    Instant Zero-Flicker Session Protection (Pure CSS Fast State Control)
    ========================================================================== */
 html.auth-logged-in #authSection,
-html.auth-logged-in #mAuthSection,
-html.auth-logged-in #wbAuthSection {
+html.auth-logged-in #mAuthSection {
     display: none !important;
 }
 
-html.auth-logged-in #mainNavbar,
-html.auth-logged-in #wbNavbar {
+html.auth-logged-in #mainNavbar {
     display: flex !important;
 }
 
 html.auth-logged-in #mainAppSection,
 html.auth-logged-in #mAppSection,
-html.auth-logged-in #wbMainSection,
 html.auth-logged-in #topBannerAd,
-html.auth-logged-in #mTopBannerAd,
-html.auth-logged-in #wbTopBannerAd,
-html.auth-logged-in #wbBottomBannerAd {
+html.auth-logged-in #mTopBannerAd {
     display: block !important;
 }
 
 html.auth-logged-out #mainNavbar,
-html.auth-logged-out #wbNavbar,
 html.auth-logged-out #mainAppSection,
 html.auth-logged-out #mAppSection,
-html.auth-logged-out #wbMainSection,
 html.auth-logged-out #topBannerAd,
-html.auth-logged-out #mTopBannerAd,
-html.auth-logged-out #wbTopBannerAd,
-html.auth-logged-out #wbBottomBannerAd {
+html.auth-logged-out #mTopBannerAd {
     display: none !important;
 }
 
 html.auth-logged-out #authSection,
-html.auth-logged-out #mAuthSection,
-html.auth-logged-out #wbAuthSection {
+html.auth-logged-out #mAuthSection {
     display: flex !important;
 }
 
@@ -543,14 +533,57 @@ html.auth-logged-out #wbAuthSection {
     margin: 30px auto 5px auto;
 }
 
+/* Report Table Screen Styling (compact columns so percentage fits cleanly) */
+#reportMainTable thead th,
+#printableReportTable thead th {
+    position: static !important;
+    padding: 7px 5px !important;
+    font-size: 0.82rem !important;
+    white-space: normal !important;
+    line-height: 1.25;
+    vertical-align: middle;
+}
+#reportMainTable tbody td,
+#reportMainTable tfoot td,
+#printableReportTable tbody td,
+#printableReportTable tfoot td {
+    padding: 6px 5px !important;
+    font-size: 0.85rem !important;
+}
+#reportMainTable .col-sr,
+#printableReportTable .col-sr {
+    width: 34px;
+    max-width: 38px;
+    padding: 5px 2px !important;
+    font-size: 0.78rem !important;
+}
+#reportMainTable .col-patwari {
+    width: 118px;
+}
+#reportMainTable .col-amount {
+    width: 88px;
+    white-space: nowrap;
+}
+#reportMainTable .col-remission {
+    width: 78px;
+    white-space: nowrap;
+}
+#reportMainTable .col-pct {
+    width: 64px;
+    white-space: nowrap;
+}
+
 /* Print Overrides */
 @media print {
     @page {
         size: A4 portrait;
-        margin: 0.6cm;
+        margin: 0.4cm 0.45cm;
     }
-    body {
-        font-size: 9pt !important;
+    html, body {
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        font-size: 8.5pt !important;
         background: white !important;
         color: black !important;
     }
@@ -568,51 +601,170 @@ html.auth-logged-out #wbAuthSection {
     .auth-wrapper,
     #wasilBakiNotice,
     #mismatchCard,
-    th:last-child, 
-    td:last-child {
+    #mainTable th:last-child,
+    #mainTable td:last-child,
+    .table-wrapper table th.no-print,
+    .table-wrapper table td.no-print {
         display: none !important;
+    }
+    .container-fluid {
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
     }
     .col-md-9, .col-md-3, .col-12 {
         width: 100% !important;
         flex: 0 0 100% !important;
         max-width: 100% !important;
     }
-    .table-wrapper {
+    .table-wrapper,
+    .table-responsive {
         max-height: none !important;
         overflow: visible !important;
         border: none !important;
         box-shadow: none !important;
+        width: 100% !important;
     }
     table {
         width: 100% !important;
         border-collapse: collapse !important;
     }
     th, td {
-        padding: 4px 6px !important;
-        font-size: 8.5pt !important;
-        border: 1px solid #444 !important;
+        padding: 3px 4px !important;
+        font-size: 8pt !important;
+        border: 1px solid #333 !important;
         color: black !important;
     }
     thead th {
-        background: #eee !important;
+        background: #e9ecef !important;
         color: black !important;
     }
-    .official-report-card {
+    /* Official Recovery Report 1-Page A4 Print Fit */
+    .official-report-card,
+    #reportContainer {
         border: none !important;
         box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
     }
     .gov-report-header {
-        background: #f0f0f0 !important;
+        background: #f5f5f5 !important;
         color: black !important;
         border: 1px solid #333 !important;
+        padding: 6px 10px !important;
+        margin-bottom: 6px !important;
+        border-radius: 4px !important;
     }
-    .gov-report-header h3, .gov-report-header h4 {
+    .gov-report-header h3,
+    .gov-report-header h4 {
+        font-size: 11.5pt !important;
         color: black !important;
+        margin-bottom: 2px !important;
+    }
+    .gov-report-header h5 {
+        font-size: 9.5pt !important;
+        color: black !important;
+        margin-bottom: 0 !important;
+    }
+    .report-meta-box {
+        padding: 4px 8px !important;
+        margin-top: 4px !important;
+        font-size: 8pt !important;
+        gap: 10px !important;
+        border: 1px solid #999 !important;
+        background: #fff !important;
+    }
+    .report-summary-row {
+        margin-bottom: 6px !important;
+    }
+    .report-summary-row > div > div {
+        padding: 3px 4px !important;
+    }
+    .report-summary-row small {
+        font-size: 7pt !important;
+    }
+    .report-summary-row span {
+        font-size: 8.5pt !important;
+    }
+    #reportMainTable,
+    #printableReportTable {
+        width: 100% !important;
+        table-layout: fixed !important;
+        margin-bottom: 6px !important;
+    }
+    #reportMainTable th,
+    #reportMainTable td,
+    #printableReportTable th,
+    #printableReportTable td {
+        padding: 3px 3px !important;
+        font-size: 7.8pt !important;
+        border: 1px solid #333 !important;
+        color: #000 !important;
+        word-wrap: break-word;
+    }
+    #reportMainTable th:last-child,
+    #reportMainTable td:last-child,
+    #printableReportTable th:last-child,
+    #printableReportTable td:last-child {
+        display: table-cell !important;
+    }
+    #reportMainTable .col-sr,
+    #printableReportTable .col-sr {
+        width: 4.5% !important;
+        padding: 2px 1px !important;
+        font-size: 7pt !important;
+        line-height: 1.1 !important;
+        white-space: normal !important;
+        text-align: center !important;
+    }
+    #reportMainTable .col-patwari {
+        width: 15% !important;
+        font-size: 7.8pt !important;
+    }
+    #reportMainTable .col-amount {
+        width: 11.5% !important;
+        white-space: nowrap !important;
+        font-size: 7.8pt !important;
+    }
+    #reportMainTable .col-remission {
+        width: 9.5% !important;
+        white-space: nowrap !important;
+        font-size: 7.5pt !important;
+    }
+    #reportMainTable .col-pct {
+        width: 8.5% !important;
+        white-space: nowrap !important;
+        font-size: 7.8pt !important;
+    }
+    #reportMainTable .badge,
+    #printableReportTable .badge {
+        background: transparent !important;
+        color: #000 !important;
+        border: 1px solid #555 !important;
+        padding: 1px 4px !important;
+        font-size: 7.5pt !important;
+        font-weight: 700 !important;
+    }
+    #reportMainTable tfoot tr,
+    #reportMainTable tfoot td,
+    #printableReportTable tfoot tr,
+    #printableReportTable tfoot td {
+        background: #e9ecef !important;
+        color: #000 !important;
+        font-weight: 700 !important;
+        font-size: 8pt !important;
     }
     .report-signature-block {
-        display: flex !important;
-        justify-content: space-between !important;
+        display: block !important;
+        margin-top: 14px !important;
+        padding-top: 8px !important;
         page-break-inside: avoid;
+    }
+    .report-signature-block .signature-line,
+    .report-signature-block .sig-line {
+        margin-top: 14px !important;
     }
     #reportHeader {
         display: block !important;
@@ -629,51 +781,5 @@ html.auth-logged-out #wbAuthSection {
 }
 .mouza-chip-item label:hover {
     background-color: #f1f5f9;
-}
-
-/* Compact Village / Mouza Directory Table (Fits all columns cleanly on screen) */
-.mouza-directory-table {
-    width: 100%;
-}
-@media (min-width: 992px) {
-    .mouza-directory-table {
-        table-layout: fixed;
-    }
-}
-.mouza-directory-table thead th {
-    padding: 5px 3px !important;
-    font-size: 0.72rem !important;
-    white-space: normal !important;
-    line-height: 1.2;
-    vertical-align: middle;
-    word-break: break-word;
-}
-.mouza-directory-table tbody td {
-    padding: 4px 3px !important;
-    font-size: 0.73rem !important;
-    vertical-align: middle;
-    line-height: 1.2;
-    white-space: normal !important;
-    word-break: break-word;
-}
-.mouza-directory-table .badge {
-    white-space: normal !important;
-    word-break: break-word;
-    line-height: 1.2;
-    font-size: 0.67rem !important;
-    display: inline-block;
-    max-width: 100%;
-    padding: 3px 4px;
-}
-.mouza-directory-table .btn-sm {
-    padding: 1px 5px !important;
-    font-size: 0.7rem !important;
-}
-
-@media print {
-    #reportMainTable th:last-child,
-    #reportMainTable td:last-child {
-        display: table-cell !important;
-    }
 }
 

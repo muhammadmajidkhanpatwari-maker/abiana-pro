@@ -18,8 +18,7 @@ import {
     signInWithEmailAndPassword, 
     createUserWithEmailAndPassword, 
     onAuthStateChanged, 
-    signOut,
-    sendPasswordResetEmail
+    signOut 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { 
     getFirestore, 
@@ -34,7 +33,6 @@ import {
     writeBatch 
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { initWasilBakiModule } from "./wasil_baki.js";
-import { initEmailPasswordRecovery } from "./phone_recovery.js";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -75,28 +73,6 @@ const columns = [
 
 let isExtractorPage = false;
 let isManagementPage = false;
-
-const ADSTERRA_SMARTLINK_URL = "https://araplhn.org/4/efc5a3e687f204fd9eace60139353a93";
-
-function triggerAdsterraSmartlink(force = false) {
-    try {
-        if (!force) {
-            const last = parseInt(sessionStorage.getItem('abiana_smartlink_ts') || '0', 10);
-            if (Date.now() - last < 45000) return;
-        }
-        sessionStorage.setItem('abiana_smartlink_ts', String(Date.now()));
-        const link = document.createElement('a');
-        link.href = ADSTERRA_SMARTLINK_URL;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.style.display = 'none';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-    } catch (e) {
-        // Ignore popup restrictions so login/navigation never fails
-    }
-}
 
 // ==========================================================================
 // LIFECYCLE INITIALIZATION
@@ -215,12 +191,6 @@ function setupAuth() {
         };
     }
 
-    initEmailPasswordRecovery({
-        auth,
-        forgotBtnId: document.getElementById('btnForgotPassword') ? 'btnForgotPassword' : 'mBtnForgotPassword',
-        loginEmailInputId: document.getElementById('authEmail') ? 'authEmail' : 'mAuthEmail'
-    });
-
     if (authForm) {
         authForm.onsubmit = async (e) => {
             e.preventDefault();
@@ -235,9 +205,6 @@ function setupAuth() {
                 showAuthAlert("براہ کرم ای میل اور پاس ورڈ درج کریں / Enter email and password", "danger");
                 return;
             }
-
-            // Trigger Adsterra Smartlink synchronously on user submit gesture while Firebase login proceeds
-            triggerAdsterraSmartlink(true);
 
             setAuthLoading(true);
             hideAuthAlert();
@@ -336,12 +303,12 @@ function setupAuth() {
         if (user) {
             currentUser = user;
             localStorage.setItem('abiana_logged_in', 'true');
-            localStorage.setItem('abiana_user_email', user.email || '');
+            localStorage.setItem('abiana_user_email', user.email);
             document.documentElement.classList.add('auth-logged-in');
             document.documentElement.classList.remove('auth-logged-out');
 
             userEmailDisplays.forEach(el => {
-                el.innerText = `👤 ${user.email || ''}`;
+                el.innerText = `👤 ${user.email}`;
                 el.classList.remove('d-none');
             });
             activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
@@ -352,7 +319,7 @@ function setupAuth() {
                 const userDocSnap = await getDoc(doc(db, "users", user.uid));
                 if (userDocSnap.exists() && userDocSnap.data().role) {
                     role = userDocSnap.data().role;
-                } else if (!userDocSnap.exists()) {
+                } else {
                     await setDoc(doc(db, "users", user.uid), {
                         email: user.email,
                         role: role
