@@ -61,6 +61,7 @@ let currentEditingMappingId = null;
 let currentEditingMasterIndex = -1;
 let mouzaDirLang = localStorage.getItem('abiana_mouza_dir_lang') || 'eng';
 let urduOverrides = {};
+let reportRemissions = {};
 
 // ==========================================================================
 // URDU TRANSLATION & TRANSLITERATION ENGINE
@@ -242,6 +243,12 @@ function loadCachedData() {
         try { urduOverrides = JSON.parse(co) || {}; } catch(e) { urduOverrides = {}; }
     }
     if (!urduOverrides || typeof urduOverrides !== 'object') urduOverrides = {};
+
+    const cr = localStorage.getItem('abiana_report_remissions');
+    if (cr) {
+        try { reportRemissions = JSON.parse(cr) || {}; } catch(e) { reportRemissions = {}; }
+    }
+    if (!reportRemissions || typeof reportRemissions !== 'object') reportRemissions = {};
 
     const cm = localStorage.getItem('abiana_master_mouzas');
     if (cm) {
@@ -534,6 +541,16 @@ function setupWbEventListeners() {
     document.getElementById('editMouzaDemand')?.addEventListener('input', autoCalculateEditedUnpaid);
     document.getElementById('editMouzaPaid')?.addEventListener('input', autoCalculateEditedUnpaid);
     document.getElementById('btnSaveEditedMasterMouza')?.addEventListener('click', handleSaveEditedMasterMouza);
+    document.getElementById('editMasterMouzaForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleSaveEditedMasterMouza();
+    });
+    document.getElementById('editMasterMouzaModal')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
+            e.preventDefault();
+            handleSaveEditedMasterMouza();
+        }
+    });
 
     // 3. Patwar Circle Creation
     document.getElementById('circleRevenueCircle')?.addEventListener('change', onCircleRevenueCircleChange);
@@ -559,6 +576,10 @@ function setupWbEventListeners() {
 
     // 5. Edit Mapping Modal save
     document.getElementById('btnSaveEditedMapping')?.addEventListener('click', handleSaveEditedMapping);
+    document.getElementById('editMappingForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleSaveEditedMapping();
+    });
 
     // 6. Reports Generation & Updating
     document.getElementById('btnUpdateReportExcel')?.addEventListener('click', handleUpdateCollectionsExcel);
@@ -824,7 +845,7 @@ function renderMasterMouzasTable() {
     if (countBadge) countBadge.innerText = `${list.length} موضع جات`;
 
     if (list.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="12" class="text-center py-4 text-muted">کوئی موضع موجود نہیں ہے۔ اوپر سے ایکسل فائل امپورٹ کریں۔</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-muted">کوئی موضع موجود نہیں ہے۔ اوپر سے ایکسل فائل امپورٹ کریں۔</td></tr>`;
         return;
     }
 
@@ -843,12 +864,10 @@ function renderMasterMouzasTable() {
 
         const distVal = m.district || 'Muzaffargarh';
         const tehVal = m.tehsil || 'Kot Adu';
-        const seasonVal = m.season || 'Kharif';
 
         const distDisp = isUrduMode ? toUrduName(distVal) : distVal;
         const tehDisp = isUrduMode ? toUrduName(tehVal) : tehVal;
         const circleDisp = isUrduMode ? toUrduName(m.revenueCircle) : m.revenueCircle;
-        const seasonDisp = isUrduMode ? toUrduName(seasonVal) : seasonVal;
         const urduVillage = getMouzaUrduName(m);
 
         return `
@@ -860,9 +879,6 @@ function renderMasterMouzasTable() {
                 <td class="fw-bold text-dark" dir="ltr">${m.village}</td>
                 <td class="fw-bold text-primary">${urduVillage}</td>
                 <td class="fw-bold">${(m.totalDemand || 0).toLocaleString()}</td>
-                <td class="text-success fw-bold">${(m.paidAmount || 0).toLocaleString()}</td>
-                <td class="text-danger fw-bold">${(m.unpaidAmount || 0).toLocaleString()}</td>
-                <td><span class="badge bg-light text-dark border">${m.year || '2025'} (${seasonDisp})</span></td>
                 <td>${statusBadge}</td>
                 <td>
                     <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="window.openEditMasterMouzaModal(${masterIdx})" title="ترمیم (Edit)">
@@ -1848,7 +1864,8 @@ function handleGenerateReport() {
             }
         });
 
-        const remission = 0;
+        const remKey = `${normalizeEngKey(circle)}___${year}___${normalizeEngKey(season)}___${map.id}`;
+        const remission = showRemission ? Math.max(0, Number(reportRemissions[remKey]) || 0) : 0;
         const netUnpaid = Math.max(0, mDemand - mPaid - remission);
         const recoveryPct = mDemand > 0 ? Math.round((mPaid / mDemand) * 100) : 0;
 
@@ -1869,8 +1886,13 @@ function handleGenerateReport() {
                 </td>
                 <td class="col-amount fw-bold">${mDemand.toLocaleString()}</td>
                 <td class="col-amount text-success fw-bold">${mPaid.toLocaleString()}</td>
-                ${showRemission ? `<td class="col-remission text-warning fw-bold">${remission.toLocaleString()}</td>` : ''}
-                <td class="col-amount text-danger fw-bold">${netUnpaid.toLocaleString()}</td>
+                ${showRemission ? `
+                    <td class="col-remission text-warning fw-bold">
+                        <input type="number" min="0" step="1" class="form-control form-control-sm text-center fw-bold text-warning-emphasis report-remission-input d-print-none" data-rem-key="${remKey}" data-demand="${mDemand}" data-paid="${mPaid}" value="${remission}" placeholder="0">
+                        <span class="d-none d-print-inline report-remission-print">${remission.toLocaleString()}</span>
+                    </td>
+                ` : ''}
+                <td class="col-amount text-danger fw-bold report-unpaid-cell">${netUnpaid.toLocaleString()}</td>
                 <td class="col-pct fw-bold"><span class="badge ${recoveryPct >= 50 ? 'bg-success' : 'bg-warning text-dark'}">${recoveryPct}%</span></td>
             </tr>
         `;
@@ -1883,11 +1905,41 @@ function handleGenerateReport() {
             <td colspan="3" class="text-start pe-3">میزان کل</td>
             <td class="col-amount">${grandDemand.toLocaleString()}</td>
             <td class="col-amount text-success">${grandPaid.toLocaleString()}</td>
-            ${showRemission ? `<td class="col-remission text-warning">${grandRemission.toLocaleString()}</td>` : ''}
-            <td class="col-amount text-danger">${grandUnpaid.toLocaleString()}</td>
+            ${showRemission ? `<td class="col-remission text-warning report-foot-remission">${grandRemission.toLocaleString()}</td>` : ''}
+            <td class="col-amount text-danger report-foot-unpaid">${grandUnpaid.toLocaleString()}</td>
             <td class="col-pct">${overallPct}%</td>
         </tr>
     `;
+
+    // Attach live input handlers for editable remission boxes
+    if (showRemission) {
+        tbody.querySelectorAll('.report-remission-input').forEach(inp => {
+            inp.addEventListener('input', () => {
+                const remKey = inp.dataset.remKey;
+                const dem = parseFloat(inp.dataset.demand || '0') || 0;
+                const paid = parseFloat(inp.dataset.paid || '0') || 0;
+                const remVal = Math.max(0, parseFloat(inp.value) || 0);
+
+                if (remKey) {
+                    reportRemissions[remKey] = remVal;
+                    localStorage.setItem('abiana_report_remissions', JSON.stringify(reportRemissions));
+                }
+
+                const tr = inp.closest('tr');
+                if (tr) {
+                    const printSpan = tr.querySelector('.report-remission-print');
+                    if (printSpan) printSpan.innerText = remVal.toLocaleString();
+                    const unpaidCell = tr.querySelector('.report-unpaid-cell');
+                    if (unpaidCell) {
+                        const rowUnpaid = Math.max(0, dem - paid - remVal);
+                        unpaidCell.innerText = rowUnpaid.toLocaleString();
+                    }
+                }
+
+                recalculateReportRemissionTotals();
+            });
+        });
+    }
 
     // Summary Card updates
     document.getElementById('repGrandDemand').innerText = grandDemand.toLocaleString();
@@ -1895,6 +1947,32 @@ function handleGenerateReport() {
     if (document.getElementById('repGrandRemission')) document.getElementById('repGrandRemission').innerText = grandRemission.toLocaleString();
     document.getElementById('repGrandUnpaid').innerText = grandUnpaid.toLocaleString();
     document.getElementById('repGrandPct').innerText = `${overallPct}%`;
+}
+
+function recalculateReportRemissionTotals() {
+    const tbody = document.getElementById('reportTableBody');
+    if (!tbody) return;
+
+    let totalRem = 0;
+    let totalUnpaid = 0;
+
+    tbody.querySelectorAll('.report-remission-input').forEach(inp => {
+        const dem = parseFloat(inp.dataset.demand || '0') || 0;
+        const paid = parseFloat(inp.dataset.paid || '0') || 0;
+        const rem = Math.max(0, parseFloat(inp.value) || 0);
+        totalRem += rem;
+        totalUnpaid += Math.max(0, dem - paid - rem);
+    });
+
+    const footRem = document.querySelector('#reportTableFoot .report-foot-remission');
+    const footUnpaid = document.querySelector('#reportTableFoot .report-foot-unpaid');
+    if (footRem) footRem.innerText = totalRem.toLocaleString();
+    if (footUnpaid) footUnpaid.innerText = totalUnpaid.toLocaleString();
+
+    const sumRem = document.getElementById('repGrandRemission');
+    const sumUnpaid = document.getElementById('repGrandUnpaid');
+    if (sumRem) sumRem.innerText = totalRem.toLocaleString();
+    if (sumUnpaid) sumUnpaid.innerText = totalUnpaid.toLocaleString();
 }
 
 function handleExportReportExcel() {
@@ -1905,7 +1983,15 @@ function handleExportReportExcel() {
     const year = document.getElementById('reportYearSelect')?.value || "2025";
     const season = document.getElementById('reportSeasonSelect')?.value || "Kharif";
 
-    const wb = XLSX.utils.table_to_book(table, { sheet: "RecoveryReport" });
+    // Clone table so live remission <input> values export cleanly as numbers
+    const clonedTable = table.cloneNode(true);
+    clonedTable.querySelectorAll('.report-remission-input').forEach(inp => {
+        const val = Math.max(0, parseFloat(inp.value) || 0);
+        const td = inp.closest('td');
+        if (td) td.innerText = val.toLocaleString();
+    });
+
+    const wb = XLSX.utils.table_to_book(clonedTable, { sheet: "RecoveryReport" });
     XLSX.writeFile(wb, `Abiana_Recovery_Report_${circle}_${year}_${season}.xlsx`);
 }
 

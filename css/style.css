@@ -576,7 +576,7 @@ html.auth-logged-out #mAuthSection {
     white-space: nowrap;
 }
 #reportMainTable .col-remission {
-    width: 78px;
+    width: 92px;
     white-space: nowrap;
 }
 #reportMainTable .col-pct {
@@ -818,4 +818,21 @@ html.auth-logged-out #mAuthSection {
     white-space: normal;
     font-size: 0.72rem;
     line-height: 1.25;
+}
+
+/* Editable Remission Input in Recovery Report */
+.report-remission-input {
+    width: 100%;
+    min-width: 68px;
+    max-width: 86px;
+    margin: 0 auto;
+    padding: 2px 4px !important;
+    font-size: 0.82rem !important;
+    height: auto;
+    -moz-appearance: textfield;
+}
+.report-remission-input::-webkit-outer-spin-button,
+.report-remission-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
 }
