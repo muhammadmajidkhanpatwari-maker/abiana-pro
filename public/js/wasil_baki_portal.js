@@ -283,26 +283,28 @@ function setupAuth() {
     const cachedEmail = localStorage.getItem('abiana_user_email');
     const cachedRole = localStorage.getItem('abiana_user_role') || 'wasil_baki';
 
-    if (isLocalLoggedIn && cachedRole === 'patwari') {
-        window.location.replace('index.html');
-        return;
-    }
-
-    if (isLocalLoggedIn) {
-        document.documentElement.classList.add('auth-logged-in');
-        document.documentElement.classList.remove('auth-logged-out');
-        document.getElementById('wbMainSection')?.classList.remove('d-none');
-        document.getElementById('wbAuthSection')?.classList.add('d-none');
-        const emailEl = document.getElementById('wbUserEmailDisplay');
-        if (emailEl && cachedEmail) {
-            emailEl.innerText = `👤 ${cachedEmail}`;
-            emailEl.classList.remove('d-none');
-        }
-    } else {
+    if (!isLocalLoggedIn) {
         document.documentElement.classList.remove('auth-logged-in');
         document.documentElement.classList.add('auth-logged-out');
         document.getElementById('wbMainSection')?.classList.add('d-none');
-        document.getElementById('wbAuthSection')?.classList.remove('d-none');
+        document.getElementById('wbNavbar')?.classList.add('d-none');
+        window.location.replace('/');
+        return;
+    }
+
+    if (cachedRole === 'patwari') {
+        window.location.replace('/');
+        return;
+    }
+
+    document.documentElement.classList.add('auth-logged-in');
+    document.documentElement.classList.remove('auth-logged-out');
+    document.getElementById('wbMainSection')?.classList.remove('d-none');
+    document.getElementById('wbAuthSection')?.classList.add('d-none');
+    const emailEl = document.getElementById('wbUserEmailDisplay');
+    if (emailEl && cachedEmail) {
+        emailEl.innerText = `👤 ${cachedEmail}`;
+        emailEl.classList.remove('d-none');
     }
 
     const tabLogin = document.getElementById('wbTabLogin');
@@ -459,8 +461,11 @@ function setupAuth() {
                 document.documentElement.classList.remove('auth-logged-in');
                 document.documentElement.classList.add('auth-logged-out');
                 document.getElementById('wbMainSection')?.classList.add('d-none');
-                document.getElementById('wbAuthSection')?.classList.remove('d-none');
-                await signOut(auth);
+                document.getElementById('wbNavbar')?.classList.add('d-none');
+                try {
+                    await signOut(auth);
+                } catch(e) {}
+                window.location.replace('/');
             }
         };
     }
@@ -481,7 +486,7 @@ function setupAuth() {
 
             localStorage.setItem('abiana_user_role', role);
             if (role === 'patwari') {
-                window.location.replace('index.html');
+                window.location.replace('/');
                 return;
             }
 
@@ -495,6 +500,14 @@ function setupAuth() {
             syncFromFirestore();
         } else {
             currentUser = null;
+            localStorage.removeItem('abiana_logged_in');
+            localStorage.removeItem('abiana_user_email');
+            localStorage.removeItem('abiana_user_role');
+            document.documentElement.classList.remove('auth-logged-in');
+            document.documentElement.classList.add('auth-logged-out');
+            document.getElementById('wbMainSection')?.classList.add('d-none');
+            document.getElementById('wbNavbar')?.classList.add('d-none');
+            window.location.replace('/');
         }
     });
 }
@@ -1630,11 +1643,11 @@ function fixSheetRef(sheet) {
 function aoaToRowObjectsWithMeta(aoa) {
     if (!Array.isArray(aoa) || aoa.length === 0) return { rows: [], score: 0 };
     const headerKeywords = new Set([
-        'revenuecircle name', 'revenuecircle', 'revenue circle', 'circle name', 'circle', 'qanungoi', 'kanongoi',
-        'village', 'village name', 'mouza', 'mouza name', 'mauza',
-        'total abiana', 'totalabiana', 'abiana', 'total demand', 'demand', 'status', 'payment status', 'bill status',
+        'revenuecircle name', 'revenuecirclename', 'revenuecircle', 'revenue circle', 'circle name', 'circlename', 'circle', 'qanungoi', 'kanongoi',
+        'village', 'village name', 'villagename', 'mouza', 'mouza name', 'mouzaname', 'mauza',
+        'total abiana', 'totalabiana', 'abiana', 'total demand', 'totaldemand', 'demand', 'status', 'payment status', 'paymentstatus', 'bill status', 'billstatus',
         'paid amount', 'paidamount', 'unpaid amount', 'unpaidamount', 'division', 'district', 'tehsil',
-        'wasilbaki', 'wasil baqi', 'lumberdar', 'paid by', 'year', 'season',
+        'wasilbaki', 'wasil baqi', 'lumberdar', 'paid by', 'paidby', 'year', 'season',
         'ریونیو سرکل', 'قانونگوئی', 'موضع', 'گاؤں', 'کل ابیانہ', 'اسٹیٹس'
     ]);
 
@@ -1710,7 +1723,7 @@ function decodeQuotedPrintableIfNeeded(text) {
 }
 
 function parseHtmlTablesToRows(htmlText) {
-    const cleanedHtml = decodeQuotedPrintableIfNeeded(htmlText);
+    const cleanedHtml = decodeQuotedPrintableIfNeeded(htmlText).replace(/<br\s*\/?>/gi, ' ');
     const doc = new DOMParser().parseFromString(cleanedHtml, 'text/html');
     const tables = Array.from(doc.querySelectorAll('table'));
     const candidates = [];
@@ -1852,7 +1865,9 @@ async function parseUploadedSpreadsheetFile(file) {
         }
     }
 
-    return { rows: bestResult.rows, error: bestResult.rows.length > 0 ? null : lastError };
+    const sigHex = Array.from(bytes.slice(0, 8)).map(b => b.toString(16).padStart(2, '0')).join(' ');
+    const diagErr = lastError || (bestResult.rows.length === 0 ? new Error(`0 rows parsed (${file.name}, ${bytes.length} bytes, sig: ${sigHex})`) : null);
+    return { rows: bestResult.rows, error: bestResult.rows.length > 0 ? null : diagErr };
 }
 
 function parseExcelAmount(val) {
@@ -1931,8 +1946,8 @@ async function handleUpdateCollectionsExcel() {
 
             let prevVillage = '';
             rows.forEach(row => {
-                const circle = String(getExcelField(row, ['RevenueCircle Name', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
-                let village = String(getExcelField(row, ['Village', 'Village Name', 'Mouza', 'Mouza Name', 'Mauza', 'موضع', 'گاؤں'])).trim();
+                const circle = String(getExcelField(row, ['RevenueCircle Name', 'RevenueCircleName', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'CircleName', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
+                let village = String(getExcelField(row, ['Village', 'Village Name', 'VillageName', 'Mouza', 'Mouza Name', 'MouzaName', 'Mauza', 'موضع', 'گاؤں'])).trim();
                 if (/^-+do-+$/i.test(village) || village === '"' || village === '〃') {
                     village = prevVillage;
                 }

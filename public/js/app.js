@@ -357,7 +357,12 @@ function setupAuth() {
                 redoStack = [];
                 applyRoleUI('patwari');
                 renderCurrentPageTable([]);
-                await signOut(auth);
+                try {
+                    await signOut(auth);
+                } catch(e) {}
+                if (window.location.pathname !== '/' && window.location.pathname !== '') {
+                    window.location.replace('/');
+                }
             }
         };
     });
@@ -431,6 +436,9 @@ function setupAuth() {
 
             applyRoleUI('patwari');
             renderCurrentPageTable([]);
+            if (isManagementPage || (window.location.pathname !== '/' && window.location.pathname !== '' && !window.location.pathname.endsWith('/index.html'))) {
+                window.location.replace('/');
+            }
         }
     });
 }

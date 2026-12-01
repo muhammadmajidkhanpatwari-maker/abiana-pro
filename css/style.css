@@ -449,31 +449,41 @@ td[contenteditable="true"]:focus {
    Instant Zero-Flicker Session Protection (Pure CSS Fast State Control)
    ========================================================================== */
 html.auth-logged-in #authSection,
-html.auth-logged-in #mAuthSection {
+html.auth-logged-in #mAuthSection,
+html.auth-logged-in #wbAuthSection {
     display: none !important;
 }
 
-html.auth-logged-in #mainNavbar {
+html.auth-logged-in #mainNavbar,
+html.auth-logged-in #wbNavbar {
     display: flex !important;
 }
 
 html.auth-logged-in #mainAppSection,
 html.auth-logged-in #mAppSection,
+html.auth-logged-in #wbMainSection,
 html.auth-logged-in #topBannerAd,
-html.auth-logged-in #mTopBannerAd {
+html.auth-logged-in #mTopBannerAd,
+html.auth-logged-in #wbTopBannerAd,
+html.auth-logged-in #wbBottomBannerAd {
     display: block !important;
 }
 
 html.auth-logged-out #mainNavbar,
+html.auth-logged-out #wbNavbar,
 html.auth-logged-out #mainAppSection,
 html.auth-logged-out #mAppSection,
+html.auth-logged-out #wbMainSection,
 html.auth-logged-out #topBannerAd,
-html.auth-logged-out #mTopBannerAd {
+html.auth-logged-out #mTopBannerAd,
+html.auth-logged-out #wbTopBannerAd,
+html.auth-logged-out #wbBottomBannerAd {
     display: none !important;
 }
 
 html.auth-logged-out #authSection,
-html.auth-logged-out #mAuthSection {
+html.auth-logged-out #mAuthSection,
+html.auth-logged-out #wbAuthSection {
     display: flex !important;
 }
 
