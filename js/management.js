@@ -29,7 +29,8 @@ import {
     addDoc, 
     updateDoc, 
     deleteDoc, 
-    writeBatch 
+    writeBatch,
+    onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ==========================================================================
@@ -50,14 +51,52 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Global Shared State
+// Global Shared State (Strictly Per-User Scoped)
 let currentUser = null;
+let activeUid = null;
+let billsUnsubscribe = null;
 let billData = [];
 let historyStack = [];
 let redoStack = [];
 let currentSort = { col: '', dir: 'asc' };
 let authMode = 'login';
 let mMismatchList = [];
+
+function clearMgmtNonThemeStorage() {
+    ['abiana_master_data', 'abiana_master_mouzas', 'abiana_patwar_circles', 'abiana_patwar_mappings', 'abiana_urdu_overrides', 'abiana_report_remissions', 'abiana_deleted_circles', 'abiana_deleted_mappings'].forEach(k => {
+        try { localStorage.removeItem(k); } catch (e) {}
+    });
+    try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('abiana_u_')) localStorage.removeItem(k);
+        }
+    } catch (e) {}
+    try {
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+            const k = sessionStorage.key(i);
+            if (k && k.startsWith('abiana_')) sessionStorage.removeItem(k);
+        }
+    } catch (e) {}
+}
+
+function unsubscribeMgmtBills() {
+    if (typeof billsUnsubscribe === 'function') {
+        try { billsUnsubscribe(); } catch (e) {}
+    }
+    billsUnsubscribe = null;
+}
+
+function resetMgmtSessionState() {
+    unsubscribeMgmtBills();
+    billData = [];
+    historyStack = [];
+    redoStack = [];
+    mMismatchList = [];
+    renderCurrentPageTable([]);
+    updateMismatchUI();
+    updateUndoRedoButtons();
+}
 
 // Column definitions for Extractor table
 const columns = [
@@ -169,10 +208,18 @@ function setupAuth() {
             hideAuthAlert();
 
             try {
+                resetMgmtSessionState();
+                clearMgmtNonThemeStorage();
                 if (authMode === 'login') {
                     await signInWithEmailAndPassword(auth, email, password);
                 } else {
-                    await createUserWithEmailAndPassword(auth, email, password);
+                    const cred = await createUserWithEmailAndPassword(auth, email, password);
+                    await setDoc(doc(db, "users", cred.user.uid, "profile", "account"), {
+                        email: email,
+                        role: 'patwari',
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString()
+                    }, { merge: true });
                 }
             } catch (err) {
                 console.error("Auth error:", err);
@@ -196,6 +243,14 @@ function setupAuth() {
     if (btnLogout) {
         btnLogout.onclick = async () => {
             if (confirm("کیا آپ لاگ آؤٹ کرنا چاہتے ہیں؟ / Do you want to sign out?")) {
+                activeUid = null;
+                currentUser = null;
+                resetMgmtSessionState();
+                clearMgmtNonThemeStorage();
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
                 await signOut(auth);
             }
         };
@@ -208,23 +263,31 @@ function setupAuth() {
         const mainAppSection = document.getElementById('mainAppSection') || document.getElementById('mAppSection');
 
         if (user) {
+            if (activeUid && activeUid !== user.uid) {
+                resetMgmtSessionState();
+                clearMgmtNonThemeStorage();
+            }
+            activeUid = user.uid;
             currentUser = user;
             if (userEmailDisplay) userEmailDisplay.innerText = user.email;
             if (btnLogout) btnLogout.classList.remove('d-none');
             if (authSection) authSection.classList.add('d-none');
             if (mainAppSection) mainAppSection.classList.remove('d-none');
             setCloudStatus("Cloud Synced 🟢");
-            await loadBillsFromFirestore(user.uid);
+            loadBillsFromFirestore(user.uid);
         } else {
+            activeUid = null;
             currentUser = null;
-            billData = [];
-            historyStack = [];
-            redoStack = [];
+            resetMgmtSessionState();
+            clearMgmtNonThemeStorage();
+            localStorage.removeItem('abiana_logged_in');
+            localStorage.removeItem('abiana_user_email');
+            localStorage.removeItem('abiana_user_role');
+            localStorage.removeItem('abiana_user_uid');
             if (btnLogout) btnLogout.classList.add('d-none');
             if (userEmailDisplay) userEmailDisplay.innerText = '';
             if (authSection) authSection.classList.remove('d-none');
             if (mainAppSection) mainAppSection.classList.add('d-none');
-            renderCurrentPageTable([]);
         }
     });
 }
@@ -281,11 +344,14 @@ function setCloudStatus(text) {
 // ==========================================================================
 // FIRESTORE DATABASE CRUD OPERATIONS
 // ==========================================================================
-async function loadBillsFromFirestore(uid) {
+function loadBillsFromFirestore(uid) {
+    if (!uid) return;
+    unsubscribeMgmtBills();
     setCloudStatus("Fetching Cloud Data...");
-    try {
-        const colRef = collection(db, "users", uid, "bills");
-        const querySnapshot = await getDocs(colRef);
+
+    const colRef = collection(db, "users", uid, "abiana_bills");
+    billsUnsubscribe = onSnapshot(colRef, (querySnapshot) => {
+        if (activeUid !== uid) return;
 
         billData = [];
         querySnapshot.forEach((docSnap) => {
@@ -295,37 +361,17 @@ async function loadBillsFromFirestore(uid) {
             });
         });
 
-        // Migrate local offline data if cloud is empty
-        if (billData.length === 0) {
-            const legacy = localStorage.getItem('abiana_master_data');
-            if (legacy) {
-                try {
-                    const parsedLegacy = JSON.parse(legacy);
-                    if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
-                        const doMigrate = confirm(`ہمیں آپ کے پچھلے براؤزر میں ${parsedLegacy.length} بل ملے ہیں۔ کیا آپ انہیں کلاؤڈ پر محفوظ کرنا چاہتے ہیں؟\nFound ${parsedLegacy.length} offline records. Sync to Cloud Firestore now?`);
-                        if (doMigrate) {
-                            await saveBillsToFirestore(parsedLegacy, uid);
-                            return;
-                        }
-                    }
-                } catch (e) {
-                    console.warn("Parse error:", e);
-                }
-            }
-        }
-
         recordHistorySnapshot();
         renderCurrentPageTable(billData);
         setCloudStatus("Cloud Synced 🟢");
-    } catch (err) {
+    }, (err) => {
         console.error("Firestore Load Error:", err);
         setCloudStatus("Sync Error ⚠️");
-        alert("کلاؤڈ ڈیٹا لوڈ کرنے میں خرابی / Error loading cloud data: " + err.message);
-    }
+    });
 }
 
 async function saveBillsToFirestore(newBills, uid) {
-    if (!newBills || newBills.length === 0) return;
+    if (!newBills || newBills.length === 0 || !uid) return;
     setCloudStatus("Saving to Cloud...");
 
     try {
@@ -335,7 +381,7 @@ async function saveBillsToFirestore(newBills, uid) {
             const batch = writeBatch(db);
 
             chunk.forEach(bill => {
-                const docRef = doc(collection(db, "users", uid, "bills"));
+                const docRef = doc(collection(db, "users", uid, "abiana_bills"));
                 batch.set(docRef, {
                     psid: String(bill.psid || "N/A").trim(),
                     khata: String(bill.khata || "N/A").trim(),
@@ -351,7 +397,6 @@ async function saveBillsToFirestore(newBills, uid) {
             await batch.commit();
         }
 
-        await loadBillsFromFirestore(uid);
         setCloudStatus("Cloud Synced 🟢");
         alert(`کلاؤڈ ڈیٹا بیس میں ${newBills.length} ریکارڈ کامیابی سے محفوظ ہو گئے!\nSaved ${newBills.length} records to Cloud Firestore.`);
     } catch (err) {
@@ -365,7 +410,7 @@ async function updateBillCell(docId, key, value) {
     if (!currentUser || !docId) return;
     setCloudStatus("Updating...");
     try {
-        const docRef = doc(db, "users", currentUser.uid, "bills", docId);
+        const docRef = doc(db, "users", currentUser.uid, "abiana_bills", docId);
         await updateDoc(docRef, {
             [key]: value,
             updatedAt: new Date().toISOString()
@@ -392,11 +437,13 @@ async function deleteBill(docId, idx) {
     setCloudStatus("Deleting...");
     try {
         if (docId) {
-            const docRef = doc(db, "users", currentUser.uid, "bills", docId);
+            const docRef = doc(db, "users", currentUser.uid, "abiana_bills", docId);
             await deleteDoc(docRef);
         }
-        billData.splice(idx, 1);
-        renderCurrentPageTable(billData);
+        if (billData[idx]) {
+            billData.splice(idx, 1);
+            renderCurrentPageTable(billData);
+        }
         setCloudStatus("Cloud Synced 🟢");
     } catch (err) {
         console.error("Delete Error:", err);
@@ -421,14 +468,13 @@ async function clearAllBills() {
             const batch = writeBatch(db);
             chunk.forEach(b => {
                 if (b.id) {
-                    batch.delete(doc(db, "users", currentUser.uid, "bills", b.id));
+                    batch.delete(doc(db, "users", currentUser.uid, "abiana_bills", b.id));
                 }
             });
             await batch.commit();
         }
 
         billData = [];
-        localStorage.removeItem('abiana_master_data');
         renderCurrentPageTable([]);
         setCloudStatus("Cloud Synced 🟢");
         alert("تمام کلاؤڈ ریکارڈ صاف کر دیے گئے ہیں / All records cleared from Cloud.");
@@ -845,7 +891,7 @@ async function processExcelFile() {
                     const chunk = batchUpdates.slice(i, i + chunkSize);
                     const batch = writeBatch(db);
                     chunk.forEach(u => {
-                        const docRef = doc(db, "users", currentUser.uid, "bills", u.id);
+                        const docRef = doc(db, "users", currentUser.uid, "abiana_bills", u.id);
                         batch.update(docRef, {
                             status: u.status,
                             updatedAt: new Date().toISOString()
@@ -904,8 +950,7 @@ async function addNewConsumer() {
             updatedAt: new Date().toISOString()
         };
 
-        const docRef = await addDoc(collection(db, "users", currentUser.uid, "bills"), newDoc);
-        billData.push({ id: docRef.id, ...newDoc });
+        await addDoc(collection(db, "users", currentUser.uid, "abiana_bills"), newDoc);
 
         newKhata.value = '';
         newName.value = '';
@@ -1046,7 +1091,7 @@ async function mUndo() {
             const batch = writeBatch(db);
             billData.forEach(b => {
                 if (b.id) {
-                    const docRef = doc(db, "users", currentUser.uid, "bills", b.id);
+                    const docRef = doc(db, "users", currentUser.uid, "abiana_bills", b.id);
                     batch.update(docRef, { status: b.status || 'UNPAID' });
                 }
             });
@@ -1084,7 +1129,7 @@ function importFullData(input) {
                 const chunk = imported.slice(i, i + chunkSize);
                 const batch = writeBatch(db);
                 chunk.forEach(b => {
-                    const docRef = doc(collection(db, "users", currentUser.uid, "bills"));
+                    const docRef = doc(collection(db, "users", currentUser.uid, "abiana_bills"));
                     batch.set(docRef, {
                         khata: String(b.khata || '').trim(),
                         name: String(b.name || '').trim(),
@@ -1098,7 +1143,6 @@ function importFullData(input) {
                 await batch.commit();
             }
 
-            await loadBillsFromFirestore(currentUser.uid);
             alert(`بیک اپ کامیابی سے بحال ہو گیا! (${imported.length} ریکارڈز)\nBackup restored successfully!`);
         } catch (err) {
             console.error("Restore error:", err);

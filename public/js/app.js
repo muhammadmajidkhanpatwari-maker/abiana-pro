@@ -31,9 +31,10 @@ import {
     addDoc, 
     updateDoc, 
     deleteDoc, 
-    writeBatch 
+    writeBatch,
+    onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { initWasilBakiModule } from "./wasil_baki.js";
+import { initWasilBakiModule, cleanupWasilBakiModule } from "./wasil_baki.js";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -53,14 +54,77 @@ const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Global Shared State
+// Global Shared State (Strictly Per-User Scoped)
 let currentUser = null;
+let activeUid = null;
+let billsUnsubscribe = null;
 let billData = [];
 let historyStack = [];
 let redoStack = [];
 let currentSort = { col: '', dir: 'asc' };
 let authMode = 'login';
 let mMismatchList = [];
+
+function getUserBillsCacheKey(uid) {
+    return uid ? `abiana_u_${uid}_cached_bills` : null;
+}
+
+function purgeLegacyGlobalStorage() {
+    [
+        'abiana_master_data',
+        'abiana_master_mouzas',
+        'abiana_patwar_circles',
+        'abiana_patwar_mappings',
+        'abiana_urdu_overrides',
+        'abiana_report_remissions',
+        'abiana_deleted_circles',
+        'abiana_deleted_mappings'
+    ].forEach(k => {
+        try { localStorage.removeItem(k); } catch (e) {}
+    });
+    try { sessionStorage.removeItem('abiana_cached_bills'); } catch (e) {}
+}
+
+function clearNonThemeUserStorage() {
+    purgeLegacyGlobalStorage();
+    try {
+        const lsKeys = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('abiana_u_')) lsKeys.push(k);
+        }
+        lsKeys.forEach(k => localStorage.removeItem(k));
+    } catch (e) {}
+    try {
+        const ssKeys = [];
+        for (let i = 0; i < sessionStorage.length; i++) {
+            const k = sessionStorage.key(i);
+            if (k && k.startsWith('abiana_')) ssKeys.push(k);
+        }
+        ssKeys.forEach(k => sessionStorage.removeItem(k));
+    } catch (e) {}
+}
+
+function unsubscribeBillsListener() {
+    if (typeof billsUnsubscribe === 'function') {
+        try { billsUnsubscribe(); } catch (e) {}
+    }
+    billsUnsubscribe = null;
+}
+
+function resetAppSessionState() {
+    unsubscribeBillsListener();
+    if (isManagementPage) {
+        try { cleanupWasilBakiModule(); } catch (e) {}
+    }
+    billData = [];
+    historyStack = [];
+    redoStack = [];
+    mMismatchList = [];
+    renderCurrentPageTable([]);
+    updateMismatchUI();
+    updateUndoRedoButtons();
+}
 
 // Column definitions for Extractor table
 const columns = [
@@ -129,15 +193,19 @@ function applyTheme(theme) {
 // AUTHENTICATION MODULE (Email/Password Login & Signup)
 // ==========================================================================
 function setupAuth() {
-    // Fast Instant Local Session Hydration
+    purgeLegacyGlobalStorage();
+
+    // Fast Instant Local Session Hydration (strictly scoped by cached UID)
     const isLocalLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
     const cachedEmail = localStorage.getItem('abiana_user_email');
+    const cachedUid = localStorage.getItem('abiana_user_uid');
     const cachedRole = localStorage.getItem('abiana_user_role') || (document.getElementById('mAuthForm') ? 'wasil_baki' : 'patwari');
 
     // Apply role UI immediately
     applyRoleUI(cachedRole);
 
-    if (isLocalLoggedIn) {
+    if (isLocalLoggedIn && cachedUid) {
+        activeUid = cachedUid;
         document.documentElement.classList.add('auth-logged-in');
         document.documentElement.classList.remove('auth-logged-out');
         if (cachedEmail) {
@@ -149,10 +217,11 @@ function setupAuth() {
                 btn.classList.remove('d-none');
             });
         }
-        const cachedBills = sessionStorage.getItem('abiana_cached_bills');
+        const cacheKey = getUserBillsCacheKey(cachedUid);
+        const cachedBills = cacheKey ? sessionStorage.getItem(cacheKey) : null;
         if (cachedBills) {
             try {
-                billData = JSON.parse(cachedBills);
+                billData = JSON.parse(cachedBills) || [];
                 renderCurrentPageTable(billData);
             } catch (e) {}
         }
@@ -222,28 +291,34 @@ function setupAuth() {
             hideAuthAlert();
 
             try {
+                resetAppSessionState();
+                clearNonThemeUserStorage();
+
                 let userCred;
                 if (authMode === 'login') {
                     userCred = await signInWithEmailAndPassword(auth, email, password);
-                    // Check if role is saved in Firestore user doc
                     try {
-                        const userDocSnap = await getDoc(doc(db, "users", userCred.user.uid));
-                        if (userDocSnap.exists() && userDocSnap.data().role) {
-                            selectedRole = userDocSnap.data().role;
+                        const profileSnap = await getDoc(doc(db, "users", userCred.user.uid, "profile", "account"));
+                        if (profileSnap.exists() && profileSnap.data().role) {
+                            selectedRole = profileSnap.data().role;
                         } else {
-                            await setDoc(doc(db, "users", userCred.user.uid), {
+                            const legacyUserSnap = await getDoc(doc(db, "users", userCred.user.uid));
+                            if (legacyUserSnap.exists() && legacyUserSnap.data().role) {
+                                selectedRole = legacyUserSnap.data().role;
+                            }
+                            await setDoc(doc(db, "users", userCred.user.uid, "profile", "account"), {
                                 email: email,
                                 role: selectedRole,
                                 updatedAt: new Date().toISOString()
                             }, { merge: true });
                         }
                     } catch(err) {
-                        console.warn("Could not query user doc:", err);
+                        console.warn("Could not query user profile doc:", err);
                     }
                 } else {
                     userCred = await createUserWithEmailAndPassword(auth, email, password);
                     try {
-                        await setDoc(doc(db, "users", userCred.user.uid), {
+                        await setDoc(doc(db, "users", userCred.user.uid, "profile", "account"), {
                             email: email,
                             role: selectedRole,
                             createdAt: new Date().toISOString(),
@@ -255,9 +330,12 @@ function setupAuth() {
                 }
 
                 if (userCred && userCred.user) {
+                    activeUid = userCred.user.uid;
+                    currentUser = userCred.user;
                     localStorage.setItem('abiana_logged_in', 'true');
                     localStorage.setItem('abiana_user_email', userCred.user.email);
                     localStorage.setItem('abiana_user_role', selectedRole);
+                    localStorage.setItem('abiana_user_uid', userCred.user.uid);
                     document.documentElement.classList.add('auth-logged-in');
                     document.documentElement.classList.remove('auth-logged-out');
 
@@ -356,18 +434,17 @@ function setupAuth() {
     logoutBtns.forEach(btn => {
         btn.onclick = async () => {
             if (confirm("کیا آپ لاگ آؤٹ کرنا چاہتے ہیں؟ / Do you want to sign out?")) {
+                activeUid = null;
+                currentUser = null;
+                resetAppSessionState();
+                clearNonThemeUserStorage();
                 localStorage.removeItem('abiana_logged_in');
                 localStorage.removeItem('abiana_user_email');
                 localStorage.removeItem('abiana_user_role');
-                sessionStorage.removeItem('abiana_cached_bills');
+                localStorage.removeItem('abiana_user_uid');
                 document.documentElement.classList.remove('auth-logged-in');
                 document.documentElement.classList.add('auth-logged-out');
-                currentUser = null;
-                billData = [];
-                historyStack = [];
-                redoStack = [];
                 applyRoleUI('patwari');
-                renderCurrentPageTable([]);
                 try {
                     await signOut(auth);
                 } catch(e) {}
@@ -378,15 +455,21 @@ function setupAuth() {
         };
     });
 
-    // Observer for session (Smart Instant Session Synchronization)
+    // Observer for session (Strict Per-Account Listener Isolation)
     onAuthStateChanged(auth, async (user) => {
         const userEmailDisplays = document.querySelectorAll('#userEmailDisplay, #mUserEmailDisplay');
         const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
 
         if (user) {
+            if (activeUid && activeUid !== user.uid) {
+                resetAppSessionState();
+                clearNonThemeUserStorage();
+            }
+            activeUid = user.uid;
             currentUser = user;
             localStorage.setItem('abiana_logged_in', 'true');
             localStorage.setItem('abiana_user_email', user.email);
+            localStorage.setItem('abiana_user_uid', user.uid);
             document.documentElement.classList.add('auth-logged-in');
             document.documentElement.classList.remove('auth-logged-out');
 
@@ -396,16 +479,22 @@ function setupAuth() {
             });
             activeLogoutBtns.forEach(btn => btn.classList.remove('d-none'));
 
-            // Fetch and enforce user role from Firestore
+            // Fetch and enforce user role from users/{uid}/profile/account
             let role = localStorage.getItem('abiana_user_role') || 'patwari';
             try {
-                const userDocSnap = await getDoc(doc(db, "users", user.uid));
-                if (userDocSnap.exists() && userDocSnap.data().role) {
-                    role = userDocSnap.data().role;
+                const profileSnap = await getDoc(doc(db, "users", user.uid, "profile", "account"));
+                if (profileSnap.exists() && profileSnap.data().role) {
+                    role = profileSnap.data().role;
                 } else {
-                    await setDoc(doc(db, "users", user.uid), {
+                    const legacySnap = await getDoc(doc(db, "users", user.uid));
+                    if (legacySnap.exists() && legacySnap.data().role) {
+                        role = legacySnap.data().role;
+                    }
+                    await setDoc(doc(db, "users", user.uid, "profile", "account"), {
                         email: user.email,
-                        role: role
+                        role: role,
+                        createdAt: new Date().toISOString(),
+                        updatedAt: new Date().toISOString()
                     }, { merge: true });
                 }
             } catch(e) {
@@ -425,17 +514,17 @@ function setupAuth() {
             }
 
             setCloudStatus("Cloud Synced 🟢");
-            await loadBillsFromFirestore(user.uid);
+            loadBillsFromFirestore(user.uid);
         } else {
+            activeUid = null;
             currentUser = null;
-            billData = [];
-            historyStack = [];
-            redoStack = [];
+            resetAppSessionState();
+            clearNonThemeUserStorage();
 
             localStorage.removeItem('abiana_logged_in');
             localStorage.removeItem('abiana_user_email');
             localStorage.removeItem('abiana_user_role');
-            sessionStorage.removeItem('abiana_cached_bills');
+            localStorage.removeItem('abiana_user_uid');
             document.documentElement.classList.remove('auth-logged-in');
             document.documentElement.classList.add('auth-logged-out');
 
@@ -446,7 +535,6 @@ function setupAuth() {
             });
 
             applyRoleUI('patwari');
-            renderCurrentPageTable([]);
             if (isManagementPage || (window.location.pathname !== '/' && window.location.pathname !== '' && !window.location.pathname.endsWith('/index.html'))) {
                 window.location.replace('/');
             }
@@ -593,11 +681,14 @@ function setCloudStatus(text) {
 // ==========================================================================
 // FIRESTORE DATABASE CRUD OPERATIONS
 // ==========================================================================
-async function loadBillsFromFirestore(uid) {
+function loadBillsFromFirestore(uid) {
+    if (!uid) return;
+    unsubscribeBillsListener();
     setCloudStatus("Fetching Cloud Data...");
-    try {
-        const colRef = collection(db, "users", uid, "bills");
-        const querySnapshot = await getDocs(colRef);
+
+    const colRef = collection(db, "users", uid, "abiana_bills");
+    billsUnsubscribe = onSnapshot(colRef, (querySnapshot) => {
+        if (activeUid !== uid) return;
 
         billData = [];
         querySnapshot.forEach((docSnap) => {
@@ -607,38 +698,21 @@ async function loadBillsFromFirestore(uid) {
             });
         });
 
-        // Migrate local offline data if cloud is empty
-        if (billData.length === 0) {
-            const legacy = localStorage.getItem('abiana_master_data');
-            if (legacy) {
-                try {
-                    const parsedLegacy = JSON.parse(legacy);
-                    if (Array.isArray(parsedLegacy) && parsedLegacy.length > 0) {
-                        const doMigrate = confirm(`ہمیں آپ کے پچھلے براؤزر میں ${parsedLegacy.length} بل ملے ہیں۔ کیا آپ انہیں کلاؤڈ پر محفوظ کرنا چاہتے ہیں؟\nFound ${parsedLegacy.length} offline records. Sync to Cloud Firestore now?`);
-                        if (doMigrate) {
-                            await saveBillsToFirestore(parsedLegacy, uid);
-                            return;
-                        }
-                    }
-                } catch (e) {
-                    console.warn("Parse error:", e);
-                }
-            }
-        }
-
         recordHistorySnapshot();
-        sessionStorage.setItem('abiana_cached_bills', JSON.stringify(billData));
+        const cacheKey = getUserBillsCacheKey(uid);
+        if (cacheKey) {
+            try { sessionStorage.setItem(cacheKey, JSON.stringify(billData)); } catch (e) {}
+        }
         renderCurrentPageTable(billData);
         setCloudStatus("Cloud Synced 🟢");
-    } catch (err) {
+    }, (err) => {
         console.error("Firestore Load Error:", err);
         setCloudStatus("Sync Error ⚠️");
-        alert("کلاؤڈ ڈیٹا لوڈ کرنے میں خرابی / Error loading cloud data: " + err.message);
-    }
+    });
 }
 
 async function saveBillsToFirestore(newBills, uid) {
-    if (!newBills || newBills.length === 0) return;
+    if (!newBills || newBills.length === 0 || !uid) return;
     setCloudStatus("Saving to Cloud...");
 
     try {
@@ -648,7 +722,7 @@ async function saveBillsToFirestore(newBills, uid) {
             const batch = writeBatch(db);
 
             chunk.forEach(bill => {
-                const docRef = doc(collection(db, "users", uid, "bills"));
+                const docRef = doc(collection(db, "users", uid, "abiana_bills"));
                 batch.set(docRef, {
                     psid: String(bill.psid || "N/A").trim(),
                     khata: String(bill.khata || "N/A").trim(),
@@ -664,7 +738,6 @@ async function saveBillsToFirestore(newBills, uid) {
             await batch.commit();
         }
 
-        await loadBillsFromFirestore(uid);
         setCloudStatus("Cloud Synced 🟢");
         alert(`کلاؤڈ ڈیٹا بیس میں ${newBills.length} ریکارڈ کامیابی سے محفوظ ہو گئے!\nSaved ${newBills.length} records to Cloud Firestore.`);
     } catch (err) {
@@ -678,7 +751,7 @@ async function updateBillCell(docId, key, value) {
     if (!currentUser || !docId) return;
     setCloudStatus("Updating...");
     try {
-        const docRef = doc(db, "users", currentUser.uid, "bills", docId);
+        const docRef = doc(db, "users", currentUser.uid, "abiana_bills", docId);
         await updateDoc(docRef, {
             [key]: value,
             updatedAt: new Date().toISOString()
@@ -705,11 +778,13 @@ async function deleteBill(docId, idx) {
     setCloudStatus("Deleting...");
     try {
         if (docId) {
-            const docRef = doc(db, "users", currentUser.uid, "bills", docId);
+            const docRef = doc(db, "users", currentUser.uid, "abiana_bills", docId);
             await deleteDoc(docRef);
         }
-        billData.splice(idx, 1);
-        renderCurrentPageTable(billData);
+        if (billData[idx]) {
+            billData.splice(idx, 1);
+            renderCurrentPageTable(billData);
+        }
         setCloudStatus("Cloud Synced 🟢");
     } catch (err) {
         console.error("Delete Error:", err);
@@ -734,14 +809,15 @@ async function clearAllBills() {
             const batch = writeBatch(db);
             chunk.forEach(b => {
                 if (b.id) {
-                    batch.delete(doc(db, "users", currentUser.uid, "bills", b.id));
+                    batch.delete(doc(db, "users", currentUser.uid, "abiana_bills", b.id));
                 }
             });
             await batch.commit();
         }
 
         billData = [];
-        localStorage.removeItem('abiana_master_data');
+        const cacheKey = getUserBillsCacheKey(currentUser.uid);
+        if (cacheKey) sessionStorage.removeItem(cacheKey);
         renderCurrentPageTable([]);
         setCloudStatus("Cloud Synced 🟢");
         alert("تمام کلاؤڈ ریکارڈ صاف کر دیے گئے ہیں / All records cleared from Cloud.");
@@ -1158,7 +1234,7 @@ async function processExcelFile() {
                     const chunk = batchUpdates.slice(i, i + chunkSize);
                     const batch = writeBatch(db);
                     chunk.forEach(u => {
-                        const docRef = doc(db, "users", currentUser.uid, "bills", u.id);
+                        const docRef = doc(db, "users", currentUser.uid, "abiana_bills", u.id);
                         batch.update(docRef, {
                             status: u.status,
                             updatedAt: new Date().toISOString()
@@ -1217,8 +1293,7 @@ async function addNewConsumer() {
             updatedAt: new Date().toISOString()
         };
 
-        const docRef = await addDoc(collection(db, "users", currentUser.uid, "bills"), newDoc);
-        billData.push({ id: docRef.id, ...newDoc });
+        await addDoc(collection(db, "users", currentUser.uid, "abiana_bills"), newDoc);
 
         newKhata.value = '';
         newName.value = '';
@@ -1359,7 +1434,7 @@ async function mUndo() {
             const batch = writeBatch(db);
             billData.forEach(b => {
                 if (b.id) {
-                    const docRef = doc(db, "users", currentUser.uid, "bills", b.id);
+                    const docRef = doc(db, "users", currentUser.uid, "abiana_bills", b.id);
                     batch.update(docRef, { status: b.status || 'UNPAID' });
                 }
             });
@@ -1397,7 +1472,7 @@ function importFullData(input) {
                 const chunk = imported.slice(i, i + chunkSize);
                 const batch = writeBatch(db);
                 chunk.forEach(b => {
-                    const docRef = doc(collection(db, "users", currentUser.uid, "bills"));
+                    const docRef = doc(collection(db, "users", currentUser.uid, "abiana_bills"));
                     batch.set(docRef, {
                         khata: String(b.khata || '').trim(),
                         name: String(b.name || '').trim(),
@@ -1411,7 +1486,6 @@ function importFullData(input) {
                 await batch.commit();
             }
 
-            await loadBillsFromFirestore(currentUser.uid);
             alert(`بیک اپ کامیابی سے بحال ہو گیا! (${imported.length} ریکارڈز)\nBackup restored successfully!`);
         } catch (err) {
             console.error("Restore error:", err);

@@ -14,57 +14,88 @@ import {
     setDoc, 
     getDocs, 
     deleteDoc, 
-    writeBatch 
+    writeBatch,
+    onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Module State
+// Module State - Strictly Per-User Scoped (Zero Demo Data)
 let firestoreDb = null;
 let currentUserId = null;
 let masterMouzas = [];
 let patwarMappings = [];
 let editingMappingId = null;
+let wbUnsubscribes = [];
 
-// Initial sample data matching user's official Excel sheet (Muzaffargarh / Kot Adu / Gujrat circle)
-const DEFAULT_SAMPLE_MOUZAS = [
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Ran", totalDemand: 769920, paidAmount: 598204, unpaidAmount: 171716, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Bait Uttara", totalDemand: 572109, paidAmount: 0, unpaidAmount: 572109, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Bakhar Noon", totalDemand: 577240, paidAmount: 0, unpaidAmount: 577240, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Panwar Janobi", totalDemand: 95404, paidAmount: 0, unpaidAmount: 95404, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Rao Bela Gharbi", totalDemand: 1386986, paidAmount: 927154, unpaidAmount: 459832, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Chukamir", totalDemand: 307730, paidAmount: 307730, unpaidAmount: 0, year: "2025", season: "Kharif" },
-    { division: "Muzaffargarh", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Downa", totalDemand: 831772, paidAmount: 564087, unpaidAmount: 267685, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Bait Malana", totalDemand: 536985, paidAmount: 0, unpaidAmount: 536985, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Verar Abreend", totalDemand: 617747, paidAmount: 0, unpaidAmount: 617747, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Alu Rid", totalDemand: 2727682, paidAmount: 0, unpaidAmount: 2727682, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Haji Shah", totalDemand: 485341, paidAmount: 394187, unpaidAmount: 91154, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Kahawar", totalDemand: 1604856, paidAmount: 1604856, unpaidAmount: 0, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Verar Sipra", totalDemand: 350924, paidAmount: 205643, unpaidAmount: 145281, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Bait Ranujha", totalDemand: 2622133, paidAmount: 1468177, unpaidAmount: 1153956, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Mouza Dona", totalDemand: 1020926, paidAmount: 0, unpaidAmount: 1020926, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Bait Sohni", totalDemand: 3094895, paidAmount: 1886117, unpaidAmount: 1208778, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Hans", totalDemand: 208361, paidAmount: 0, unpaidAmount: 208361, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Panwar Shumali", totalDemand: 1204719, paidAmount: 1204719, unpaidAmount: 0, year: "2025", season: "Kharif" },
-    { division: "Kotadu", district: "Muzaffargarh", tehsil: "Kot Adu", wasilBaki: "wbnkotaddu", revenueCircle: "Gujrat", village: "Dibbi Shah", totalDemand: 1057813, paidAmount: 1057813, unpaidAmount: 0, year: "2025", season: "Kharif" }
-];
+function getWbStorageKey(uid, suffix) {
+    return uid ? `abiana_u_${uid}_${suffix}` : null;
+}
+
+function purgeLegacyWbStorage() {
+    ['abiana_master_mouzas', 'abiana_patwar_mappings', 'abiana_patwar_circles', 'abiana_master_data'].forEach(k => {
+        try { localStorage.removeItem(k); } catch (e) {}
+    });
+}
+
+function unsubscribeWbModuleListeners() {
+    wbUnsubscribes.forEach(unsub => {
+        try {
+            if (typeof unsub === 'function') unsub();
+        } catch (e) {}
+    });
+    wbUnsubscribes = [];
+}
+
+export function cleanupWasilBakiModule() {
+    unsubscribeWbModuleListeners();
+    firestoreDb = null;
+    currentUserId = null;
+    masterMouzas = [];
+    patwarMappings = [];
+    editingMappingId = null;
+    currentGeneratedReportData = null;
+    purgeLegacyWbStorage();
+
+    updateMasterDashboardUI();
+    populateRevenueCirclesDropdowns();
+    renderMasterMouzasTable();
+    renderPatwarMappingsTable();
+    const reportCard = document.getElementById('reportOutputCard');
+    if (reportCard) reportCard.classList.add('d-none');
+}
 
 export async function initWasilBakiModule(db, uid) {
+    unsubscribeWbModuleListeners();
+    purgeLegacyWbStorage();
+
     firestoreDb = db;
-    currentUserId = uid;
+    currentUserId = uid || null;
+    masterMouzas = [];
+    patwarMappings = [];
+    editingMappingId = null;
+    currentGeneratedReportData = null;
 
-    // Load from local cache for instant 0ms render
-    const cachedMouzas = localStorage.getItem('abiana_master_mouzas');
+    if (!currentUserId) {
+        updateMasterDashboardUI();
+        populateRevenueCirclesDropdowns();
+        renderMasterMouzasTable();
+        renderPatwarMappingsTable();
+        return;
+    }
+
+    // Load strictly from UID-scoped local cache for fast render
+    const mouzaKey = getWbStorageKey(currentUserId, 'master_mouzas');
+    const cachedMouzas = mouzaKey ? localStorage.getItem(mouzaKey) : null;
     if (cachedMouzas) {
-        try { masterMouzas = JSON.parse(cachedMouzas); } catch(e){}
+        try { masterMouzas = JSON.parse(cachedMouzas) || []; } catch (e) { masterMouzas = []; }
     }
-    if (!masterMouzas || masterMouzas.length === 0) {
-        masterMouzas = DEFAULT_SAMPLE_MOUZAS;
-        localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
-    }
+    if (!Array.isArray(masterMouzas)) masterMouzas = [];
 
-    const cachedMappings = localStorage.getItem('abiana_patwar_mappings');
+    const mapKey = getWbStorageKey(currentUserId, 'patwari_assignments');
+    const cachedMappings = mapKey ? localStorage.getItem(mapKey) : null;
     if (cachedMappings) {
-        try { patwarMappings = JSON.parse(cachedMappings); } catch(e){}
+        try { patwarMappings = JSON.parse(cachedMappings) || []; } catch (e) { patwarMappings = []; }
     }
+    if (!Array.isArray(patwarMappings)) patwarMappings = [];
 
     setupEventListeners();
     updateMasterDashboardUI();
@@ -72,7 +103,7 @@ export async function initWasilBakiModule(db, uid) {
     renderMasterMouzasTable();
     renderPatwarMappingsTable();
 
-    // Sync from Firestore in background
+    // Subscribe to real-time user-scoped Firestore subcollections
     if (firestoreDb && currentUserId) {
         syncFromFirestore();
     }
@@ -249,11 +280,13 @@ async function handleMasterExcelUpload() {
     }
 
     masterMouzas = parsedMouzas;
-    localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
+    if (currentUserId) {
+        localStorage.setItem(getWbStorageKey(currentUserId, 'master_mouzas'), JSON.stringify(masterMouzas));
+    }
 
     if (progressBar) progressBar.style.width = '85%';
 
-    // Sync to Firestore
+    // Sync strictly under users/{uid}/master_mouzas
     if (firestoreDb && currentUserId) {
         try {
             const chunkSize = 350;
@@ -262,10 +295,10 @@ async function handleMasterExcelUpload() {
                 const batch = writeBatch(firestoreDb);
                 chunk.forEach(m => {
                     const docId = `${m.revenueCircle}_${m.village}_${m.year}_${m.season}`.replace(/[\/\s]/g, '_');
-                    const ref = doc(firestoreDb, "master_mouzas", docId);
+                    const ref = doc(firestoreDb, "users", currentUserId, "master_mouzas", docId);
                     batch.set(ref, {
                         ...m,
-                        uploadedBy: currentUserId,
+                        userId: currentUserId,
                         updatedAt: new Date().toISOString()
                     });
                 });
@@ -289,10 +322,23 @@ async function handleMasterExcelUpload() {
     alert(`✅ ماسٹر ایکسل کامیابی سے امپورٹ ہو گیا!\nکل موضع جات: ${masterMouzas.length}\nکل ریونیو سرکلز: ${getUniqueCircles().length}`);
 }
 
-function clearMasterData() {
+async function clearMasterData() {
     if (!confirm("کیا آپ واقعی تمام ماسٹر ڈیٹا صاف کرنا چاہتے ہیں؟\nAre you sure you want to clear master hierarchy data?")) return;
     masterMouzas = [];
-    localStorage.removeItem('abiana_master_mouzas');
+    if (currentUserId) {
+        localStorage.removeItem(getWbStorageKey(currentUserId, 'master_mouzas'));
+        if (firestoreDb) {
+            try {
+                const snap = await getDocs(collection(firestoreDb, "users", currentUserId, "master_mouzas"));
+                const docs = snap.docs;
+                for (let i = 0; i < docs.length; i += 350) {
+                    const batch = writeBatch(firestoreDb);
+                    docs.slice(i, i + 350).forEach(d => batch.delete(d.ref));
+                    await batch.commit();
+                }
+            } catch (e) {}
+        }
+    }
     updateMasterDashboardUI();
     populateRevenueCirclesDropdowns();
     renderMasterMouzasTable();
@@ -571,10 +617,10 @@ async function handleSavePatwarMapping(e) {
 
     saveMappingsToStorage();
 
-    // Firestore Sync
+    // Firestore Sync strictly under users/{uid}/patwari_assignments
     if (firestoreDb && currentUserId) {
         try {
-            await setDoc(doc(firestoreDb, "patwar_mappings", mappingId), {
+            await setDoc(doc(firestoreDb, "users", currentUserId, "patwari_assignments", mappingId), {
                 ...newMapping,
                 userId: currentUserId
             });
@@ -599,7 +645,8 @@ function resetMappingForm() {
 }
 
 function saveMappingsToStorage() {
-    localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
+    if (!currentUserId) return;
+    localStorage.setItem(getWbStorageKey(currentUserId, 'patwari_assignments'), JSON.stringify(patwarMappings));
 }
 
 function renderPatwarMappingsTable(searchTerm = "") {
@@ -677,7 +724,7 @@ window.deletePatwarMapping = async (id) => {
 
     if (firestoreDb && currentUserId) {
         try {
-            await deleteDoc(doc(firestoreDb, "patwar_mappings", id));
+            await deleteDoc(doc(firestoreDb, "users", currentUserId, "patwari_assignments", id));
         } catch(e){}
     }
 
@@ -923,31 +970,35 @@ function exportReportToExcel() {
     XLSX.writeFile(wb, `Recovery_Report_${d.circle}_${d.year}_${d.season}.xlsx`);
 }
 
-async function syncFromFirestore() {
-    try {
-        // Load master mouzas
-        const mouzasSnap = await getDocs(collection(firestoreDb, "master_mouzas"));
-        if (!mouzasSnap.empty) {
-            const loaded = [];
-            mouzasSnap.forEach(d => loaded.push(d.data()));
-            masterMouzas = loaded;
-            localStorage.setItem('abiana_master_mouzas', JSON.stringify(masterMouzas));
-            updateMasterDashboardUI();
-            populateRevenueCirclesDropdowns();
-            renderMasterMouzasTable();
-        }
+function syncFromFirestore() {
+    if (!firestoreDb || !currentUserId) return;
+    const uid = currentUserId;
+    unsubscribeWbModuleListeners();
 
-        // Load mappings
-        const mappingsSnap = await getDocs(collection(firestoreDb, "patwar_mappings"));
-        if (!mappingsSnap.empty) {
-            const loadedMaps = [];
-            mappingsSnap.forEach(d => loadedMaps.push({ id: d.id, ...d.data() }));
-            patwarMappings = loadedMaps;
-            localStorage.setItem('abiana_patwar_mappings', JSON.stringify(patwarMappings));
-            renderPatwarMappingsTable();
-            renderMasterMouzasTable();
-        }
-    } catch(e) {
-        console.warn("Firestore sync warning:", e);
-    }
+    const unsubMouzas = onSnapshot(collection(firestoreDb, "users", uid, "master_mouzas"), (mouzasSnap) => {
+        if (currentUserId !== uid) return;
+        const loaded = [];
+        mouzasSnap.forEach(d => loaded.push(d.data()));
+        masterMouzas = loaded;
+        localStorage.setItem(getWbStorageKey(uid, 'master_mouzas'), JSON.stringify(masterMouzas));
+        updateMasterDashboardUI();
+        populateRevenueCirclesDropdowns();
+        renderMasterMouzasTable();
+    }, (e) => {
+        console.warn("Firestore master_mouzas listener warning:", e);
+    });
+
+    const unsubMappings = onSnapshot(collection(firestoreDb, "users", uid, "patwari_assignments"), (mappingsSnap) => {
+        if (currentUserId !== uid) return;
+        const loadedMaps = [];
+        mappingsSnap.forEach(d => loadedMaps.push({ id: d.id, ...d.data() }));
+        patwarMappings = loadedMaps;
+        localStorage.setItem(getWbStorageKey(uid, 'patwari_assignments'), JSON.stringify(patwarMappings));
+        renderPatwarMappingsTable();
+        renderMasterMouzasTable();
+    }, (e) => {
+        console.warn("Firestore patwari_assignments listener warning:", e);
+    });
+
+    wbUnsubscribes.push(unsubMouzas, unsubMappings);
 }
