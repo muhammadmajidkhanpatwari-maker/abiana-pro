@@ -61,6 +61,98 @@ let redoStack = [];
 let currentSort = { col: '', dir: 'asc' };
 let authMode = 'login';
 let mMismatchList = [];
+let selectedExtractorMouza = 'all';
+let selectedManagementMouza = 'all';
+
+function getBillMouza(bill) {
+    const m = bill && bill.mouza ? String(bill.mouza).trim() : '';
+    return (m && m !== 'N/A') ? m : '';
+}
+
+function getUniqueMouzas(data) {
+    const set = new Set();
+    (data || []).forEach(b => {
+        const m = getBillMouza(b);
+        if (m) set.add(m);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+}
+
+function populateMouzaDropdowns() {
+    const mouzas = getUniqueMouzas(billData);
+    const extSelect = document.getElementById('mouzaFilter');
+    if (extSelect) {
+        if (selectedExtractorMouza !== 'all' && !mouzas.includes(selectedExtractorMouza)) {
+            selectedExtractorMouza = 'all';
+        }
+        extSelect.innerHTML = `<option value="all">تمام مواضعات (All Mouzas - ${billData.length})</option>` +
+            mouzas.map(m => {
+                const count = billData.filter(b => getBillMouza(b) === m).length;
+                const safeVal = m.replace(/"/g, '&quot;');
+                return `<option value="${safeVal}">${m} (${count})</option>`;
+            }).join('');
+        extSelect.value = selectedExtractorMouza;
+    }
+
+    const mgmtSelect = document.getElementById('mMouzaFilter');
+    if (mgmtSelect) {
+        if (selectedManagementMouza !== 'all' && !mouzas.includes(selectedManagementMouza)) {
+            selectedManagementMouza = 'all';
+        }
+        mgmtSelect.innerHTML = `<option value="all">تمام مواضعات (All Mouzas - ${billData.length})</option>` +
+            mouzas.map(m => {
+                const count = billData.filter(b => getBillMouza(b) === m).length;
+                const safeVal = m.replace(/"/g, '&quot;');
+                return `<option value="${safeVal}">${m} (${count})</option>`;
+            }).join('');
+        mgmtSelect.value = selectedManagementMouza;
+    }
+}
+
+function getMouzaScopedExtractorBills() {
+    if (!selectedExtractorMouza || selectedExtractorMouza === 'all') return billData;
+    return billData.filter(b => getBillMouza(b) === selectedExtractorMouza);
+}
+
+function getFilteredExtractorBills() {
+    const tableSearch = document.getElementById('tableSearch');
+    const term = (tableSearch ? tableSearch.value : '').toLowerCase().trim();
+    const scoped = getMouzaScopedExtractorBills();
+    if (!term) return scoped;
+    return scoped.filter(b =>
+        (b.name && b.name.toLowerCase().includes(term)) ||
+        (b.khata && String(b.khata).toLowerCase().includes(term)) ||
+        (b.psid && String(b.psid).includes(term)) ||
+        (b.father && b.father.toLowerCase().includes(term)) ||
+        (b.mouza && String(b.mouza).toLowerCase().includes(term))
+    );
+}
+
+function getMouzaScopedManagementBills() {
+    if (!selectedManagementMouza || selectedManagementMouza === 'all') return billData;
+    return billData.filter(b => getBillMouza(b) === selectedManagementMouza);
+}
+
+function getFilteredManagementBills() {
+    const mSearchInput = document.getElementById('mSearchInput');
+    const mStatusFilter = document.getElementById('mStatusFilter');
+    const term = (mSearchInput ? mSearchInput.value : '').toLowerCase().trim();
+    const stat = mStatusFilter ? mStatusFilter.value : 'all';
+
+    return getMouzaScopedManagementBills().filter(b => {
+        const st = (b.status || 'UNPAID').toLowerCase();
+        const matchesStat = (stat === 'all' || st === stat);
+        if (!matchesStat) return false;
+        if (!term) return true;
+        return (
+            (b.name && b.name.toLowerCase().includes(term)) ||
+            (b.father && b.father.toLowerCase().includes(term)) ||
+            (b.psid && String(b.psid).toLowerCase().includes(term)) ||
+            (b.khata && String(b.khata).toLowerCase().includes(term)) ||
+            (b.mouza && String(b.mouza).toLowerCase().includes(term))
+        );
+    });
+}
 
 function clearMgmtNonThemeStorage() {
     ['abiana_master_data', 'abiana_master_mouzas', 'abiana_patwar_circles', 'abiana_patwar_mappings', 'abiana_urdu_overrides', 'abiana_report_remissions', 'abiana_deleted_circles', 'abiana_deleted_mappings'].forEach(k => {
@@ -93,17 +185,20 @@ function resetMgmtSessionState() {
     historyStack = [];
     redoStack = [];
     mMismatchList = [];
+    selectedExtractorMouza = 'all';
+    selectedManagementMouza = 'all';
+    populateMouzaDropdowns();
     renderCurrentPageTable([]);
     updateMismatchUI();
     updateUndoRedoButtons();
 }
 
-// Column definitions for Extractor table
+// Column definitions for Extractor table (New Order: SR, Consumer Name, Father Name, PSID, Khata, Within, After, Action)
 const columns = [
-    { id: 'psid', label: 'PSID', index: 2, visible: true },
-    { id: 'khata', label: 'Khata', index: 3, visible: true },
-    { id: 'name', label: 'Name', index: 4, visible: true },
-    { id: 'father', label: 'Father', index: 5, visible: true },
+    { id: 'name', label: 'Consumer Name', index: 2, visible: true },
+    { id: 'father', label: 'Father Name', index: 3, visible: true },
+    { id: 'psid', label: 'PSID', index: 4, visible: true },
+    { id: 'khata', label: 'Khata', index: 5, visible: true },
     { id: 'amount', label: 'Within', index: 6, visible: true },
     { id: 'late', label: 'After', index: 7, visible: true }
 ];
@@ -362,6 +457,7 @@ function loadBillsFromFirestore(uid) {
         });
 
         recordHistorySnapshot();
+        populateMouzaDropdowns();
         renderCurrentPageTable(billData);
         setCloudStatus("Cloud Synced 🟢");
     }, (err) => {
@@ -389,12 +485,19 @@ async function saveBillsToFirestore(newBills, uid) {
                     father: String(bill.father || "N/A").trim(),
                     amount: String(bill.amount || "0").trim(),
                     late: String(bill.late || "0").trim(),
+                    mouza: String(bill.mouza || "N/A").trim(),
                     status: (bill.status || "UNPAID").toUpperCase(),
                     updatedAt: new Date().toISOString()
                 });
             });
 
             await batch.commit();
+        }
+
+        const firstMouza = getBillMouza(newBills[0]);
+        if (firstMouza) {
+            selectedExtractorMouza = firstMouza;
+            selectedManagementMouza = firstMouza;
         }
 
         setCloudStatus("Cloud Synced 🟢");
@@ -440,8 +543,10 @@ async function deleteBill(docId, idx) {
             const docRef = doc(db, "users", currentUser.uid, "abiana_bills", docId);
             await deleteDoc(docRef);
         }
-        if (billData[idx]) {
-            billData.splice(idx, 1);
+        const realIdx = docId ? billData.findIndex(b => b.id === docId) : idx;
+        if (realIdx !== -1 && billData[realIdx]) {
+            billData.splice(realIdx, 1);
+            populateMouzaDropdowns();
             renderCurrentPageTable(billData);
         }
         setCloudStatus("Cloud Synced 🟢");
@@ -452,19 +557,26 @@ async function deleteBill(docId, idx) {
     }
 }
 
-async function clearAllBills() {
+async function clearAllBills(mouzaScope = null) {
     if (!currentUser) return;
     if (billData.length === 0) return alert("کوئی ڈیٹا موجود نہیں ہے / No data to clear.");
 
-    const confirmClear = confirm("⚠️ تنبیہ: کیا آپ کلاؤڈ سے تمام ڈیٹا صاف کرنا چاہتے ہیں؟\nWARNING: Are you sure you want to delete ALL records from Cloud Firestore?");
+    const activeScope = mouzaScope || selectedExtractorMouza || 'all';
+    const targets = (activeScope && activeScope !== 'all')
+        ? billData.filter(b => getBillMouza(b) === activeScope)
+        : billData;
+
+    if (targets.length === 0) return alert("کوئی ڈیٹا موجود نہیں ہے / No data to clear.");
+
+    const confirmClear = confirm("⚠️ تنبیہ: کیا آپ کلاؤڈ سے ڈیٹا صاف کرنا چاہتے ہیں؟\nWARNING: Are you sure you want to delete records from Cloud Firestore?");
     if (!confirmClear) return;
 
     recordHistorySnapshot();
     setCloudStatus("Clearing Cloud...");
     try {
         const chunkSize = 400;
-        for (let i = 0; i < billData.length; i += chunkSize) {
-            const chunk = billData.slice(i, i + chunkSize);
+        for (let i = 0; i < targets.length; i += chunkSize) {
+            const chunk = targets.slice(i, i + chunkSize);
             const batch = writeBatch(db);
             chunk.forEach(b => {
                 if (b.id) {
@@ -474,10 +586,18 @@ async function clearAllBills() {
             await batch.commit();
         }
 
-        billData = [];
-        renderCurrentPageTable([]);
+        if (activeScope && activeScope !== 'all') {
+            const removedIds = new Set(targets.map(t => t.id));
+            billData = billData.filter(b => !removedIds.has(b.id));
+            selectedExtractorMouza = 'all';
+            selectedManagementMouza = 'all';
+        } else {
+            billData = [];
+        }
+        populateMouzaDropdowns();
+        renderCurrentPageTable(billData);
         setCloudStatus("Cloud Synced 🟢");
-        alert("تمام کلاؤڈ ریکارڈ صاف کر دیے گئے ہیں / All records cleared from Cloud.");
+        alert("کلاؤڈ ریکارڈ صاف کر دیے گئے ہیں / Records cleared from Cloud.");
     } catch (err) {
         console.error("Clear All Error:", err);
         alert("ڈیٹا صاف کرنے میں خرابی / Error clearing records: " + err.message);
@@ -486,10 +606,35 @@ async function clearAllBills() {
 
 function renderCurrentPageTable(data) {
     if (document.getElementById('tableBody')) {
-        renderExtractorTable(data);
+        renderExtractorTable(getFilteredExtractorBills());
     }
     if (document.getElementById('mTableBody')) {
-        renderManagementTable(data);
+        renderManagementTable(getFilteredManagementBills());
+    }
+}
+
+function updateReportMouzaHeaders() {
+    const reportMouzaDisplay = document.getElementById('reportMouzaDisplay');
+    const reportDateDisplay = document.getElementById('reportDateDisplay');
+    if (reportDateDisplay) reportDateDisplay.innerText = new Date().toLocaleDateString('en-GB');
+    if (reportMouzaDisplay) {
+        if (selectedExtractorMouza && selectedExtractorMouza !== 'all') {
+            reportMouzaDisplay.innerText = `موضع / Mouza: ${selectedExtractorMouza}`;
+        } else {
+            const uniqueM = getUniqueMouzas(billData);
+            reportMouzaDisplay.innerText = uniqueM.length === 1 ? `موضع / Mouza: ${uniqueM[0]}` : (uniqueM.length > 1 ? `تمام مواضعات / All Mouzas (${uniqueM.length})` : '');
+        }
+    }
+    const mReportMouzaDisplay = document.getElementById('mReportMouzaDisplay');
+    const mReportDateDisplay = document.getElementById('mReportDateDisplay');
+    if (mReportDateDisplay) mReportDateDisplay.innerText = new Date().toLocaleDateString('en-GB');
+    if (mReportMouzaDisplay) {
+        if (selectedManagementMouza && selectedManagementMouza !== 'all') {
+            mReportMouzaDisplay.innerText = `موضع / Mouza: ${selectedManagementMouza}`;
+        } else {
+            const uniqueM = getUniqueMouzas(billData);
+            mReportMouzaDisplay.innerText = uniqueM.length === 1 ? `موضع / Mouza: ${uniqueM[0]}` : (uniqueM.length > 1 ? `تمام مواضعات / All Mouzas (${uniqueM.length})` : '');
+        }
     }
 }
 
@@ -507,6 +652,7 @@ function setupExtractorPage() {
     const mainProgress = document.getElementById('mainProgress');
     const progressBar = mainProgress ? mainProgress.querySelector('.progress-bar') : null;
     const tableSearch = document.getElementById('tableSearch');
+    const mouzaFilter = document.getElementById('mouzaFilter');
     const exportExcel = document.getElementById('exportExcel');
     const makeReport = document.getElementById('makeReport');
     const btnClear = document.getElementById('btnClear');
@@ -578,16 +724,16 @@ function setupExtractorPage() {
         }
     });
 
+    if (mouzaFilter) {
+        mouzaFilter.onchange = (e) => {
+            selectedExtractorMouza = e.target.value || 'all';
+            renderExtractorTable(getFilteredExtractorBills());
+        };
+    }
+
     if (tableSearch) {
-        tableSearch.oninput = (e) => {
-            const term = e.target.value.toLowerCase().trim();
-            const filtered = billData.filter(b => 
-                (b.name && b.name.toLowerCase().includes(term)) ||
-                (b.khata && String(b.khata).toLowerCase().includes(term)) ||
-                (b.psid && String(b.psid).includes(term)) ||
-                (b.father && b.father.toLowerCase().includes(term))
-            );
-            renderExtractorTable(filtered);
+        tableSearch.oninput = () => {
+            renderExtractorTable(getFilteredExtractorBills());
         };
     }
 
@@ -606,7 +752,7 @@ function setupExtractorPage() {
                 }
                 return currentSort.dir === 'asc' ? (vA > vB ? 1 : -1) : (vA < vB ? 1 : -1);
             });
-            renderExtractorTable(billData);
+            renderExtractorTable(getFilteredExtractorBills());
         };
     });
 
@@ -622,7 +768,7 @@ function setupExtractorPage() {
                 const cols = row.querySelectorAll("th, td");
                 for (let i = 0; i < cols.length - 1; i++) {
                     const cellVal = cols[i].innerText.trim();
-                    if (i === 1 && cellVal.length > 10) {
+                    if ((i === 3 && cellVal.length > 10) || /^\d{11,}$/.test(cellVal)) {
                         rowData.push({ v: cellVal, t: 's' });
                     } else {
                         rowData.push(cellVal);
@@ -644,15 +790,12 @@ function setupExtractorPage() {
 
     if (makeReport) {
         makeReport.onclick = () => {
-            const reportDateDisplay = document.getElementById('reportDateDisplay');
-            if (reportDateDisplay) {
-                reportDateDisplay.innerText = new Date().toLocaleDateString('en-GB');
-            }
+            updateReportMouzaHeaders();
             window.print();
         };
     }
 
-    if (btnClear) btnClear.onclick = clearAllBills;
+    if (btnClear) btnClear.onclick = () => clearAllBills(selectedExtractorMouza);
 
     if (btnUndo) {
         btnUndo.onclick = () => {
@@ -660,7 +803,8 @@ function setupExtractorPage() {
                 const current = historyStack.pop();
                 redoStack.push(current);
                 billData = JSON.parse(historyStack[historyStack.length - 1]);
-                renderExtractorTable(billData);
+                populateMouzaDropdowns();
+                renderExtractorTable(getFilteredExtractorBills());
                 updateDashboard();
                 updateUndoRedoButtons();
             }
@@ -673,7 +817,8 @@ function setupExtractorPage() {
                 const next = redoStack.pop();
                 historyStack.push(next);
                 billData = JSON.parse(next);
-                renderExtractorTable(billData);
+                populateMouzaDropdowns();
+                renderExtractorTable(getFilteredExtractorBills());
                 updateDashboard();
                 updateUndoRedoButtons();
             }
@@ -686,12 +831,14 @@ function renderExtractorTable(data) {
     if (!tableBody) return;
     tableBody.innerHTML = '';
 
+    updateReportMouzaHeaders();
+
     if (!data || data.length === 0) {
         const emptyTr = document.createElement('tr');
         emptyTr.innerHTML = `
             <td colspan="8" class="text-center py-4 text-muted">
                 <div class="fw-bold fs-6">کوئی ریکارڈ موجود نہیں ہے / No bills available</div>
-                <small>پی ڈی ایف فائل منتخب کر کے کلاؤڈ پر محفوظ کریں یا مینجمنٹ پیج کھولیں</small>
+                <small>پی ڈی ایف فائل منتخب کر کے کلاؤڈ پر محفوظ کریں یا موضع تبدیل کریں</small>
             </td>
         `;
         tableBody.appendChild(emptyTr);
@@ -706,10 +853,10 @@ function renderExtractorTable(data) {
 
         tr.innerHTML = `
             <td>${i + 1}</td>
-            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="psid">${b.psid || ''}</td>
-            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="khata">${b.khata || ''}</td>
             <td contenteditable="true" class="edit-cell fw-bold" data-id="${b.id || ''}" data-key="name">${b.name || ''}</td>
             <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="father">${b.father || ''}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="psid">${b.psid || ''}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="khata">${b.khata || ''}</td>
             <td contenteditable="true" class="edit-cell text-primary fw-bold" data-id="${b.id || ''}" data-key="amount">${b.amount || '0'}</td>
             <td contenteditable="true" class="edit-cell text-danger fw-bold" data-id="${b.id || ''}" data-key="late">${b.late || '0'}</td>
             <td class="no-print">
@@ -748,11 +895,12 @@ function updateDashboard() {
     const statTotalAmount = document.getElementById('statTotalAmount');
     const statDupes = document.getElementById('statDupes');
 
-    const total = billData.length;
+    const scoped = getMouzaScopedExtractorBills();
+    const total = scoped.length;
     let sum = 0, dupes = 0;
     const psids = new Set();
 
-    billData.forEach(b => {
+    scoped.forEach(b => {
         const amt = parseFloat(String(b.amount || '0').replace(/,/g, '')) || 0;
         sum += amt;
         if (b.psid && b.psid !== "N/A") {
@@ -791,8 +939,8 @@ function renderColumnToggles() {
 
 function applyColumnVisibility() {
     columns.forEach(col => {
-        const headers = document.querySelectorAll(`th[data-col="${col.id}"]`);
-        const cells = document.querySelectorAll(`td:nth-child(${col.index})`);
+        const headers = document.querySelectorAll(`#mainTable th[data-col="${col.id}"]`);
+        const cells = document.querySelectorAll(`#mainTable tbody td:nth-child(${col.index})`);
         
         headers.forEach(h => col.visible ? h.classList.remove('hidden-col') : h.classList.add('hidden-col'));
         cells.forEach(c => col.visible ? c.classList.remove('hidden-col') : c.classList.add('hidden-col'));
@@ -819,11 +967,18 @@ function updateUndoRedoButtons() {
 function setupManagementPage() {
     const btnProcessExcel = document.getElementById('btnProcessExcel');
     const mSearchInput = document.getElementById('mSearchInput');
+    const mMouzaFilter = document.getElementById('mMouzaFilter');
     const mStatusFilter = document.getElementById('mStatusFilter');
 
     if (btnProcessExcel) btnProcessExcel.onclick = processExcelFile;
-    if (mSearchInput) mSearchInput.onkeyup = mFilter;
+    if (mSearchInput) mSearchInput.oninput = mFilter;
     if (mStatusFilter) mStatusFilter.onchange = mFilter;
+    if (mMouzaFilter) {
+        mMouzaFilter.onchange = (e) => {
+            selectedManagementMouza = e.target.value || 'all';
+            mFilter();
+        };
+    }
 }
 
 function cleanVal(val) {
@@ -851,6 +1006,7 @@ async function processExcelFile() {
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
             const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
 
+            const scopedBills = getMouzaScopedManagementBills();
             let updates = 0;
             mMismatchList = [];
             const batchUpdates = [];
@@ -871,14 +1027,16 @@ async function processExcelFile() {
                     finalStatus = "PAID";
                 }
 
-                const match = billData.find(item => cleanVal(item.khata) === khataEx);
+                const matches = scopedBills.filter(item => cleanVal(item.khata) === khataEx);
 
-                if (match) {
-                    if (match.status !== finalStatus) {
-                        match.status = finalStatus;
-                        batchUpdates.push({ id: match.id, status: finalStatus });
-                        updates++;
-                    }
+                if (matches.length > 0) {
+                    matches.forEach(match => {
+                        if (match.status !== finalStatus) {
+                            match.status = finalStatus;
+                            batchUpdates.push({ id: match.id, status: finalStatus });
+                            updates++;
+                        }
+                    });
                 } else {
                     mMismatchList.push({ Khata: khataEx, Status: finalStatus });
                 }
@@ -902,7 +1060,7 @@ async function processExcelFile() {
             }
 
             recordHistorySnapshot();
-            renderManagementTable(billData);
+            renderManagementTable(getFilteredManagementBills());
             updateMismatchUI();
             setCloudStatus("Cloud Connected 🟢");
 
@@ -939,12 +1097,14 @@ async function addNewConsumer() {
 
     setCloudStatus("Adding Record...");
     try {
+        const activeMouza = (selectedManagementMouza && selectedManagementMouza !== 'all') ? selectedManagementMouza : '';
         const newDoc = {
             khata: kh,
             name: nm,
             father: ft,
             psid: ps,
             amount: am || "0",
+            mouza: activeMouza || "N/A",
             status: 'UNPAID',
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString()
@@ -964,7 +1124,7 @@ async function addNewConsumer() {
         }
 
         recordHistorySnapshot();
-        renderManagementTable(billData);
+        renderManagementTable(getFilteredManagementBills());
         setCloudStatus("Cloud Connected 🟢");
         alert("نیا کھاتہ دار شامل ہو گیا! / Consumer added to Cloud Firestore.");
     } catch (err) {
@@ -977,6 +1137,8 @@ function renderManagementTable(data) {
     const mTableBody = document.getElementById('mTableBody');
     if (!mTableBody) return;
     mTableBody.innerHTML = '';
+
+    updateReportMouzaHeaders();
 
     if (!data || data.length === 0) {
         const emptyTr = document.createElement('tr');
@@ -999,10 +1161,10 @@ function renderManagementTable(data) {
 
         tr.innerHTML = `
             <td>${i + 1}</td>
-            <td class="small">${item.psid || ''}</td>
-            <td class="fw-bold">${item.khata}</td>
-            <td class="fw-bold">${item.name}</td>
+            <td class="fw-bold">${item.name || ''}</td>
             <td>${item.father || ''}</td>
+            <td class="small">${item.psid || ''}</td>
+            <td class="fw-bold">${item.khata || ''}</td>
             <td class="text-primary fw-bold">PKR ${item.amount || '0'}</td>
             <td><span class="${badge}">${st}</span></td>
             <td class="no-print">
@@ -1026,14 +1188,15 @@ function updateManagementDashboard() {
     const mStatAmount = document.getElementById('mStatAmount');
     const mStatRecovery = document.getElementById('mStatRecovery');
 
+    const scoped = getMouzaScopedManagementBills();
     let sum = 0, paidCount = 0;
-    billData.forEach(b => {
+    scoped.forEach(b => {
         const amt = parseFloat(String(b.amount || '0').replace(/,/g, '')) || 0;
         sum += amt;
         if ((b.status || '').toUpperCase() === 'PAID') paidCount++;
     });
 
-    const totalCount = billData.length;
+    const totalCount = scoped.length;
     const unpaidCount = totalCount - paidCount;
     const recoveryPct = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
 
@@ -1045,19 +1208,7 @@ function updateManagementDashboard() {
 }
 
 function mFilter() {
-    const mSearchInput = document.getElementById('mSearchInput');
-    const mStatusFilter = document.getElementById('mStatusFilter');
-    const term = (mSearchInput ? mSearchInput.value : '').toLowerCase().trim();
-    const stat = mStatusFilter ? mStatusFilter.value : 'all';
-
-    document.querySelectorAll("#mTableBody tr").forEach(row => {
-        const txt = row.innerText.toLowerCase();
-        const isP = row.getAttribute('data-paid');
-        const matchesTerm = !term || txt.includes(term);
-        const matchesStat = (stat === "all" || isP === stat);
-
-        row.style.display = (matchesTerm && matchesStat) ? "" : "none";
-    });
+    renderManagementTable(getFilteredManagementBills());
 }
 
 function updateMismatchUI() {
@@ -1085,7 +1236,8 @@ async function mUndo() {
         historyStack.pop();
         const prev = JSON.parse(historyStack[historyStack.length - 1]);
         billData = prev;
-        renderManagementTable(billData);
+        populateMouzaDropdowns();
+        renderManagementTable(getFilteredManagementBills());
         if (currentUser && billData.length > 0) {
             setCloudStatus("Syncing Undo to Cloud...");
             const batch = writeBatch(db);
@@ -1136,6 +1288,7 @@ function importFullData(input) {
                         father: String(b.father || '').trim(),
                         psid: String(b.psid || '').trim(),
                         amount: String(b.amount || '0').trim(),
+                        mouza: String(b.mouza || 'N/A').trim(),
                         status: (b.status || 'UNPAID').toUpperCase(),
                         updatedAt: new Date().toISOString()
                     });
@@ -1152,10 +1305,15 @@ function importFullData(input) {
     reader.readAsText(file);
 }
 
+window.mPrintReport = () => {
+    updateReportMouzaHeaders();
+    window.print();
+};
+
 // Global window attachments
 window.addNewConsumer = addNewConsumer;
 window.processExcelFile = processExcelFile;
-window.mClearAll = clearAllBills;
+window.mClearAll = () => clearAllBills(selectedManagementMouza);
 window.downloadMismatches = downloadMismatches;
 window.mUndo = mUndo;
 window.exportFullData = exportFullData;

@@ -641,6 +641,11 @@ html.auth-logged-out #wbAuthSection {
         flex: 0 0 100% !important;
         max-width: 100% !important;
     }
+    .card {
+        border: none !important;
+        box-shadow: none !important;
+        overflow: visible !important;
+    }
     .table-wrapper,
     .table-responsive {
         max-height: none !important;
@@ -789,7 +794,8 @@ html.auth-logged-out #wbAuthSection {
     .report-signature-block .sig-line {
         margin-top: 14px !important;
     }
-    #reportHeader {
+    #reportHeader,
+    #mReportHeader {
         display: block !important;
         text-align: center;
         margin-bottom: 12px;

@@ -22,6 +22,68 @@ class ExtractionEngine {
             .map(y => rows[y].sort((a, b) => a.x - b.x));
     }
 
+    clusterLineColumns(line) {
+        const items = (line || []).filter(el => el.text && el.text.trim().length > 0);
+        if (items.length === 0) return [];
+        const cols = [];
+        let current = items[0].text.trim();
+        let prevEnd = items[0].x + (items[0].w || 0);
+
+        for (let i = 1; i < items.length; i++) {
+            const it = items[i];
+            const prev = items[i - 1];
+            const gap = it.x - prevEnd;
+            const isNewCol = (prev.w > 0) ? (gap > 16) : ((it.x - prev.x) > 60);
+            if (isNewCol) {
+                cols.push(current.replace(/\s+/g, ' ').trim());
+                current = it.text.trim();
+            } else {
+                current += ' ' + it.text.trim();
+            }
+            prevEnd = Math.max(prevEnd, it.x + (it.w || 0));
+        }
+        if (current) cols.push(current.replace(/\s+/g, ' ').trim());
+        return cols;
+    }
+
+    extractMouza(base) {
+        const maxScan = Math.min(base + 6, this.lines.length - 1);
+        const isSeason = (txt) => /\b(kharif|rabi)\s*\d{4}\b/i.test(txt || '') || /\b(kharif|rabi)\b/i.test(txt || '');
+        const isDate = (txt) => /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test((txt || '').trim());
+
+        // 1. Primary anchor: the 3-column row immediately above the Season Year row (e.g. [Name, District, Mouza])
+        for (let r = base + 2; r <= maxScan; r++) {
+            const cols = this.clusterLineColumns(this.lines[r]);
+            if (cols.some(c => isSeason(c))) {
+                const prevCols = this.clusterLineColumns(this.lines[r - 1]);
+                if (prevCols.length >= 3 && !/^\d+$/.test(prevCols[0]) && !isSeason(prevCols[2]) && !isDate(prevCols[2])) {
+                    return prevCols[2];
+                }
+            }
+        }
+
+        // 2. Secondary anchor: first 3+ column row after base where col 0 is not numeric ID and col 2 is Mouza
+        for (let r = base + 1; r <= maxScan; r++) {
+            const cols = this.clusterLineColumns(this.lines[r]);
+            if (cols.length >= 3 && !/^\d+$/.test(cols[0]) && !isSeason(cols[2]) && !isDate(cols[2])) {
+                return cols[2];
+            }
+        }
+
+        // 3. Fallback: explicit Mouza/Village label if present
+        const mouzaIdx = this.items.findIndex(it =>
+            it.str.includes("موضع") ||
+            it.str.toLowerCase().includes("mouza") ||
+            it.str.toLowerCase().includes("village")
+        );
+        if (mouzaIdx !== -1 && this.items[mouzaIdx + 1]) {
+            const val = this.items[mouzaIdx + 1].str.trim();
+            if (val) return val;
+        }
+
+        return "N/A";
+    }
+
     parse() {
         // 1. Extract 17-digit PSID
         const psidMatch = this.rawText.match(/\b\d{17}\b/) || this.rawText.match(/\d{17}/);
@@ -30,6 +92,9 @@ class ExtractionEngine {
         // 2. Identify base anchor row containing PSID
         let base = this.lines.findIndex(l => l.some(i => i.text.includes(psid)));
         if (base === -1) base = 1;
+
+        // 2b. Extract Mouza name from top header row (3rd column after Name & District)
+        const mouzaName = this.extractMouza(base);
 
         // 3. Extract text elements on left side of bill (Khata, Name, Father)
         const left = [];
@@ -82,6 +147,7 @@ class ExtractionEngine {
             father: fatherName !== "N/A" ? fatherName : (left[2] || "N/A"),
             amount: nums.length >= 2 ? nums[nums.length - 2] : (nums[0] || "0"),
             late: nums.length >= 1 ? nums[nums.length - 1] : "0",
+            mouza: mouzaName || "N/A",
             status: "UNPAID"
         };
     }
@@ -114,6 +180,22 @@ const ExtractionService = {
             const progress = Math.round((i / pdf.numPages) * 100);
             window.dispatchEvent(new CustomEvent('extractionProgress', { detail: progress }));
         }
+
+        // Determine dominant extracted mouza across pages (with filename fallback if none detected)
+        const mouzaCounts = {};
+        results.forEach(r => {
+            if (r.mouza && r.mouza !== "N/A") {
+                mouzaCounts[r.mouza] = (mouzaCounts[r.mouza] || 0) + 1;
+            }
+        });
+        const sortedMouzas = Object.keys(mouzaCounts).sort((a, b) => mouzaCounts[b] - mouzaCounts[a]);
+        const fallbackMouza = sortedMouzas[0] || file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || "General";
+
+        results.forEach(r => {
+            if (!r.mouza || r.mouza === "N/A") {
+                r.mouza = fallbackMouza;
+            }
+        });
 
         return results;
     }

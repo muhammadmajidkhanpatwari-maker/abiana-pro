@@ -12,7 +12,7 @@
 
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=5.3">
+    <link rel="stylesheet" href="css/style.css?v=5.4">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -249,13 +249,16 @@
                         <input type="text" id="tableSearch" class="form-control border-primary" placeholder="تلاش کریں: نام، کھاتہ، PSID یا ولدیت...">
                     </div>
                     
-                    <div class="d-flex flex-wrap gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
                         <button class="btn btn-success btn-sm btn-action px-3 fw-bold" id="exportExcel">📥 Excel</button>
                         <a href="management.html" class="btn btn-primary btn-sm btn-action px-3 fw-bold shadow-sm" id="btnManageStatus">
                             📋 Abiana paid/unpaid status
                         </a>
                         <button class="btn btn-info btn-sm text-white btn-action px-3 fw-bold" id="makeReport">🖨️ Report</button>
                         <button class="btn btn-danger btn-sm btn-action px-3 fw-bold" id="btnClear">🗑️ Clear All</button>
+                        <select id="mouzaFilter" class="form-select form-select-sm border-primary fw-bold shadow-sm" style="width: auto; min-width: 175px;" title="موضع منتخب کریں / Select Mouza">
+                            <option value="all">تمام مواضعات (All Mouzas)</option>
+                        </select>
                     </div>
                 </div>
 
@@ -279,7 +282,8 @@
                 <div class="card-body p-0">
                     <div id="reportHeader" class="d-none p-4 text-center">
                         <h2 class="text-primary fw-bold">Punjab Abiana Collection System</h2>
-                        <p class="fw-bold">Detailed Recovery & Consumer Report | Date: <span id="reportDateDisplay"></span></p>
+                        <h4 id="reportMouzaDisplay" class="fw-bold text-dark mb-1"></h4>
+                        <p class="fw-bold mb-2">Detailed Recovery & Consumer Report | Date: <span id="reportDateDisplay"></span></p>
                         <hr>
                     </div>
 
@@ -288,10 +292,10 @@
                             <thead>
                                 <tr id="tableHeadRow">
                                     <th style="width: 50px;">SR</th>
-                                    <th class="sortable" data-col="psid">PSID Number</th>
-                                    <th class="sortable" data-col="khata">Khata No</th>
                                     <th class="sortable" data-col="name">Consumer Name</th>
                                     <th class="sortable" data-col="father">Father Name</th>
+                                    <th class="sortable" data-col="psid">PSID Number</th>
+                                    <th class="sortable" data-col="khata">Khata No</th>
                                     <th class="sortable" data-col="amount">Within Due</th>
                                     <th class="sortable" data-col="late">After Due</th>
                                     <th class="no-print" style="width: 110px;">Action</th>
@@ -353,8 +357,8 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 <!-- Abiana Pro Application Scripts -->
-<script src="js/extractor.js?v=5.3"></script>
-<script type="module" src="js/app.js?v=5.3"></script>
+<script src="js/extractor.js?v=5.4"></script>
+<script type="module" src="js/app.js?v=5.4"></script>
 
 </body>
 </html>
