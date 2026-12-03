@@ -610,6 +610,18 @@ html.auth-logged-out #wbAuthSection {
         background: white !important;
         color: black !important;
     }
+    html.auth-logged-in #mainNavbar,
+    html.auth-logged-in #wbNavbar,
+    html.auth-logged-in #topBannerAd,
+    html.auth-logged-in #mTopBannerAd,
+    html.auth-logged-in #wbTopBannerAd,
+    html.auth-logged-in #wbBottomBannerAd,
+    #mainNavbar,
+    #wbNavbar,
+    #topBannerAd,
+    #mTopBannerAd,
+    #wbTopBannerAd,
+    #wbBottomBannerAd,
     .no-print, 
     .navbar,
     .navbar-custom, 
@@ -636,15 +648,23 @@ html.auth-logged-out #wbAuthSection {
         width: 100% !important;
         max-width: 100% !important;
     }
+    .row {
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+        --bs-gutter-x: 0 !important;
+    }
     .col-md-9, .col-md-3, .col-12 {
         width: 100% !important;
         flex: 0 0 100% !important;
         max-width: 100% !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
     }
     .card {
         border: none !important;
         box-shadow: none !important;
         overflow: visible !important;
+        margin: 0 !important;
     }
     .table-wrapper,
     .table-responsive {
@@ -653,20 +673,41 @@ html.auth-logged-out #wbAuthSection {
         border: none !important;
         box-shadow: none !important;
         width: 100% !important;
+        max-width: 100% !important;
     }
     table {
         width: 100% !important;
+        max-width: 100% !important;
         border-collapse: collapse !important;
     }
+    thead {
+        display: table-header-group;
+    }
     th, td {
-        padding: 3px 4px !important;
-        font-size: 8pt !important;
+        padding: 3px 3px !important;
+        font-size: 7.5pt !important;
         border: 1px solid #333 !important;
         color: black !important;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
     }
     thead th {
+        position: static !important;
+        white-space: normal !important;
         background: #e9ecef !important;
         color: black !important;
+    }
+    #mainTable th:nth-child(4),
+    #mainTable td:nth-child(4),
+    #mAppSection .table-wrapper th:nth-child(4),
+    #mAppSection .table-wrapper td:nth-child(4) {
+        white-space: nowrap !important;
+        font-size: 7pt !important;
+    }
+    .badge-paid,
+    .badge-unpaid {
+        padding: 1px 6px !important;
+        font-size: 7pt !important;
     }
     /* Official Recovery Report 1-Page A4 Print Fit */
     .official-report-card,

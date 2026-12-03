@@ -1568,7 +1568,7 @@ function renderManagementTable(data) {
             <td>${item.father || ''}</td>
             <td class="small">${item.psid || ''}</td>
             <td class="fw-bold">${item.khata || ''}</td>
-            <td class="text-primary fw-bold">PKR ${item.amount || '0'}</td>
+            <td class="text-primary fw-bold">${item.amount || '0'}</td>
             <td><span class="${badge}">${st}</span></td>
             <td class="no-print">
                 <button class="btn btn-sm btn-outline-danger border-0 py-0 px-2 fw-bold" title="Delete" onclick="window.mDeleteRow('${item.id || ''}', ${i})">×</button>
