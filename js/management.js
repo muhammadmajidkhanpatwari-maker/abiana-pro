@@ -63,6 +63,247 @@ let authMode = 'login';
 let mMismatchList = [];
 let selectedExtractorMouza = 'all';
 let selectedManagementMouza = 'all';
+let selectedPatwariLang = (localStorage.getItem('abiana_patwari_lang') === 'urdu') ? 'urdu' : 'eng';
+let urduTranslationCache = {};
+let urduTranslationGen = 0;
+let urduTranslationInFlight = false;
+let urduTranslationPending = false;
+
+function getUserUrduCacheKey(uid) {
+    return uid ? `abiana_u_${uid}_urdu_cache` : null;
+}
+
+function loadUserUrduCache(uid) {
+    urduTranslationCache = {};
+    const key = getUserUrduCacheKey(uid);
+    if (!key) return;
+    try {
+        const raw = localStorage.getItem(key);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') urduTranslationCache = parsed;
+        }
+    } catch (e) {}
+}
+
+function saveUserUrduCache(uid) {
+    const key = getUserUrduCacheKey(uid || activeUid);
+    if (!key) return;
+    try {
+        localStorage.setItem(key, JSON.stringify(urduTranslationCache));
+    } catch (e) {}
+}
+
+function normalizeTranslationKey(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+function isUrduScriptText(text) {
+    const s = normalizeTranslationKey(text);
+    return /[\u0600-\u06FF]/.test(s) && !/[A-Za-z]/.test(s);
+}
+
+function expandPatwariAbbreviations(rawText) {
+    let s = normalizeTranslationKey(rawText);
+    if (!s) return '';
+    s = s.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+    s = s.replace(/\bW\s*\/\s*O\b/gi, 'Wife of');
+    s = s.replace(/\bWo\b/gi, 'Wife of');
+    s = s.replace(/\bWd\s*\/\s*O\b/gi, 'Widow of');
+    s = s.replace(/\bWdo\b/gi, 'Widow of');
+    s = s.replace(/\bD\s*\/\s*O\b/gi, 'Daughter of');
+    s = s.replace(/\bDo\b/gi, 'Daughter of');
+    s = s.replace(/\bS\s*\/\s*O\b/gi, 'Son of');
+    s = s.replace(/\bSo\b/gi, 'Son of');
+    s = s.replace(/\b(M|Mohd|Md|Muhd|Mhd)\b/gi, 'Muhammad');
+    s = s.replace(/\b(Gh|Ghlm)\b/gi, 'Ghulam');
+    s = s.replace(/\bMst\b/gi, 'Musamat');
+    s = s.replace(/\bBb\b/gi, 'Bibi');
+    s = s.replace(/\bAhmd\b/gi, 'Ahmad');
+    s = s.replace(/\bHuss\b/gi, 'Hussain');
+    s = s.replace(/\bHsn\b/gi, 'Hassan');
+    s = s.replace(/\bBux\b/gi, 'Bakhsh');
+    s = s.replace(/\bRehm\b/gi, 'Rehman');
+    s = s.replace(/\bKhl\b/gi, 'Khaliq');
+    s = s.replace(/\bEtc\b/gi, 'etc');
+    return s.replace(/\s+/g, ' ').trim();
+}
+
+const URDU_WORD_DICTIONARY = {
+    'muhammad': 'محمد', 'mohammad': 'محمد', 'mahmood': 'محمود', 'mehmood': 'محمود',
+    'ahmad': 'احمد', 'ahmed': 'احمد', 'ali': 'علی', 'hussain': 'حسین', 'husain': 'حسین',
+    'hassan': 'حسن', 'hasan': 'حسن', 'ghulam': 'غلام', 'abdul': 'عبدال', 'allah': 'اللہ',
+    'rasheed': 'رشید', 'rashid': 'رشید', 'ramzan': 'رمضان', 'arshad': 'ارشد', 'ashraf': 'اشرف',
+    'akbar': 'اکبر', 'akber': 'اکبر', 'abbas': 'عباس', 'iqbal': 'اقبال', 'irshad': 'ارشاد',
+    'rasool': 'رسول', 'rasul': 'رسول', 'bakhsh': 'بخش', 'sadiq': 'صادق', 'sadeeq': 'صادق',
+    'saddique': 'صدیق', 'shafi': 'شفیع', 'shafiq': 'شفیق', 'farooq': 'فاروق', 'tariq': 'طارق',
+    'sajjad': 'سجاد', 'sajad': 'سجاد', 'altaf': 'الطاف', 'nawaz': 'نواز', 'sarwar': 'سرور',
+    'sarwer': 'سرور', 'mushtaq': 'مشتاق', 'mulazim': 'ملازم', 'faqeer': 'فقیر', 'faqir': 'فقیر',
+    'shehzada': 'شہزادہ', 'shahzada': 'شہزادہ', 'khaliq': 'خالق', 'aziz': 'عزیز', 'yousaf': 'یوسف',
+    'yousef': 'یوسف', 'yousuf': 'یوسف', 'imran': 'عمران', 'kamran': 'کامران', 'zafar': 'ظفر',
+    'zaffar': 'ظفر', 'imtiaz': 'امتیاز', 'imteyaz': 'امتیاز', 'naeem': 'نعیم', 'ullah': 'اللہ',
+    'wahid': 'واحد', 'faiz': 'فیض', 'peer': 'پیر', 'pir': 'پیر', 'saeed': 'سعید', 'saheed': 'سعید',
+    'muneer': 'منیر', 'munir': 'منیر', 'rana': 'رانا', 'mai': 'مائی', 'bibi': 'بی بی',
+    'musamat': 'مسمات', 'ruqiya': 'رقیہ', 'ruqaiya': 'رقیہ', 'razia': 'رضیہ', 'hajran': 'ہاجراں',
+    'majeed': 'مجید', 'majid': 'مجید', 'khalid': 'خالد', 'zahid': 'زاہد', 'shahid': 'شاہد',
+    'wife': 'زوجہ', 'daughter': 'دختر', 'son': 'ولد', 'widow': 'بیوہ', 'of': '', 'etc': 'وغیرہ',
+    'sipra': 'سپرا', 'chandia': 'چانڈیہ', 'noon': 'نون', 'non': 'نون', 'ranujh': 'رانوجھ',
+    'hanjra': 'ہنجرا', 'machi': 'ماچھی', 'kharl': 'کھرل', 'pitafi': 'پتافی', 'patafi': 'پتافی',
+    'verar': 'ویرڑ', 'bakhar': 'بکھر'
+};
+
+function transliterateWordFallback(word) {
+    if (!word) return '';
+    const lower = word.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(URDU_WORD_DICTIONARY, lower)) {
+        return URDU_WORD_DICTIONARY[lower];
+    }
+    if (!/[a-zA-Z]/.test(word)) return word;
+    let out = '';
+    for (let i = 0; i < lower.length; i++) {
+        const two = lower.slice(i, i + 2);
+        const ch = lower[i];
+        if (two === 'sh') { out += 'ش'; i++; continue; }
+        if (two === 'ch') { out += 'چ'; i++; continue; }
+        if (two === 'kh') { out += 'خ'; i++; continue; }
+        if (two === 'gh') { out += 'غ'; i++; continue; }
+        if (two === 'th') { out += 'تھ'; i++; continue; }
+        if (two === 'ph') { out += 'ف'; i++; continue; }
+        if (two === 'dh') { out += 'دھ'; i++; continue; }
+        if (two === 'bh') { out += 'بھ'; i++; continue; }
+        if (two === 'ee' || two === 'ea' || two === 'ai' || two === 'ay') { out += 'ی'; i++; continue; }
+        if (two === 'oo' || two === 'ou') { out += 'و'; i++; continue; }
+        if (two === 'aa') { out += 'ا'; i++; continue; }
+        const map = { a: 'ا', b: 'ب', c: 'ک', d: 'د', e: i === 0 ? 'ا' : 'ی', f: 'ف', g: 'گ', h: 'ہ', i: i === 0 ? 'ا' : 'ی', j: 'ج', k: 'ک', l: 'ل', m: 'م', n: 'ن', o: 'و', p: 'پ', q: 'ق', r: 'ر', s: 'س', t: 'ت', u: i === 0 ? 'ع' : 'و', v: 'و', w: 'و', x: 'کس', y: 'ی', z: 'ز' };
+        out += map[ch] || ch;
+    }
+    return out;
+}
+
+function fallbackToUrduName(rawText) {
+    const expanded = expandPatwariAbbreviations(rawText);
+    if (!expanded) return '';
+    if (isUrduScriptText(expanded)) return expanded;
+    return expanded.split(/\s+/).map(w => transliterateWordFallback(w)).filter(Boolean).join(' ').replace(/عبدال\s+/g, 'عبدال').trim() || expanded;
+}
+
+function cleanTranslatedUrduOutput(text) {
+    return String(text || '').replace(/[۔.]+$/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function getCachedUrduOnly(rawText) {
+    const key = normalizeTranslationKey(rawText);
+    if (!key || key === 'N/A' || key === '-') return '';
+    if (isUrduScriptText(key)) return key;
+    return urduTranslationCache[key] || '';
+}
+
+function getDisplayUrdu(rawText) {
+    const key = normalizeTranslationKey(rawText);
+    if (!key) return '';
+    if (key === 'N/A' || key === '-') return key;
+    if (isUrduScriptText(key)) return key;
+    if (urduTranslationCache[key]) return urduTranslationCache[key];
+    return fallbackToUrduName(key);
+}
+
+async function fetchGoogleTranslateBatch(lines) {
+    if (!lines || lines.length === 0) return [];
+    const prepared = lines.map(line => expandPatwariAbbreviations(line) || line);
+    const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=ur&dt=t&q=${encodeURIComponent(prepared.join('\n'))}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Translate HTTP ${res.status}`);
+    const data = await res.json();
+    let translatedWhole = '';
+    if (Array.isArray(data) && Array.isArray(data[0])) {
+        translatedWhole = data[0].map(seg => (seg && seg[0]) ? seg[0] : '').join('');
+    }
+    const outLines = translatedWhole.split('\n').map(cleanTranslatedUrduOutput);
+    if (outLines.length === lines.length) return outLines;
+    if (lines.length === 1) return [cleanTranslatedUrduOutput(translatedWhole) || fallbackToUrduName(lines[0])];
+    const mid = Math.ceil(lines.length / 2);
+    return (await fetchGoogleTranslateBatch(lines.slice(0, mid))).concat(await fetchGoogleTranslateBatch(lines.slice(mid)));
+}
+
+async function translatePatwariNamesInBackground() {
+    if (selectedPatwariLang !== 'urdu' || !billData || billData.length === 0) return;
+    const myGen = urduTranslationGen;
+    const isMgmt = !!document.getElementById('mTableBody');
+    const priorityScope = isMgmt ? selectedManagementMouza : selectedExtractorMouza;
+
+    const seen = new Set();
+    const uncached = [];
+    const addCandidate = (val) => {
+        const key = normalizeTranslationKey(val);
+        if (!key || key === 'N/A' || key === '-' || seen.has(key)) return;
+        if (isUrduScriptText(key) || !/[A-Za-z]/.test(key) || urduTranslationCache[key]) return;
+        seen.add(key);
+        uncached.push(key);
+    };
+
+    const orderedBills = (priorityScope && priorityScope !== 'all')
+        ? billData.filter(b => getBillMouza(b) === priorityScope).concat(billData.filter(b => getBillMouza(b) !== priorityScope))
+        : billData;
+
+    orderedBills.forEach(b => {
+        addCandidate(b.mouza);
+        addCandidate(b.name);
+        addCandidate(b.father);
+    });
+
+    if (uncached.length === 0) return;
+    if (urduTranslationInFlight) { urduTranslationPending = true; return; }
+
+    urduTranslationInFlight = true;
+    urduTranslationPending = false;
+    try {
+        const chunks = [];
+        let current = [];
+        let charCount = 0;
+        for (const item of uncached) {
+            const len = expandPatwariAbbreviations(item).length + 1;
+            if (current.length >= 25 || (current.length > 0 && charCount + len > 1300)) {
+                chunks.push(current);
+                current = [];
+                charCount = 0;
+            }
+            current.push(item);
+            charCount += len;
+        }
+        if (current.length > 0) chunks.push(current);
+
+        let idx = 0;
+        const worker = async () => {
+            while (idx < chunks.length) {
+                if (myGen !== urduTranslationGen || selectedPatwariLang !== 'urdu') return;
+                const batch = chunks[idx++];
+                try {
+                    const translated = await fetchGoogleTranslateBatch(batch);
+                    if (myGen !== urduTranslationGen) return;
+                    let changed = false;
+                    batch.forEach((origKey, bIdx) => {
+                        const out = cleanTranslatedUrduOutput(translated[bIdx]);
+                        if (out) { urduTranslationCache[origKey] = out; changed = true; }
+                    });
+                    if (changed && selectedPatwariLang === 'urdu' && myGen === urduTranslationGen) {
+                        saveUserUrduCache(activeUid);
+                        populateMouzaDropdowns();
+                        renderCurrentPageTable(billData);
+                    }
+                } catch (err) {
+                    console.warn("Urdu batch translation fallback:", err);
+                }
+            }
+        };
+        await Promise.all([worker(), worker()]);
+    } finally {
+        urduTranslationInFlight = false;
+        if (urduTranslationPending && selectedPatwariLang === 'urdu' && myGen === urduTranslationGen) {
+            urduTranslationPending = false;
+            translatePatwariNamesInBackground();
+        }
+    }
+}
 
 function getBillMouza(bill) {
     const m = bill && bill.mouza ? String(bill.mouza).trim() : '';
@@ -80,16 +321,18 @@ function getUniqueMouzas(data) {
 
 function populateMouzaDropdowns() {
     const mouzas = getUniqueMouzas(billData);
+    const isUrdu = (selectedPatwariLang === 'urdu');
     const extSelect = document.getElementById('mouzaFilter');
     if (extSelect) {
         if (selectedExtractorMouza !== 'all' && !mouzas.includes(selectedExtractorMouza)) {
             selectedExtractorMouza = 'all';
         }
-        extSelect.innerHTML = `<option value="all">تمام مواضعات (All Mouzas - ${billData.length})</option>` +
+        extSelect.innerHTML = `<option value="all">${isUrdu ? `تمام مواضعات (${billData.length})` : `تمام مواضعات (All Mouzas - ${billData.length})`}</option>` +
             mouzas.map(m => {
                 const count = billData.filter(b => getBillMouza(b) === m).length;
                 const safeVal = m.replace(/"/g, '&quot;');
-                return `<option value="${safeVal}">${m} (${count})</option>`;
+                const label = isUrdu ? getDisplayUrdu(m) : m;
+                return `<option value="${safeVal}">${label} (${count})</option>`;
             }).join('');
         extSelect.value = selectedExtractorMouza;
     }
@@ -99,11 +342,12 @@ function populateMouzaDropdowns() {
         if (selectedManagementMouza !== 'all' && !mouzas.includes(selectedManagementMouza)) {
             selectedManagementMouza = 'all';
         }
-        mgmtSelect.innerHTML = `<option value="all">تمام مواضعات (All Mouzas - ${billData.length})</option>` +
+        mgmtSelect.innerHTML = `<option value="all">${isUrdu ? `تمام مواضعات (${billData.length})` : `تمام مواضعات (All Mouzas - ${billData.length})`}</option>` +
             mouzas.map(m => {
                 const count = billData.filter(b => getBillMouza(b) === m).length;
                 const safeVal = m.replace(/"/g, '&quot;');
-                return `<option value="${safeVal}">${m} (${count})</option>`;
+                const label = isUrdu ? getDisplayUrdu(m) : m;
+                return `<option value="${safeVal}">${label} (${count})</option>`;
             }).join('');
         mgmtSelect.value = selectedManagementMouza;
     }
@@ -121,10 +365,13 @@ function getFilteredExtractorBills() {
     if (!term) return scoped;
     return scoped.filter(b =>
         (b.name && b.name.toLowerCase().includes(term)) ||
+        (b.name && getCachedUrduOnly(b.name).toLowerCase().includes(term)) ||
         (b.khata && String(b.khata).toLowerCase().includes(term)) ||
         (b.psid && String(b.psid).includes(term)) ||
         (b.father && b.father.toLowerCase().includes(term)) ||
-        (b.mouza && String(b.mouza).toLowerCase().includes(term))
+        (b.father && getCachedUrduOnly(b.father).toLowerCase().includes(term)) ||
+        (b.mouza && String(b.mouza).toLowerCase().includes(term)) ||
+        (b.mouza && getCachedUrduOnly(b.mouza).toLowerCase().includes(term))
     );
 }
 
@@ -146,10 +393,13 @@ function getFilteredManagementBills() {
         if (!term) return true;
         return (
             (b.name && b.name.toLowerCase().includes(term)) ||
+            (b.name && getCachedUrduOnly(b.name).toLowerCase().includes(term)) ||
             (b.father && b.father.toLowerCase().includes(term)) ||
+            (b.father && getCachedUrduOnly(b.father).toLowerCase().includes(term)) ||
             (b.psid && String(b.psid).toLowerCase().includes(term)) ||
             (b.khata && String(b.khata).toLowerCase().includes(term)) ||
-            (b.mouza && String(b.mouza).toLowerCase().includes(term))
+            (b.mouza && String(b.mouza).toLowerCase().includes(term)) ||
+            (b.mouza && getCachedUrduOnly(b.mouza).toLowerCase().includes(term))
         );
     });
 }
@@ -181,6 +431,10 @@ function unsubscribeMgmtBills() {
 
 function resetMgmtSessionState() {
     unsubscribeMgmtBills();
+    urduTranslationGen++;
+    urduTranslationInFlight = false;
+    urduTranslationPending = false;
+    urduTranslationCache = {};
     billData = [];
     historyStack = [];
     redoStack = [];
@@ -195,19 +449,89 @@ function resetMgmtSessionState() {
 
 // Column definitions for Extractor table (New Order: SR, Consumer Name, Father Name, PSID, Khata, Within, After, Action)
 const columns = [
-    { id: 'name', label: 'Consumer Name', index: 2, visible: true },
-    { id: 'father', label: 'Father Name', index: 3, visible: true },
-    { id: 'psid', label: 'PSID', index: 4, visible: true },
-    { id: 'khata', label: 'Khata', index: 5, visible: true },
-    { id: 'amount', label: 'Within', index: 6, visible: true },
-    { id: 'late', label: 'After', index: 7, visible: true }
+    { id: 'name', label: 'Consumer Name', urduLabel: 'نام کھاتہ دار', index: 2, visible: true },
+    { id: 'father', label: 'Father Name', urduLabel: 'ولدیت', index: 3, visible: true },
+    { id: 'psid', label: 'PSID', urduLabel: 'PSID نمبر', index: 4, visible: true },
+    { id: 'khata', label: 'Khata', urduLabel: 'کھاتہ نمبر', index: 5, visible: true },
+    { id: 'amount', label: 'Within', urduLabel: 'مقررہ تاریخ تک', index: 6, visible: true },
+    { id: 'late', label: 'After', urduLabel: 'بعد از تاریخ', index: 7, visible: true }
 ];
+
+function applyPatwariLanguageUI() {
+    const isUrdu = (selectedPatwariLang === 'urdu');
+
+    const langFilter = document.getElementById('langFilter');
+    if (langFilter) langFilter.value = selectedPatwariLang;
+    const mLangFilter = document.getElementById('mLangFilter');
+    if (mLangFilter) mLangFilter.value = selectedPatwariLang;
+
+    const extWrapper = document.getElementById('extractorTableWrapper');
+    const mainTable = document.getElementById('mainTable');
+    const reportHeader = document.getElementById('reportHeader');
+    if (extWrapper) {
+        extWrapper.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+        extWrapper.classList.toggle('rtl-table-mode', isUrdu);
+    }
+    if (mainTable) {
+        mainTable.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+        mainTable.classList.toggle('rtl-table-mode', isUrdu);
+    }
+    if (reportHeader) reportHeader.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+
+    const tableHeadRow = document.getElementById('tableHeadRow');
+    if (tableHeadRow) {
+        const ths = tableHeadRow.querySelectorAll('th');
+        const extLabels = isUrdu
+            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'مقررہ تاریخ تک', 'بعد از تاریخ', 'اسٹیٹس / ایکشن']
+            : ['SR', 'Consumer Name', 'Father Name', 'PSID Number', 'Khata No', 'Within Due', 'After Due', 'Action'];
+        ths.forEach((th, idx) => {
+            if (extLabels[idx]) th.innerText = extLabels[idx];
+        });
+    }
+
+    const mgmtWrapper = document.getElementById('mgmtTableWrapper');
+    const mTable = document.getElementById('mTable');
+    const mReportHeader = document.getElementById('mReportHeader');
+    if (mgmtWrapper) {
+        mgmtWrapper.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+        mgmtWrapper.classList.toggle('rtl-table-mode', isUrdu);
+    }
+    if (mTable) {
+        mTable.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+        mTable.classList.toggle('rtl-table-mode', isUrdu);
+    }
+    if (mReportHeader) mReportHeader.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+
+    const mTableHeadRow = document.getElementById('mTableHeadRow');
+    if (mTableHeadRow) {
+        const ths = mTableHeadRow.querySelectorAll('th');
+        const mgmtLabels = isUrdu
+            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'رقم', 'اسٹیٹس', 'ایکشن']
+            : ['SR', 'Consumer Name', 'Father Name', 'PSID', 'Khata', 'Amount', 'Status', 'Action'];
+        ths.forEach((th, idx) => {
+            if (mgmtLabels[idx]) th.innerText = mgmtLabels[idx];
+        });
+    }
+
+    const colToggles = document.getElementById('columnToggles');
+    if (colToggles) {
+        if (colToggles.children.length === 0) {
+            renderColumnToggles();
+        } else {
+            columns.forEach(c => {
+                const lbl = colToggles.querySelector(`label[for="chk_${c.id}"]`);
+                if (lbl) lbl.innerText = isUrdu ? c.urduLabel : c.label;
+            });
+        }
+    }
+}
 
 // ==========================================================================
 // LIFECYCLE INITIALIZATION
 // ==========================================================================
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
+    applyPatwariLanguageUI();
     setupAuth();
 
     // Check which page is currently loaded
@@ -364,6 +688,7 @@ function setupAuth() {
             }
             activeUid = user.uid;
             currentUser = user;
+            loadUserUrduCache(user.uid);
             if (userEmailDisplay) userEmailDisplay.innerText = user.email;
             if (btnLogout) btnLogout.classList.remove('d-none');
             if (authSection) authSection.classList.add('d-none');
@@ -459,6 +784,7 @@ function loadBillsFromFirestore(uid) {
         recordHistorySnapshot();
         populateMouzaDropdowns();
         renderCurrentPageTable(billData);
+        if (selectedPatwariLang === 'urdu') translatePatwariNamesInBackground();
         setCloudStatus("Cloud Synced 🟢");
     }, (err) => {
         console.error("Firestore Load Error:", err);
@@ -614,26 +940,51 @@ function renderCurrentPageTable(data) {
 }
 
 function updateReportMouzaHeaders() {
+    const isUrdu = (selectedPatwariLang === 'urdu');
+
+    const reportMainTitle = document.getElementById('reportMainTitle');
+    const reportSubTitlePrefix = document.getElementById('reportSubTitlePrefix');
+    if (reportMainTitle) reportMainTitle.innerText = isUrdu ? 'پنجاب ابیانہ کلیکشن سسٹم' : 'Punjab Abiana Collection System';
+    if (reportSubTitlePrefix) reportSubTitlePrefix.innerText = isUrdu ? 'تفصیلی ریکوری و کھاتہ داران رپورٹ | تاریخ:' : 'Detailed Recovery & Consumer Report | Date:';
+
     const reportMouzaDisplay = document.getElementById('reportMouzaDisplay');
     const reportDateDisplay = document.getElementById('reportDateDisplay');
     if (reportDateDisplay) reportDateDisplay.innerText = new Date().toLocaleDateString('en-GB');
     if (reportMouzaDisplay) {
         if (selectedExtractorMouza && selectedExtractorMouza !== 'all') {
-            reportMouzaDisplay.innerText = `موضع / Mouza: ${selectedExtractorMouza}`;
+            const mText = isUrdu ? getDisplayUrdu(selectedExtractorMouza) : selectedExtractorMouza;
+            reportMouzaDisplay.innerText = isUrdu ? `موضع: ${mText}` : `موضع / Mouza: ${mText}`;
         } else {
             const uniqueM = getUniqueMouzas(billData);
-            reportMouzaDisplay.innerText = uniqueM.length === 1 ? `موضع / Mouza: ${uniqueM[0]}` : (uniqueM.length > 1 ? `تمام مواضعات / All Mouzas (${uniqueM.length})` : '');
+            if (uniqueM.length === 1) {
+                const mText = isUrdu ? getDisplayUrdu(uniqueM[0]) : uniqueM[0];
+                reportMouzaDisplay.innerText = isUrdu ? `موضع: ${mText}` : `موضع / Mouza: ${mText}`;
+            } else {
+                reportMouzaDisplay.innerText = uniqueM.length > 1 ? (isUrdu ? `تمام مواضعات (${uniqueM.length})` : `تمام مواضعات / All Mouzas (${uniqueM.length})`) : '';
+            }
         }
     }
+
+    const mReportMainTitle = document.getElementById('mReportMainTitle');
+    const mReportSubTitlePrefix = document.getElementById('mReportSubTitlePrefix');
+    if (mReportMainTitle) mReportMainTitle.innerText = isUrdu ? 'پنجاب ابیانہ کلیکشن سسٹم' : 'Punjab Abiana Collection System';
+    if (mReportSubTitlePrefix) mReportSubTitlePrefix.innerText = isUrdu ? 'کھاتہ اسٹیٹس و ریکوری رپورٹ | تاریخ:' : 'Khata Status & Recovery Report | Date:';
+
     const mReportMouzaDisplay = document.getElementById('mReportMouzaDisplay');
     const mReportDateDisplay = document.getElementById('mReportDateDisplay');
     if (mReportDateDisplay) mReportDateDisplay.innerText = new Date().toLocaleDateString('en-GB');
     if (mReportMouzaDisplay) {
         if (selectedManagementMouza && selectedManagementMouza !== 'all') {
-            mReportMouzaDisplay.innerText = `موضع / Mouza: ${selectedManagementMouza}`;
+            const mText = isUrdu ? getDisplayUrdu(selectedManagementMouza) : selectedManagementMouza;
+            mReportMouzaDisplay.innerText = isUrdu ? `موضع: ${mText}` : `موضع / Mouza: ${mText}`;
         } else {
             const uniqueM = getUniqueMouzas(billData);
-            mReportMouzaDisplay.innerText = uniqueM.length === 1 ? `موضع / Mouza: ${uniqueM[0]}` : (uniqueM.length > 1 ? `تمام مواضعات / All Mouzas (${uniqueM.length})` : '');
+            if (uniqueM.length === 1) {
+                const mText = isUrdu ? getDisplayUrdu(uniqueM[0]) : uniqueM[0];
+                mReportMouzaDisplay.innerText = isUrdu ? `موضع: ${mText}` : `موضع / Mouza: ${mText}`;
+            } else {
+                mReportMouzaDisplay.innerText = uniqueM.length > 1 ? (isUrdu ? `تمام مواضعات (${uniqueM.length})` : `تمام مواضعات / All Mouzas (${uniqueM.length})`) : '';
+            }
         }
     }
 }
@@ -653,12 +1004,14 @@ function setupExtractorPage() {
     const progressBar = mainProgress ? mainProgress.querySelector('.progress-bar') : null;
     const tableSearch = document.getElementById('tableSearch');
     const mouzaFilter = document.getElementById('mouzaFilter');
+    const langFilter = document.getElementById('langFilter');
     const exportExcel = document.getElementById('exportExcel');
     const makeReport = document.getElementById('makeReport');
     const btnClear = document.getElementById('btnClear');
     const btnUndo = document.getElementById('btnUndo');
     const btnRedo = document.getElementById('btnRedo');
 
+    applyPatwariLanguageUI();
     renderColumnToggles();
 
     if (dropZone && pdfInput) {
@@ -728,6 +1081,19 @@ function setupExtractorPage() {
         mouzaFilter.onchange = (e) => {
             selectedExtractorMouza = e.target.value || 'all';
             renderExtractorTable(getFilteredExtractorBills());
+            if (selectedPatwariLang === 'urdu') translatePatwariNamesInBackground();
+        };
+    }
+
+    if (langFilter) {
+        langFilter.value = selectedPatwariLang;
+        langFilter.onchange = (e) => {
+            selectedPatwariLang = (e.target.value === 'urdu') ? 'urdu' : 'eng';
+            localStorage.setItem('abiana_patwari_lang', selectedPatwariLang);
+            applyPatwariLanguageUI();
+            populateMouzaDropdowns();
+            renderExtractorTable(getFilteredExtractorBills());
+            if (selectedPatwariLang === 'urdu') translatePatwariNamesInBackground();
         };
     }
 
@@ -782,6 +1148,7 @@ function setupExtractorPage() {
             }
 
             const ws = XLSX.utils.aoa_to_sheet(excelData);
+            if (selectedPatwariLang === 'urdu') ws['!views'] = [{ RTL: true }];
             const wb = XLSX.utils.book_new();
             XLSX.utils.book_append_sheet(wb, ws, "AbianaData");
             XLSX.writeFile(wb, `Abiana_Sheet_${Date.now()}.xlsx`);
@@ -831,6 +1198,7 @@ function renderExtractorTable(data) {
     if (!tableBody) return;
     tableBody.innerHTML = '';
 
+    applyPatwariLanguageUI();
     updateReportMouzaHeaders();
 
     if (!data || data.length === 0) {
@@ -846,21 +1214,27 @@ function renderExtractorTable(data) {
         return;
     }
 
+    const isUrdu = (selectedPatwariLang === 'urdu');
+
     data.forEach((b, i) => {
         const tr = document.createElement('tr');
         const st = (b.status || 'UNPAID').toUpperCase();
         const badgeClass = (st === 'PAID') ? 'badge-paid' : 'badge-unpaid';
+        const statusLabel = isUrdu ? (st === 'PAID' ? 'ادا شدہ' : 'غیر ادا شدہ') : st;
+        const displayName = isUrdu ? getDisplayUrdu(b.name || '') : (b.name || '');
+        const displayFather = isUrdu ? getDisplayUrdu(b.father || '') : (b.father || '');
+        const psidHtml = isUrdu ? `<span class="psid-ltr">${b.psid || ''}</span>` : (b.psid || '');
 
         tr.innerHTML = `
             <td>${i + 1}</td>
-            <td contenteditable="true" class="edit-cell fw-bold" data-id="${b.id || ''}" data-key="name">${b.name || ''}</td>
-            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="father">${b.father || ''}</td>
-            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="psid">${b.psid || ''}</td>
+            <td contenteditable="true" class="edit-cell fw-bold" data-id="${b.id || ''}" data-key="name">${displayName}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="father">${displayFather}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="psid">${psidHtml}</td>
             <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="khata">${b.khata || ''}</td>
             <td contenteditable="true" class="edit-cell text-primary fw-bold" data-id="${b.id || ''}" data-key="amount">${b.amount || '0'}</td>
             <td contenteditable="true" class="edit-cell text-danger fw-bold" data-id="${b.id || ''}" data-key="late">${b.late || '0'}</td>
             <td class="no-print">
-                <span class="${badgeClass} me-1">${st}</span>
+                <span class="${badgeClass} me-1">${statusLabel}</span>
                 <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1" title="Delete" onclick="window.appDeleteRow('${b.id || ''}', ${i})">×</button>
             </td>
         `;
@@ -868,11 +1242,16 @@ function renderExtractorTable(data) {
     });
 
     document.querySelectorAll('#tableBody .edit-cell').forEach(cell => {
+        cell.dataset.initial = cell.innerText.trim();
         cell.onblur = (e) => {
             const docId = e.target.dataset.id;
             const key = e.target.dataset.key;
             const val = e.target.innerText.trim();
-            if (docId) updateBillCell(docId, key, val);
+            const initial = (e.target.dataset.initial || '').trim();
+            if (docId && val !== initial) {
+                e.target.dataset.initial = val;
+                updateBillCell(docId, key, val);
+            }
         };
         cell.onkeydown = (e) => {
             if (e.key === 'Enter') {
@@ -917,11 +1296,12 @@ function updateDashboard() {
 function renderColumnToggles() {
     const colToggles = document.getElementById('columnToggles');
     if (!colToggles) return;
+    const isUrdu = (selectedPatwariLang === 'urdu');
     colToggles.innerHTML = columns.map(c => `
         <div class="col-6 mb-1">
             <div class="form-check small">
                 <input class="form-check-input col-chk" type="checkbox" id="chk_${c.id}" data-id="${c.id}" ${c.visible ? 'checked' : ''}>
-                <label class="form-check-label" for="chk_${c.id}">${c.label}</label>
+                <label class="form-check-label" for="chk_${c.id}">${isUrdu ? c.urduLabel : c.label}</label>
             </div>
         </div>
     `).join('');
@@ -968,7 +1348,10 @@ function setupManagementPage() {
     const btnProcessExcel = document.getElementById('btnProcessExcel');
     const mSearchInput = document.getElementById('mSearchInput');
     const mMouzaFilter = document.getElementById('mMouzaFilter');
+    const mLangFilter = document.getElementById('mLangFilter');
     const mStatusFilter = document.getElementById('mStatusFilter');
+
+    applyPatwariLanguageUI();
 
     if (btnProcessExcel) btnProcessExcel.onclick = processExcelFile;
     if (mSearchInput) mSearchInput.oninput = mFilter;
@@ -977,6 +1360,18 @@ function setupManagementPage() {
         mMouzaFilter.onchange = (e) => {
             selectedManagementMouza = e.target.value || 'all';
             mFilter();
+            if (selectedPatwariLang === 'urdu') translatePatwariNamesInBackground();
+        };
+    }
+    if (mLangFilter) {
+        mLangFilter.value = selectedPatwariLang;
+        mLangFilter.onchange = (e) => {
+            selectedPatwariLang = (e.target.value === 'urdu') ? 'urdu' : 'eng';
+            localStorage.setItem('abiana_patwari_lang', selectedPatwariLang);
+            applyPatwariLanguageUI();
+            populateMouzaDropdowns();
+            mFilter();
+            if (selectedPatwariLang === 'urdu') translatePatwariNamesInBackground();
         };
     }
 }
@@ -1138,6 +1533,7 @@ function renderManagementTable(data) {
     if (!mTableBody) return;
     mTableBody.innerHTML = '';
 
+    applyPatwariLanguageUI();
     updateReportMouzaHeaders();
 
     if (!data || data.length === 0) {
@@ -1153,20 +1549,26 @@ function renderManagementTable(data) {
         return;
     }
 
+    const isUrdu = (selectedPatwariLang === 'urdu');
+
     data.forEach((item, i) => {
         const tr = document.createElement('tr');
         const st = (item.status || 'UNPAID').toUpperCase();
         tr.setAttribute('data-paid', st.toLowerCase());
         const badge = (st === 'PAID') ? 'badge-paid' : 'badge-unpaid';
+        const statusLabel = isUrdu ? (st === 'PAID' ? 'ادا شدہ' : 'غیر ادا شدہ') : st;
+        const displayName = isUrdu ? getDisplayUrdu(item.name || '') : (item.name || '');
+        const displayFather = isUrdu ? getDisplayUrdu(item.father || '') : (item.father || '');
+        const psidHtml = isUrdu ? `<span class="psid-ltr">${item.psid || ''}</span>` : (item.psid || '');
 
         tr.innerHTML = `
             <td>${i + 1}</td>
-            <td class="fw-bold">${item.name || ''}</td>
-            <td>${item.father || ''}</td>
-            <td class="small">${item.psid || ''}</td>
+            <td class="fw-bold">${displayName}</td>
+            <td>${displayFather}</td>
+            <td class="small">${psidHtml}</td>
             <td class="fw-bold">${item.khata || ''}</td>
             <td class="text-primary fw-bold">${item.amount || '0'}</td>
-            <td><span class="${badge}">${st}</span></td>
+            <td><span class="${badge}">${statusLabel}</span></td>
             <td class="no-print">
                 <button class="btn btn-sm btn-outline-danger border-0 py-0 px-2 fw-bold" title="Delete" onclick="window.mDeleteRow('${item.id || ''}', ${i})">×</button>
             </td>

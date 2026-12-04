@@ -895,3 +895,24 @@ html.auth-logged-out #wbAuthSection {
     -webkit-appearance: none;
     margin: 0;
 }
+
+/* Patwari Urdu Right-to-Left Table & Print Mode */
+.rtl-table-mode {
+    direction: rtl;
+    text-align: right;
+    font-family: 'Tahoma', 'Segoe UI', Arial, sans-serif;
+}
+.rtl-table-mode th,
+.rtl-table-mode td {
+    text-align: right;
+}
+.rtl-table-mode th:first-child,
+.rtl-table-mode td:first-child {
+    text-align: center;
+}
+.rtl-table-mode .psid-ltr {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+}
+

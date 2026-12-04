@@ -7,7 +7,7 @@
     
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=5.5">
+    <link rel="stylesheet" href="css/style.css?v=5.6">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -279,6 +279,10 @@
                         <select id="mMouzaFilter" class="form-select border-primary fw-bold shadow-sm" style="width: auto; min-width: 185px;" title="موضع منتخب کریں / Select Mouza">
                             <option value="all">تمام مواضعات (All Mouzas)</option>
                         </select>
+                        <select id="mLangFilter" class="form-select border-success fw-bold shadow-sm" style="width: auto; min-width: 135px;" title="زبان منتخب کریں / Select Language">
+                            <option value="eng">English</option>
+                            <option value="urdu">اردو (Urdu)</option>
+                        </select>
                         <select id="mStatusFilter" class="form-select shadow-sm" style="width: 180px;">
                             <option value="all">تمام ریکارڈز (All)</option>
                             <option value="paid">صرف ادا شدہ (Paid Only)</option>
@@ -289,17 +293,17 @@
 
                     <!-- Print Header for Management Report -->
                     <div id="mReportHeader" class="d-none p-3 text-center">
-                        <h2 class="text-primary fw-bold">Punjab Abiana Collection System</h2>
+                        <h2 id="mReportMainTitle" class="text-primary fw-bold">Punjab Abiana Collection System</h2>
                         <h4 id="mReportMouzaDisplay" class="fw-bold text-dark mb-1"></h4>
-                        <p class="fw-bold mb-2">Khata Status & Recovery Report | Date: <span id="mReportDateDisplay"></span></p>
+                        <p class="fw-bold mb-2"><span id="mReportSubTitlePrefix">Khata Status &amp; Recovery Report | Date:</span> <span id="mReportDateDisplay"></span></p>
                         <hr>
                     </div>
 
                     <!-- Table Wrapper -->
-                    <div class="table-wrapper shadow-sm mt-2">
-                        <table class="table table-hover mb-0">
+                    <div id="mgmtTableWrapper" class="table-wrapper shadow-sm mt-2">
+                        <table id="mTable" class="table table-hover mb-0">
                             <thead>
-                                <tr>
+                                <tr id="mTableHeadRow">
                                     <th style="width: 50px;">SR</th>
                                     <th>Consumer Name</th>
                                     <th>Father Name</th>
@@ -650,7 +654,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Management Controller Module (Unified Static App Script) -->
-<script type="module" src="js/app.js?v=5.5"></script>
+<script type="module" src="js/app.js?v=5.6"></script>
 
 </body>
 </html>

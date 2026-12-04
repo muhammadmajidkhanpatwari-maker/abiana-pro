@@ -12,7 +12,7 @@
 
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=5.5">
+    <link rel="stylesheet" href="css/style.css?v=5.6">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -259,6 +259,10 @@
                         <select id="mouzaFilter" class="form-select form-select-sm border-primary fw-bold shadow-sm" style="width: auto; min-width: 175px;" title="موضع منتخب کریں / Select Mouza">
                             <option value="all">تمام مواضعات (All Mouzas)</option>
                         </select>
+                        <select id="langFilter" class="form-select form-select-sm border-success fw-bold shadow-sm" style="width: auto; min-width: 130px;" title="زبان منتخب کریں / Select Language">
+                            <option value="eng">English</option>
+                            <option value="urdu">اردو (Urdu)</option>
+                        </select>
                     </div>
                 </div>
 
@@ -281,13 +285,13 @@
 
                 <div class="card-body p-0">
                     <div id="reportHeader" class="d-none p-4 text-center">
-                        <h2 class="text-primary fw-bold">Punjab Abiana Collection System</h2>
+                        <h2 id="reportMainTitle" class="text-primary fw-bold">Punjab Abiana Collection System</h2>
                         <h4 id="reportMouzaDisplay" class="fw-bold text-dark mb-1"></h4>
-                        <p class="fw-bold mb-2">Detailed Recovery & Consumer Report | Date: <span id="reportDateDisplay"></span></p>
+                        <p class="fw-bold mb-2"><span id="reportSubTitlePrefix">Detailed Recovery &amp; Consumer Report | Date:</span> <span id="reportDateDisplay"></span></p>
                         <hr>
                     </div>
 
-                    <div class="table-wrapper">
+                    <div id="extractorTableWrapper" class="table-wrapper">
                         <table class="table table-hover table-sm mb-0" id="mainTable">
                             <thead>
                                 <tr id="tableHeadRow">
@@ -357,8 +361,8 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 <!-- Abiana Pro Application Scripts -->
-<script src="js/extractor.js?v=5.5"></script>
-<script type="module" src="js/app.js?v=5.5"></script>
+<script src="js/extractor.js?v=5.6"></script>
+<script type="module" src="js/app.js?v=5.6"></script>
 
 </body>
 </html>
