@@ -12,7 +12,7 @@
 
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=5.7">
+    <link rel="stylesheet" href="css/style.css?v=5.8">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -292,18 +292,18 @@
                     </div>
 
                     <div id="extractorTableWrapper" class="table-wrapper">
-                        <table class="table table-hover table-sm mb-0" id="mainTable">
+                        <table class="table table-hover table-sm mb-0 patwari-compact-table" id="mainTable">
                             <thead>
                                 <tr id="tableHeadRow">
-                                    <th style="width: 50px;">SR</th>
+                                    <th style="width: 34px;">SR</th>
                                     <th class="sortable" data-col="name">Consumer Name</th>
                                     <th class="sortable" data-col="father">Father Name</th>
                                     <th class="sortable" data-col="psid">PSID Number</th>
                                     <th class="sortable" data-col="khata">Khata No</th>
                                     <th class="sortable" data-col="amount">Within Due</th>
                                     <th class="sortable" data-col="late">After Due</th>
-                                    <th class="no-print" style="width: 110px;">Action</th>
-                                    <th class="no-print" style="width: 115px;">View Bill</th>
+                                    <th class="no-print" style="width: 96px;">Action</th>
+                                    <th class="no-print" style="width: 84px;">View Bill</th>
                                 </tr>
                             </thead>
                             <tbody id="tableBody"></tbody>
@@ -360,16 +360,16 @@
 <!-- VIEW / PRINT CONSUMER BILL MODAL                                  -->
 <!-- ================================================================= -->
 <div class="modal fade" id="viewBillModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
-            <div class="modal-header bg-success text-white no-print">
-                <h5 class="modal-title fw-bold" id="viewBillModalTitle">📄 کھاتہ دار ابیانہ بل / Consumer Abiana Bill</h5>
+            <div class="modal-header bg-success text-white no-print py-2">
+                <h5 class="modal-title fw-bold fs-6" id="viewBillModalTitle">📄 کھاتہ دار ابیانہ بل / Consumer Abiana Bill</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body" id="printableConsumerBill"></div>
-            <div class="modal-footer no-print d-flex justify-content-between">
-                <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">بند کریں / Close</button>
-                <button type="button" class="btn btn-primary fw-bold px-4" onclick="window.printSingleBill()">🖨️ بل پرنٹ کریں / Print Bill</button>
+            <div class="modal-body p-2 p-md-3" id="printableConsumerBill"></div>
+            <div class="modal-footer no-print d-flex justify-content-between py-2">
+                <button type="button" class="btn btn-secondary btn-sm fw-bold" data-bs-dismiss="modal">بند کریں / Close</button>
+                <button type="button" class="btn btn-primary btn-sm fw-bold px-4" onclick="window.printSingleBill()">🖨️ بل پرنٹ کریں / Print Bill</button>
             </div>
         </div>
     </div>
@@ -381,8 +381,8 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 <!-- Abiana Pro Application Scripts -->
-<script src="js/extractor.js?v=5.7"></script>
-<script type="module" src="js/app.js?v=5.7"></script>
+<script src="js/extractor.js?v=5.8"></script>
+<script type="module" src="js/app.js?v=5.8"></script>
 
 </body>
 </html>

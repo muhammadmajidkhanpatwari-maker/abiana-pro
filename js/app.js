@@ -35,6 +35,13 @@ import {
     onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { initWasilBakiModule, cleanupWasilBakiModule } from "./wasil_baki.js";
+import {
+    saveOriginalPdfToVault,
+    getPdfRecordForBill,
+    renderOriginalPdfPage,
+    indexAndSaveAttachedPdf,
+    clearUserPdfsFromVault
+} from "./pdf_vault.js?v=5.8";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -1263,6 +1270,8 @@ async function saveBillsToFirestore(newBills, uid) {
                     late: String(bill.late || "0").trim(),
                     mouza: String(bill.mouza || "N/A").trim(),
                     status: (bill.status || "UNPAID").toUpperCase(),
+                    pdfId: bill.pdfId ? String(bill.pdfId) : "",
+                    pageNumber: Number.isInteger(bill.pageNumber) ? bill.pageNumber : 0,
                     updatedAt: new Date().toISOString()
                 });
             });
@@ -1384,6 +1393,9 @@ async function clearAllBills(mouzaScope = null) {
             if (billData.length === 0) sessionStorage.removeItem(cacheKey);
             else sessionStorage.setItem(cacheKey, JSON.stringify(billData));
         }
+        try {
+            await clearUserPdfsFromVault(currentUser.uid, activeScope);
+        } catch (e) {}
         populateMouzaDropdowns();
         renderCurrentPageTable(billData);
         setCloudStatus("Cloud Synced 🟢");
@@ -1538,6 +1550,19 @@ function setupExtractorPage() {
             try {
                 const results = await window.ExtractionService.processPDF(file);
                 if (results && results.length > 0) {
+                    if (results._pdfMeta && results._pdfMeta.arrayBuffer) {
+                        try {
+                            setCloudStatus("Saving Original PDF...");
+                            await saveOriginalPdfToVault(
+                                currentUser.uid,
+                                results._pdfMeta,
+                                results._pdfMeta.arrayBuffer,
+                                results._pdfMeta.psidPageMap || {}
+                            );
+                        } catch (pdfErr) {
+                            console.warn("Could not store original PDF locally:", pdfErr);
+                        }
+                    }
                     await saveBillsToFirestore(results, currentUser.uid);
                 } else {
                     alert("پی ڈی ایف سے کوئی ڈیٹا برآمد نہیں ہو سکا / No valid bills extracted.");
@@ -1735,11 +1760,13 @@ function renderExtractorTable(data) {
             <td contenteditable="true" class="edit-cell text-primary fw-bold" data-id="${b.id || ''}" data-key="amount">${b.amount || '0'}</td>
             <td contenteditable="true" class="edit-cell text-danger fw-bold" data-id="${b.id || ''}" data-key="late">${b.late || '0'}</td>
             <td class="no-print">
-                <span class="${badgeClass} me-1">${statusLabel}</span>
-                <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1" title="Delete" onclick="window.appDeleteRow('${b.id || ''}', ${i})">×</button>
+                <div class="d-inline-flex align-items-center gap-1 flex-nowrap">
+                    <span class="${badgeClass}">${statusLabel}</span>
+                    <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1 fw-bold" title="Delete" onclick="window.appDeleteRow('${b.id || ''}', ${i})">×</button>
+                </div>
             </td>
             <td class="no-print">
-                <button type="button" class="btn btn-sm btn-outline-primary fw-bold py-0 px-2 text-nowrap" onclick="window.openBillViewModal('${b.id || ''}', ${i}, 'extractor')" title="${isUrdu ? 'بل دیکھیں اور پرنٹ کریں' : 'View & Print Bill'}">
+                <button type="button" class="btn btn-sm btn-primary fw-bold btn-view-bill" onclick="window.openBillViewModal('${b.id || ''}', ${i}, 'extractor')" title="${isUrdu ? 'اصل بل دیکھیں اور پرنٹ کریں' : 'View & Print Bill'}">
                     ${isUrdu ? '📄 بل دیکھیں' : '📄 View Bill'}
                 </button>
             </td>
@@ -2085,10 +2112,10 @@ function renderManagementTable(data) {
             <td class="text-primary fw-bold">${item.amount || '0'}</td>
             <td><span class="${badge}">${statusLabel}</span></td>
             <td class="no-print">
-                <button class="btn btn-sm btn-outline-danger border-0 py-0 px-2 fw-bold" title="Delete" onclick="window.mDeleteRow('${item.id || ''}', ${i})">×</button>
+                <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1 fw-bold" title="Delete" onclick="window.mDeleteRow('${item.id || ''}', ${i})">×</button>
             </td>
             <td class="no-print">
-                <button type="button" class="btn btn-sm btn-outline-primary fw-bold py-0 px-2 text-nowrap" onclick="window.openBillViewModal('${item.id || ''}', ${i}, 'management')" title="${isUrdu ? 'بل دیکھیں اور پرنٹ کریں' : 'View & Print Bill'}">
+                <button type="button" class="btn btn-sm btn-primary fw-bold btn-view-bill" onclick="window.openBillViewModal('${item.id || ''}', ${i}, 'management')" title="${isUrdu ? 'اصل بل دیکھیں اور پرنٹ کریں' : 'View & Print Bill'}">
                     ${isUrdu ? '📄 بل دیکھیں' : '📄 View Bill'}
                 </button>
             </td>
@@ -2242,25 +2269,7 @@ function formatBillFigure(val) {
     return Number.isFinite(num) ? num.toLocaleString() : escapeBillHtml(raw);
 }
 
-function openBillViewModal(docId, idx, sourceType = 'extractor') {
-    let bill = null;
-    if (docId) {
-        bill = billData.find(b => b.id === docId) || null;
-    }
-    if (!bill) {
-        const list = (sourceType === 'management') ? lastRenderedManagementBills : lastRenderedExtractorBills;
-        bill = (list && list[idx]) ? list[idx] : billData[idx];
-    }
-    if (!bill) {
-        alert("بل کا ریکارڈ نہیں ملا / Bill record not found.");
-        return;
-    }
-
-    const container = document.getElementById('printableConsumerBill');
-    const modalTitle = document.getElementById('viewBillModalTitle');
-    if (!container) return;
-
-    const isUrdu = (selectedPatwariLang === 'urdu');
+function buildBillSlipHtml(bill, isUrdu) {
     const rawMouza = getBillMouza(bill) || (bill.mouza && bill.mouza !== 'N/A' ? String(bill.mouza).trim() : '');
     const displayMouza = rawMouza ? (isUrdu ? getDisplayUrdu(rawMouza) : rawMouza) : (isUrdu ? 'نامعلوم' : 'N/A');
     const displayName = isUrdu ? getDisplayUrdu(bill.name || '') : (bill.name || 'N/A');
@@ -2278,19 +2287,14 @@ function openBillViewModal(docId, idx, sourceType = 'extractor') {
     const surchargeVal = (hasLate && lateNum >= amtNum) ? (lateNum - amtNum).toLocaleString() : '—';
     const printDate = new Date().toLocaleDateString('en-GB');
 
-    if (modalTitle) {
-        modalTitle.innerText = isUrdu ? '📄 کھاتہ دار آبیانہ بل سلپ' : '📄 Consumer Abiana Water Rate Bill';
-    }
-
-    container.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
-    container.innerHTML = `
+    return `
         <div class="bill-slip-card">
             <div class="bill-slip-header">
                 <div class="small fw-semibold opacity-75 mb-1">GOVERNMENT OF THE PUNJAB — IRRIGATION DEPARTMENT</div>
                 <h4 class="fw-bold mb-1">${isUrdu ? 'محکمہ انہار پنجاب — آبیانہ بل سلپ' : 'Punjab Irrigation Department — Abiana Bill'}</h4>
                 <div class="small">${isUrdu ? 'موضع:' : 'Mouza:'} <strong class="fs-6">${escapeBillHtml(displayMouza)}</strong></div>
             </div>
-            <div class="p-3 p-md-4">
+            <div class="p-3">
                 <div class="bill-slip-psid-box d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
                         <div class="small text-muted fw-bold">${isUrdu ? 'PSID نمبر (17 ہندسوں کا ادائیگی کوڈ)' : 'PSID Payment Number (17-Digit ID)'}</div>
@@ -2302,7 +2306,7 @@ function openBillViewModal(docId, idx, sourceType = 'extractor') {
                     </div>
                 </div>
 
-                <table class="table bill-slip-table mb-3">
+                <table class="table bill-slip-table mb-2">
                     <tbody>
                         <tr>
                             <th>${isUrdu ? 'نام کھاتہ دار' : 'Consumer Name'}</th>
@@ -2342,10 +2346,197 @@ function openBillViewModal(docId, idx, sourceType = 'extractor') {
             </div>
         </div>
     `;
+}
+
+async function handleModalAttachPdf(file, bill, docId, idx, sourceType) {
+    if (!file || !currentUser) return;
+    const container = document.getElementById('printableConsumerBill');
+    const isUrdu = (selectedPatwariLang === 'urdu');
+    const mouzaHint = getBillMouza(bill) || '';
+
+    if (container) {
+        container.innerHTML = `
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary mb-2" role="status"></div>
+                <div class="fw-bold">${isUrdu ? 'اصل PDF بلز منسلک کیے جا رہے ہیں...' : 'Linking original PDF pages...'} <span id="modalPdfLinkPct">0%</span></div>
+            </div>
+        `;
+    }
+
+    try {
+        const { pdfId, psidPageMap } = await indexAndSaveAttachedPdf(
+            currentUser.uid,
+            file,
+            mouzaHint,
+            (pct) => {
+                const el = document.getElementById('modalPdfLinkPct');
+                if (el) el.innerText = `${pct}%`;
+            }
+        );
+
+        const updates = [];
+        billData.forEach(b => {
+            const p = b.psid ? String(b.psid).trim() : '';
+            if (p && psidPageMap[p]) {
+                b.pdfId = pdfId;
+                b.pageNumber = psidPageMap[p];
+                if (b.id) updates.push({ id: b.id, pdfId, pageNumber: psidPageMap[p] });
+            }
+        });
+
+        if (updates.length > 0) {
+            const chunkSize = 400;
+            for (let i = 0; i < updates.length; i += chunkSize) {
+                const batch = writeBatch(db);
+                updates.slice(i, i + chunkSize).forEach(u => {
+                    batch.update(doc(db, "users", currentUser.uid, "abiana_bills", u.id), {
+                        pdfId: u.pdfId,
+                        pageNumber: u.pageNumber
+                    });
+                });
+                await batch.commit();
+            }
+        }
+
+        await openBillViewModal(docId, idx, sourceType);
+    } catch (err) {
+        console.error("Attach PDF error:", err);
+        alert("PDF منسلک کرنے میں خرابی / Error attaching PDF: " + err.message);
+        await openBillViewModal(docId, idx, sourceType);
+    }
+}
+
+let activeBillModalRequest = 0;
+
+async function openBillViewModal(docId, idx, sourceType = 'extractor') {
+    let bill = null;
+    if (docId) {
+        bill = billData.find(b => b.id === docId) || null;
+    }
+    if (!bill) {
+        const list = (sourceType === 'management') ? lastRenderedManagementBills : lastRenderedExtractorBills;
+        bill = (list && list[idx]) ? list[idx] : billData[idx];
+    }
+    if (!bill) {
+        alert("بل کا ریکارڈ نہیں ملا / Bill record not found.");
+        return;
+    }
+
+    const container = document.getElementById('printableConsumerBill');
+    const modalTitle = document.getElementById('viewBillModalTitle');
+    if (!container) return;
+
+    const reqId = ++activeBillModalRequest;
+    const isUrdu = (selectedPatwariLang === 'urdu');
+    const uid = currentUser ? currentUser.uid : activeUid;
+
+    if (modalTitle) {
+        modalTitle.innerText = isUrdu ? '📄 اصل کھاتہ دار آبیانہ بل' : '📄 Original Consumer Abiana Bill';
+    }
+
+    container.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+    container.innerHTML = `
+        <div class="text-center py-4">
+            <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
+            <span class="fw-bold">${isUrdu ? 'اصل بل لوڈ ہو رہا ہے...' : 'Loading original PDF bill...'}</span>
+        </div>
+    `;
 
     const modalEl = document.getElementById('viewBillModal');
     if (modalEl && typeof bootstrap !== 'undefined') {
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    let renderedPdf = null;
+    try {
+        const pdfRecord = await getPdfRecordForBill(uid, bill, getBillMouza(bill));
+        if (pdfRecord) {
+            renderedPdf = await renderOriginalPdfPage(pdfRecord, bill, 2.2);
+        }
+    } catch (err) {
+        console.warn("Original PDF render fallback:", err);
+    }
+
+    if (reqId !== activeBillModalRequest) return;
+
+    const slipHtml = buildBillSlipHtml(bill, isUrdu);
+
+    if (renderedPdf && renderedPdf.dataUrl) {
+        container.innerHTML = `
+            <div class="no-print d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 px-1">
+                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                    ${isUrdu
+                        ? `✅ اصل PDF بل (صفحہ ${renderedPdf.pageNumber} از ${renderedPdf.numPages})`
+                        : `✅ Original PDF Bill (Page ${renderedPdf.pageNumber} of ${renderedPdf.numPages})`}
+                </span>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold" id="btnToggleSlipView">
+                        ${isUrdu ? '📋 تفصیلی سلپ دیکھیں' : '📋 Text Slip View'}
+                    </button>
+                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" id="btnChangeOriginalPdf">
+                        ${isUrdu ? '📎 PDF تبدیل کریں' : '📎 Change PDF'}
+                    </button>
+                    <input type="file" id="modalAttachPdfInput" accept="application/pdf" class="d-none">
+                </div>
+            </div>
+            <div id="originalPdfBillContainer" class="original-bill-pdf-wrap">
+                <img src="${renderedPdf.dataUrl}" alt="Original Abiana Bill Page ${renderedPdf.pageNumber}" class="original-bill-pdf-img">
+            </div>
+            <div id="fallbackSlipContainer" class="d-none">${slipHtml}</div>
+        `;
+
+        const btnToggle = document.getElementById('btnToggleSlipView');
+        const origWrap = document.getElementById('originalPdfBillContainer');
+        const slipWrap = document.getElementById('fallbackSlipContainer');
+        if (btnToggle && origWrap && slipWrap) {
+            btnToggle.onclick = () => {
+                const showingOrig = !origWrap.classList.contains('d-none');
+                origWrap.classList.toggle('d-none', showingOrig);
+                slipWrap.classList.toggle('d-none', !showingOrig);
+                btnToggle.innerText = showingOrig
+                    ? (isUrdu ? '📄 اصل PDF بل دیکھیں' : '📄 Original PDF View')
+                    : (isUrdu ? '📋 تفصیلی سلپ دیکھیں' : '📋 Text Slip View');
+            };
+        }
+
+        const btnChange = document.getElementById('btnChangeOriginalPdf');
+        const fileInp = document.getElementById('modalAttachPdfInput');
+        if (btnChange && fileInp) {
+            btnChange.onclick = () => fileInp.click();
+            fileInp.onchange = () => {
+                if (fileInp.files && fileInp.files[0]) {
+                    handleModalAttachPdf(fileInp.files[0], bill, docId, idx, sourceType);
+                }
+            };
+        }
+    } else {
+        container.innerHTML = `
+            <div class="no-print alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-2">
+                <div class="small fw-semibold">
+                    ${isUrdu
+                        ? '📎 اصل PDF بل دیکھنے کے لیے اپنی ابیانہ PDF فائل ایک بار منسلک کریں (خودکار تمام کھاتوں سے جڑ جائے گی):'
+                        : '📎 Attach your Abiana PDF file once to view & print the original PDF bill page for all consumers:'}
+                </div>
+                <div>
+                    <button type="button" class="btn btn-primary btn-sm fw-bold" id="btnAttachOriginalPdf">
+                        ${isUrdu ? '📎 اصل PDF منسلک کریں' : '📎 Attach Original PDF'}
+                    </button>
+                    <input type="file" id="modalAttachPdfInput" accept="application/pdf" class="d-none">
+                </div>
+            </div>
+            ${slipHtml}
+        `;
+
+        const btnAttach = document.getElementById('btnAttachOriginalPdf');
+        const fileInp = document.getElementById('modalAttachPdfInput');
+        if (btnAttach && fileInp) {
+            btnAttach.onclick = () => fileInp.click();
+            fileInp.onchange = () => {
+                if (fileInp.files && fileInp.files[0]) {
+                    handleModalAttachPdf(fileInp.files[0], bill, docId, idx, sourceType);
+                }
+            };
+        }
     }
 }
 

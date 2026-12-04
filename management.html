@@ -7,7 +7,7 @@
     
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=5.7">
+    <link rel="stylesheet" href="css/style.css?v=5.8">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -301,18 +301,18 @@
 
                     <!-- Table Wrapper -->
                     <div id="mgmtTableWrapper" class="table-wrapper shadow-sm mt-2">
-                        <table id="mTable" class="table table-hover mb-0">
+                        <table id="mTable" class="table table-hover table-sm mb-0 patwari-compact-table">
                             <thead>
                                 <tr id="mTableHeadRow">
-                                    <th style="width: 50px;">SR</th>
+                                    <th style="width: 34px;">SR</th>
                                     <th>Consumer Name</th>
                                     <th>Father Name</th>
                                     <th>PSID</th>
                                     <th>Khata</th>
                                     <th>Amount</th>
                                     <th>Status</th>
-                                    <th class="no-print" style="width: 70px;">Action</th>
-                                    <th class="no-print" style="width: 115px;">View Bill</th>
+                                    <th class="no-print" style="width: 44px;">Action</th>
+                                    <th class="no-print" style="width: 84px;">View Bill</th>
                                 </tr>
                             </thead>
                             <tbody id="mTableBody"></tbody>
@@ -654,27 +654,28 @@
 <!-- VIEW / PRINT CONSUMER BILL MODAL                                  -->
 <!-- ================================================================= -->
 <div class="modal fade" id="viewBillModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
-            <div class="modal-header bg-success text-white no-print">
-                <h5 class="modal-title fw-bold" id="viewBillModalTitle">📄 کھاتہ دار ابیانہ بل / Consumer Abiana Bill</h5>
+            <div class="modal-header bg-success text-white no-print py-2">
+                <h5 class="modal-title fw-bold fs-6" id="viewBillModalTitle">📄 کھاتہ دار ابیانہ بل / Consumer Abiana Bill</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body" id="printableConsumerBill"></div>
-            <div class="modal-footer no-print d-flex justify-content-between">
-                <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">بند کریں / Close</button>
-                <button type="button" class="btn btn-primary fw-bold px-4" onclick="window.printSingleBill()">🖨️ بل پرنٹ کریں / Print Bill</button>
+            <div class="modal-body p-2 p-md-3" id="printableConsumerBill"></div>
+            <div class="modal-footer no-print d-flex justify-content-between py-2">
+                <button type="button" class="btn btn-secondary btn-sm fw-bold" data-bs-dismiss="modal">بند کریں / Close</button>
+                <button type="button" class="btn btn-primary btn-sm fw-bold px-4" onclick="window.printSingleBill()">🖨️ بل پرنٹ کریں / Print Bill</button>
             </div>
         </div>
     </div>
 </div>
 
 <!-- Essential External Libraries (CDN) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Management Controller Module (Unified Static App Script) -->
-<script type="module" src="js/app.js?v=5.7"></script>
+<script type="module" src="js/app.js?v=5.8"></script>
 
 </body>
 </html>

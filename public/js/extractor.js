@@ -231,14 +231,17 @@ const ExtractionService = {
     async processPDF(file) {
         if (!file) throw new Error("No PDF file provided!");
         const arrayBuffer = await file.arrayBuffer();
+        const cleanName = String(file.name || 'abiana').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24) || 'abiana';
+        const pdfId = `pdf_${file.size || 0}_${file.lastModified || 0}_${cleanName}`;
         
         // Ensure pdfjsLib worker is configured
         if (typeof pdfjsLib !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
             pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
         }
 
-        const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+        const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) }).promise;
         const results = [];
+        const psidPageMap = {};
 
         for (let i = 1; i <= pdf.numPages; i++) {
             const page = await pdf.getPage(i);
@@ -246,8 +249,13 @@ const ExtractionService = {
             const engine = new ExtractionEngine(text.items);
             const parsed = engine.parse();
             
-            // Generate temporary client ID if needed
+            // Generate temporary client ID & original PDF page linkage
             parsed._tempId = `bill_${Date.now()}_${i}`;
+            parsed.pdfId = pdfId;
+            parsed.pageNumber = i;
+            if (parsed.psid && parsed.psid !== 'N/A') {
+                psidPageMap[parsed.psid] = i;
+            }
             results.push(parsed);
 
             // Dispatch progress event
@@ -273,6 +281,16 @@ const ExtractionService = {
                 r.mouza = fallbackMouza;
             }
         });
+
+        results._pdfMeta = {
+            pdfId,
+            fileName: file.name,
+            fileSize: file.size || 0,
+            numPages: pdf.numPages,
+            mouza: fallbackMouza,
+            arrayBuffer,
+            psidPageMap
+        };
 
         return results;
     }

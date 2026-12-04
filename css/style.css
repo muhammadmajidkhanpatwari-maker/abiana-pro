@@ -916,6 +916,71 @@ html.auth-logged-out #wbAuthSection {
     display: inline-block;
 }
 
+/* Patwari Compact 9-Column Table (fits all columns closely so View Bill is always visible) */
+.patwari-compact-table {
+    width: 100%;
+    table-layout: auto;
+}
+.patwari-compact-table thead th {
+    padding: 8px 4px !important;
+    font-size: 0.76rem !important;
+    line-height: 1.2;
+    white-space: normal !important;
+    vertical-align: middle;
+}
+.patwari-compact-table tbody td {
+    padding: 6px 4px !important;
+    font-size: 0.81rem !important;
+    line-height: 1.25;
+    vertical-align: middle;
+}
+.patwari-compact-table th:first-child,
+.patwari-compact-table td:first-child {
+    width: 34px;
+    text-align: center;
+    padding-left: 2px !important;
+    padding-right: 2px !important;
+}
+.patwari-compact-table td:nth-child(4) {
+    font-size: 0.75rem !important;
+    white-space: nowrap;
+}
+.patwari-compact-table .badge-paid,
+.patwari-compact-table .badge-unpaid {
+    padding: 3px 7px;
+    font-size: 0.7rem;
+    white-space: nowrap;
+}
+.patwari-compact-table .btn-view-bill {
+    padding: 3px 7px !important;
+    font-size: 0.73rem !important;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+/* Modal viewport safety so header Close & footer Print Bill are never clipped */
+#viewBillModal .modal-dialog-scrollable .modal-content {
+    max-height: 92vh;
+}
+.original-bill-pdf-wrap {
+    background: #f8f9fa;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    padding: 8px;
+    text-align: center;
+}
+.original-bill-pdf-img {
+    max-width: 100%;
+    width: 100%;
+    height: auto;
+    display: block;
+    margin: 0 auto;
+    border: 1px solid #ced4da;
+    border-radius: 4px;
+    background: #ffffff;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
 /* Consumer Single Bill Preview & Print Layout */
 .bill-slip-card {
     background: #ffffff;
@@ -927,14 +992,14 @@ html.auth-logged-out #wbAuthSection {
 .bill-slip-header {
     background: linear-gradient(135deg, #0f5132 0%, #198754 100%);
     color: #ffffff;
-    padding: 16px 20px;
+    padding: 14px 18px;
     text-align: center;
 }
 .bill-slip-psid-box {
     background: #f0f7ff;
     border: 2px dashed #0d6efd;
     border-radius: 8px;
-    padding: 10px 16px;
+    padding: 10px 14px;
 }
 .bill-slip-table th {
     position: static !important;
@@ -942,14 +1007,14 @@ html.auth-logged-out #wbAuthSection {
     color: #212529 !important;
     border: 1px solid #ced4da !important;
     font-weight: 700;
-    padding: 8px 12px !important;
+    padding: 7px 10px !important;
     width: 38%;
 }
 .bill-slip-table td {
     border: 1px solid #ced4da !important;
     color: #111827 !important;
-    padding: 8px 12px !important;
-    font-size: 0.95rem !important;
+    padding: 7px 10px !important;
+    font-size: 0.92rem !important;
 }
 
 @media print {
@@ -969,6 +1034,7 @@ html.auth-logged-out #wbAuthSection {
         padding: 0 !important;
         margin: 0 !important;
         width: 100% !important;
+        height: auto !important;
     }
     body.printing-single-bill #viewBillModal .modal-dialog {
         max-width: 100% !important;
@@ -980,9 +1046,25 @@ html.auth-logged-out #wbAuthSection {
         border: none !important;
         box-shadow: none !important;
         background: #ffffff !important;
+        max-height: none !important;
+        overflow: visible !important;
     }
     body.printing-single-bill #viewBillModal .modal-body {
-        padding: 4mm !important;
+        padding: 0 !important;
+        overflow: visible !important;
+    }
+    body.printing-single-bill .original-bill-pdf-wrap {
+        border: none !important;
+        background: #ffffff !important;
+        padding: 0 !important;
+    }
+    body.printing-single-bill .original-bill-pdf-img {
+        border: none !important;
+        box-shadow: none !important;
+        max-height: 280mm !important;
+        width: auto !important;
+        max-width: 100% !important;
+        object-fit: contain;
     }
     body.printing-single-bill .bill-slip-header {
         background: #f1f5f9 !important;
@@ -999,3 +1081,4 @@ html.auth-logged-out #wbAuthSection {
         border: 1px solid #495057 !important;
     }
 }
+
