@@ -306,8 +306,11 @@ async function translatePatwariNamesInBackground() {
 }
 
 function getBillMouza(bill) {
-    const m = bill && bill.mouza ? String(bill.mouza).trim() : '';
-    return (m && m !== 'N/A') ? m : '';
+    const m = bill && bill.mouza ? String(bill.mouza).replace(/\s+/g, ' ').trim() : '';
+    if (!m || m === 'N/A') return '';
+    // Ignore legacy numeric-only bill figures while preserving real Mouzas & Chak codes
+    if (!/[A-Za-z\u0600-\u06FF\/]/.test(m)) return '';
+    return m;
 }
 
 function getUniqueMouzas(data) {
@@ -457,6 +460,9 @@ const columns = [
     { id: 'late', label: 'After', urduLabel: 'بعد از تاریخ', index: 7, visible: true }
 ];
 
+let lastRenderedExtractorBills = [];
+let lastRenderedManagementBills = [];
+
 function applyPatwariLanguageUI() {
     const isUrdu = (selectedPatwariLang === 'urdu');
 
@@ -482,8 +488,8 @@ function applyPatwariLanguageUI() {
     if (tableHeadRow) {
         const ths = tableHeadRow.querySelectorAll('th');
         const extLabels = isUrdu
-            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'مقررہ تاریخ تک', 'بعد از تاریخ', 'اسٹیٹس / ایکشن']
-            : ['SR', 'Consumer Name', 'Father Name', 'PSID Number', 'Khata No', 'Within Due', 'After Due', 'Action'];
+            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'مقررہ تاریخ تک', 'بعد از تاریخ', 'اسٹیٹس / ایکشن', 'بل دیکھیں']
+            : ['SR', 'Consumer Name', 'Father Name', 'PSID Number', 'Khata No', 'Within Due', 'After Due', 'Action', 'View Bill'];
         ths.forEach((th, idx) => {
             if (extLabels[idx]) th.innerText = extLabels[idx];
         });
@@ -506,8 +512,8 @@ function applyPatwariLanguageUI() {
     if (mTableHeadRow) {
         const ths = mTableHeadRow.querySelectorAll('th');
         const mgmtLabels = isUrdu
-            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'رقم', 'اسٹیٹس', 'ایکشن']
-            : ['SR', 'Consumer Name', 'Father Name', 'PSID', 'Khata', 'Amount', 'Status', 'Action'];
+            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'رقم', 'اسٹیٹس', 'ایکشن', 'بل دیکھیں']
+            : ['SR', 'Consumer Name', 'Father Name', 'PSID', 'Khata', 'Amount', 'Status', 'Action', 'View Bill'];
         ths.forEach((th, idx) => {
             if (mgmtLabels[idx]) th.innerText = mgmtLabels[idx];
         });
@@ -1132,7 +1138,8 @@ function setupExtractorPage() {
             rows.forEach(row => {
                 const rowData = [];
                 const cols = row.querySelectorAll("th, td");
-                for (let i = 0; i < cols.length - 1; i++) {
+                for (let i = 0; i < cols.length; i++) {
+                    if (cols[i].classList.contains('no-print')) continue;
                     const cellVal = cols[i].innerText.trim();
                     if ((i === 3 && cellVal.length > 10) || /^\d{11,}$/.test(cellVal)) {
                         rowData.push({ v: cellVal, t: 's' });
@@ -1197,6 +1204,7 @@ function renderExtractorTable(data) {
     const tableBody = document.getElementById('tableBody');
     if (!tableBody) return;
     tableBody.innerHTML = '';
+    lastRenderedExtractorBills = Array.isArray(data) ? data : [];
 
     applyPatwariLanguageUI();
     updateReportMouzaHeaders();
@@ -1204,7 +1212,7 @@ function renderExtractorTable(data) {
     if (!data || data.length === 0) {
         const emptyTr = document.createElement('tr');
         emptyTr.innerHTML = `
-            <td colspan="8" class="text-center py-4 text-muted">
+            <td colspan="9" class="text-center py-4 text-muted">
                 <div class="fw-bold fs-6">کوئی ریکارڈ موجود نہیں ہے / No bills available</div>
                 <small>پی ڈی ایف فائل منتخب کر کے کلاؤڈ پر محفوظ کریں یا موضع تبدیل کریں</small>
             </td>
@@ -1236,6 +1244,11 @@ function renderExtractorTable(data) {
             <td class="no-print">
                 <span class="${badgeClass} me-1">${statusLabel}</span>
                 <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1" title="Delete" onclick="window.appDeleteRow('${b.id || ''}', ${i})">×</button>
+            </td>
+            <td class="no-print">
+                <button type="button" class="btn btn-sm btn-outline-primary fw-bold py-0 px-2 text-nowrap" onclick="window.openBillViewModal('${b.id || ''}', ${i}, 'extractor')" title="${isUrdu ? 'بل دیکھیں اور پرنٹ کریں' : 'View & Print Bill'}">
+                    ${isUrdu ? '📄 بل دیکھیں' : '📄 View Bill'}
+                </button>
             </td>
         `;
         tableBody.appendChild(tr);
@@ -1532,6 +1545,7 @@ function renderManagementTable(data) {
     const mTableBody = document.getElementById('mTableBody');
     if (!mTableBody) return;
     mTableBody.innerHTML = '';
+    lastRenderedManagementBills = Array.isArray(data) ? data : [];
 
     applyPatwariLanguageUI();
     updateReportMouzaHeaders();
@@ -1539,7 +1553,7 @@ function renderManagementTable(data) {
     if (!data || data.length === 0) {
         const emptyTr = document.createElement('tr');
         emptyTr.innerHTML = `
-            <td colspan="8" class="text-center py-4 text-muted">
+            <td colspan="9" class="text-center py-4 text-muted">
                 <div class="fw-bold fs-6">کوئی ڈیٹا موجود نہیں ہے / No bills found</div>
                 <small>پی ڈی ایف ایکسٹریکٹر سے ڈیٹا حاصل کریں یا نیا کنزیومر شامل کریں</small>
             </td>
@@ -1571,6 +1585,11 @@ function renderManagementTable(data) {
             <td><span class="${badge}">${statusLabel}</span></td>
             <td class="no-print">
                 <button class="btn btn-sm btn-outline-danger border-0 py-0 px-2 fw-bold" title="Delete" onclick="window.mDeleteRow('${item.id || ''}', ${i})">×</button>
+            </td>
+            <td class="no-print">
+                <button type="button" class="btn btn-sm btn-outline-primary fw-bold py-0 px-2 text-nowrap" onclick="window.openBillViewModal('${item.id || ''}', ${i}, 'management')" title="${isUrdu ? 'بل دیکھیں اور پرنٹ کریں' : 'View & Print Bill'}">
+                    ${isUrdu ? '📄 بل دیکھیں' : '📄 View Bill'}
+                </button>
             </td>
         `;
         mTableBody.appendChild(tr);
@@ -1707,6 +1726,140 @@ function importFullData(input) {
     reader.readAsText(file);
 }
 
+function escapeBillHtml(val) {
+    return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function formatBillFigure(val) {
+    const raw = String(val == null ? '' : val).replace(/,/g, '').trim();
+    if (!raw) return '0';
+    const num = Number(raw);
+    return Number.isFinite(num) ? num.toLocaleString() : escapeBillHtml(raw);
+}
+
+function openBillViewModal(docId, idx, sourceType = 'extractor') {
+    let bill = null;
+    if (docId) {
+        bill = billData.find(b => b.id === docId) || null;
+    }
+    if (!bill) {
+        const list = (sourceType === 'management') ? lastRenderedManagementBills : lastRenderedExtractorBills;
+        bill = (list && list[idx]) ? list[idx] : billData[idx];
+    }
+    if (!bill) {
+        alert("بل کا ریکارڈ نہیں ملا / Bill record not found.");
+        return;
+    }
+
+    const container = document.getElementById('printableConsumerBill');
+    const modalTitle = document.getElementById('viewBillModalTitle');
+    if (!container) return;
+
+    const isUrdu = (selectedPatwariLang === 'urdu');
+    const rawMouza = getBillMouza(bill) || (bill.mouza && bill.mouza !== 'N/A' ? String(bill.mouza).trim() : '');
+    const displayMouza = rawMouza ? (isUrdu ? getDisplayUrdu(rawMouza) : rawMouza) : (isUrdu ? 'نامعلوم' : 'N/A');
+    const displayName = isUrdu ? getDisplayUrdu(bill.name || '') : (bill.name || 'N/A');
+    const displayFather = isUrdu ? getDisplayUrdu(bill.father || '') : (bill.father || 'N/A');
+    const st = (bill.status || 'UNPAID').toUpperCase();
+    const isPaid = (st === 'PAID');
+    const statusText = isUrdu ? (isPaid ? 'ادا شدہ (PAID)' : 'غیر ادا شدہ (UNPAID)') : st;
+    const statusBadgeClass = isPaid ? 'badge-paid' : 'badge-unpaid';
+
+    const withinVal = formatBillFigure(bill.amount || '0');
+    const hasLate = bill.late !== undefined && bill.late !== null && String(bill.late).trim() !== '' && String(bill.late).trim() !== '0';
+    const afterVal = hasLate ? formatBillFigure(bill.late) : '—';
+    const amtNum = parseFloat(String(bill.amount || '0').replace(/,/g, '')) || 0;
+    const lateNum = hasLate ? (parseFloat(String(bill.late).replace(/,/g, '')) || 0) : 0;
+    const surchargeVal = (hasLate && lateNum >= amtNum) ? (lateNum - amtNum).toLocaleString() : '—';
+    const printDate = new Date().toLocaleDateString('en-GB');
+
+    if (modalTitle) {
+        modalTitle.innerText = isUrdu ? '📄 کھاتہ دار آبیانہ بل سلپ' : '📄 Consumer Abiana Water Rate Bill';
+    }
+
+    container.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+    container.innerHTML = `
+        <div class="bill-slip-card">
+            <div class="bill-slip-header">
+                <div class="small fw-semibold opacity-75 mb-1">GOVERNMENT OF THE PUNJAB — IRRIGATION DEPARTMENT</div>
+                <h4 class="fw-bold mb-1">${isUrdu ? 'محکمہ انہار پنجاب — آبیانہ بل سلپ' : 'Punjab Irrigation Department — Abiana Bill'}</h4>
+                <div class="small">${isUrdu ? 'موضع:' : 'Mouza:'} <strong class="fs-6">${escapeBillHtml(displayMouza)}</strong></div>
+            </div>
+            <div class="p-3 p-md-4">
+                <div class="bill-slip-psid-box d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div>
+                        <div class="small text-muted fw-bold">${isUrdu ? 'PSID نمبر (17 ہندسوں کا ادائیگی کوڈ)' : 'PSID Payment Number (17-Digit ID)'}</div>
+                        <div class="fs-4 fw-bold text-primary font-monospace" dir="ltr">${escapeBillHtml(bill.psid || 'N/A')}</div>
+                    </div>
+                    <div class="text-end">
+                        <div class="small text-muted fw-bold mb-1">${isUrdu ? 'بل اسٹیٹس' : 'Bill Status'}</div>
+                        <span class="${statusBadgeClass} fs-6 px-3 py-1">${escapeBillHtml(statusText)}</span>
+                    </div>
+                </div>
+
+                <table class="table bill-slip-table mb-3">
+                    <tbody>
+                        <tr>
+                            <th>${isUrdu ? 'نام کھاتہ دار' : 'Consumer Name'}</th>
+                            <td class="fw-bold fs-6">${escapeBillHtml(displayName)}</td>
+                        </tr>
+                        <tr>
+                            <th>${isUrdu ? 'ولدیت / سرپرست' : 'Father Name'}</th>
+                            <td>${escapeBillHtml(displayFather)}</td>
+                        </tr>
+                        <tr>
+                            <th>${isUrdu ? 'موضع / چک' : 'Mouza / Chak'}</th>
+                            <td class="fw-bold">${escapeBillHtml(displayMouza)}</td>
+                        </tr>
+                        <tr>
+                            <th>${isUrdu ? 'کھاتہ نمبر' : 'Khata Number'}</th>
+                            <td class="fw-bold">${escapeBillHtml(bill.khata || 'N/A')}</td>
+                        </tr>
+                        <tr>
+                            <th>${isUrdu ? 'مقررہ تاریخ تک واجب الادا رقم' : 'Payable Within Due Date'}</th>
+                            <td class="fw-bold text-primary fs-5">${withinVal}</td>
+                        </tr>
+                        <tr>
+                            <th>${isUrdu ? 'لیٹ سرچارج' : 'Late Payment Surcharge'}</th>
+                            <td>${surchargeVal}</td>
+                        </tr>
+                        <tr>
+                            <th>${isUrdu ? 'مقررہ تاریخ کے بعد واجب الادا رقم' : 'Payable After Due Date'}</th>
+                            <td class="fw-bold text-danger fs-5">${afterVal}</td>
+                        </tr>
+                    </tbody>
+                </table>
+
+                <div class="d-flex justify-content-between align-items-center small text-muted border-top pt-2 mt-2">
+                    <span>${isUrdu ? 'پرنٹ کی تاریخ:' : 'Print Date:'} <strong dir="ltr">${printDate}</strong></span>
+                    <span>${isUrdu ? 'تصدیق کردہ برائے کھاتہ دار / پٹواری ریکارڈ' : 'Abiana Pro — Official Consumer Bill Copy'}</span>
+                </div>
+            </div>
+        </div>
+    `;
+
+    const modalEl = document.getElementById('viewBillModal');
+    if (modalEl && typeof bootstrap !== 'undefined') {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+function printSingleBill() {
+    document.body.classList.add('printing-single-bill');
+    const cleanup = () => {
+        document.body.classList.remove('printing-single-bill');
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    setTimeout(() => {
+        window.print();
+        setTimeout(cleanup, 1200);
+    }, 60);
+}
+
 window.mPrintReport = () => {
     updateReportMouzaHeaders();
     window.print();
@@ -1721,3 +1874,6 @@ window.mUndo = mUndo;
 window.exportFullData = exportFullData;
 window.importFullData = importFullData;
 window.mFilter = mFilter;
+window.openBillViewModal = openBillViewModal;
+window.printSingleBill = printSingleBill;
+

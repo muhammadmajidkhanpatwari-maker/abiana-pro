@@ -916,3 +916,86 @@ html.auth-logged-out #wbAuthSection {
     display: inline-block;
 }
 
+/* Consumer Single Bill Preview & Print Layout */
+.bill-slip-card {
+    background: #ffffff;
+    color: #1a202c;
+    border: 2px solid #0f5132;
+    border-radius: 10px;
+    overflow: hidden;
+}
+.bill-slip-header {
+    background: linear-gradient(135deg, #0f5132 0%, #198754 100%);
+    color: #ffffff;
+    padding: 16px 20px;
+    text-align: center;
+}
+.bill-slip-psid-box {
+    background: #f0f7ff;
+    border: 2px dashed #0d6efd;
+    border-radius: 8px;
+    padding: 10px 16px;
+}
+.bill-slip-table th {
+    position: static !important;
+    background: #f8f9fa !important;
+    color: #212529 !important;
+    border: 1px solid #ced4da !important;
+    font-weight: 700;
+    padding: 8px 12px !important;
+    width: 38%;
+}
+.bill-slip-table td {
+    border: 1px solid #ced4da !important;
+    color: #111827 !important;
+    padding: 8px 12px !important;
+    font-size: 0.95rem !important;
+}
+
+@media print {
+    html body.printing-single-bill #mainAppSection,
+    html body.printing-single-bill #mAppSection,
+    html.auth-logged-in body.printing-single-bill #mainAppSection,
+    html.auth-logged-in body.printing-single-bill #mAppSection,
+    body.printing-single-bill .modal-backdrop,
+    body.printing-single-bill > *:not(#viewBillModal) {
+        display: none !important;
+    }
+    body.printing-single-bill #viewBillModal {
+        position: static !important;
+        display: block !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        width: 100% !important;
+    }
+    body.printing-single-bill #viewBillModal .modal-dialog {
+        max-width: 100% !important;
+        width: 100% !important;
+        margin: 0 !important;
+        transform: none !important;
+    }
+    body.printing-single-bill #viewBillModal .modal-content {
+        border: none !important;
+        box-shadow: none !important;
+        background: #ffffff !important;
+    }
+    body.printing-single-bill #viewBillModal .modal-body {
+        padding: 4mm !important;
+    }
+    body.printing-single-bill .bill-slip-header {
+        background: #f1f5f9 !important;
+        color: #000000 !important;
+        border-bottom: 2px solid #000000 !important;
+    }
+    body.printing-single-bill .bill-slip-card {
+        border: 2px solid #000000 !important;
+    }
+    body.printing-single-bill .bill-slip-table th,
+    body.printing-single-bill .bill-slip-table td {
+        padding: 8px 12px !important;
+        font-size: 10.5pt !important;
+        border: 1px solid #495057 !important;
+    }
+}

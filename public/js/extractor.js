@@ -23,50 +23,124 @@ class ExtractionEngine {
     }
 
     clusterLineColumns(line) {
+        return this.clusterLineWithBoxes(line).map(c => c.text);
+    }
+
+    clusterLineWithBoxes(line) {
         const items = (line || []).filter(el => el.text && el.text.trim().length > 0);
         if (items.length === 0) return [];
         const cols = [];
         let current = items[0].text.trim();
+        let xStart = items[0].x;
         let prevEnd = items[0].x + (items[0].w || 0);
 
         for (let i = 1; i < items.length; i++) {
             const it = items[i];
             const prev = items[i - 1];
             const gap = it.x - prevEnd;
-            const isNewCol = (prev.w > 0) ? (gap > 16) : ((it.x - prev.x) > 60);
+            const isNewCol = (prev.w > 0) ? (gap > 14) : ((it.x - prev.x) > 55);
             if (isNewCol) {
-                cols.push(current.replace(/\s+/g, ' ').trim());
+                cols.push({ text: current.replace(/\s+/g, ' ').trim(), xStart, xEnd: prevEnd });
                 current = it.text.trim();
+                xStart = it.x;
             } else {
                 current += ' ' + it.text.trim();
             }
             prevEnd = Math.max(prevEnd, it.x + (it.w || 0));
         }
-        if (current) cols.push(current.replace(/\s+/g, ' ').trim());
+        if (current) {
+            cols.push({ text: current.replace(/\s+/g, ' ').trim(), xStart, xEnd: prevEnd });
+        }
         return cols;
     }
 
-    extractMouza(base) {
-        const maxScan = Math.min(base + 6, this.lines.length - 1);
-        const isSeason = (txt) => /\b(kharif|rabi)\s*\d{4}\b/i.test(txt || '') || /\b(kharif|rabi)\b/i.test(txt || '');
-        const isDate = (txt) => /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test((txt || '').trim());
+    isValidMouza(txt) {
+        const s = String(txt || '').replace(/\s+/g, ' ').trim();
+        if (!s || s === 'N/A') return false;
+        // Reject dates like 07/01/2026 or 12-05-2026
+        if (/^\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}$/.test(s)) return false;
+        // Reject season strings like Kharif 2025 or Rabi 2026
+        if (/\b(kharif|rabi)\b/i.test(s)) return false;
+        // Reject generic header/status/currency keywords
+        if (/^(paid|unpaid|pkr|rs\.?|total|within|after|due|amount|status|date|psid|khata|name|father|bill|no\.?)$/i.test(s)) return false;
+        // Must contain at least one letter (e.g. Sanawan, Chak 542, 123/TDA) OR Chak slash format (e.g. 123/4-L)
+        const hasLetters = /[A-Za-z\u0600-\u06FF]/.test(s);
+        const isChakCode = /^\d{1,4}[\/-]\d{1,3}[A-Za-z0-9-]*$/.test(s);
+        if (!hasLetters && !isChakCode) return false;
+        return true;
+    }
 
-        // 1. Primary anchor: the 3-column row immediately above the Season Year row (e.g. [Name, District, Mouza])
-        for (let r = base + 2; r <= maxScan; r++) {
-            const cols = this.clusterLineColumns(this.lines[r]);
-            if (cols.some(c => isSeason(c))) {
-                const prevCols = this.clusterLineColumns(this.lines[r - 1]);
-                if (prevCols.length >= 3 && !/^\d+$/.test(prevCols[0]) && !isSeason(prevCols[2]) && !isDate(prevCols[2])) {
-                    return prevCols[2];
+    extractMouza(base) {
+        const maxScan = Math.min(base + 8, this.lines.length - 1);
+        const isSeason = (txt) => /\b(kharif|rabi)\b/i.test(txt || '');
+
+        // Locate Line 1 (row right below PSID containing outlet/code digits like 00003822 | Division | Tehsil)
+        let line1Idx = -1;
+        for (let r = base + 1; r <= Math.min(base + 3, maxScan); r++) {
+            const cols = this.clusterLineWithBoxes(this.lines[r]);
+            if (cols.length >= 2 && /^\d{3,}$/.test(cols[0].text.replace(/\s+/g, ''))) {
+                line1Idx = r;
+                break;
+            }
+        }
+        if (line1Idx === -1 && base + 1 < this.lines.length) {
+            line1Idx = base + 1;
+        }
+
+        // Get Column 3 X-start from Line 1 if it has >= 3 columns (works for any District/Tehsil)
+        let col3StartX = null;
+        if (line1Idx !== -1 && this.lines[line1Idx]) {
+            const l1Cols = this.clusterLineWithBoxes(this.lines[line1Idx]);
+            if (l1Cols.length >= 3) {
+                col3StartX = l1Cols[l1Cols.length - 1].xStart;
+            }
+        }
+
+        // Locate Season row (e.g. Kharif 2025 / Rabi 2025) below Line 1
+        let seasonIdx = -1;
+        for (let r = (line1Idx !== -1 ? line1Idx + 1 : base + 2); r <= maxScan; r++) {
+            const cols = this.clusterLineWithBoxes(this.lines[r]);
+            if (cols.some(c => isSeason(c.text))) {
+                seasonIdx = r;
+                break;
+            }
+        }
+
+        // 1. Primary extraction: scan "dosri line" strictly between Line 1 and Season row
+        const startRow = (line1Idx !== -1) ? (line1Idx + 1) : (base + 2);
+        const endRow = (seasonIdx !== -1) ? (seasonIdx - 1) : Math.min(startRow + 1, this.lines.length - 1);
+
+        for (let r = startRow; r <= endRow; r++) {
+            const rowItems = this.lines[r];
+            if (!rowItems || rowItems.length === 0) continue;
+            const cols = this.clusterLineWithBoxes(rowItems);
+
+            // Standard 3+ column row: [Consumer Name, District, Mouza] (last column is Mouza regardless of District name)
+            if (cols.length >= 3 && !/^\d+$/.test(cols[0].text)) {
+                const cand = cols[cols.length - 1].text;
+                if (this.isValidMouza(cand)) {
+                    return cand;
+                }
+            }
+
+            // Wrapped Name line: Consumer Name may split onto 2 lines leaving District+Mouza or Mouza aligned with Column 3
+            if (col3StartX !== null) {
+                const alignedCols = cols.filter(c => Math.abs(c.xStart - col3StartX) <= 35 || c.xStart >= col3StartX - 20);
+                if (alignedCols.length > 0) {
+                    const cand = alignedCols.map(c => c.text).join(' ').replace(/\s+/g, ' ').trim();
+                    if (this.isValidMouza(cand)) {
+                        return cand;
+                    }
                 }
             }
         }
 
-        // 2. Secondary anchor: first 3+ column row after base where col 0 is not numeric ID and col 2 is Mouza
-        for (let r = base + 1; r <= maxScan; r++) {
-            const cols = this.clusterLineColumns(this.lines[r]);
-            if (cols.length >= 3 && !/^\d+$/.test(cols[0]) && !isSeason(cols[2]) && !isDate(cols[2])) {
-                return cols[2];
+        // 2. Fallback: look directly at row (base + 2) if 3+ columns and above Season row
+        if (base + 2 < this.lines.length && (seasonIdx === -1 || base + 2 < seasonIdx)) {
+            const b2Cols = this.clusterLineWithBoxes(this.lines[base + 2]);
+            if (b2Cols.length >= 3 && !/^\d+$/.test(b2Cols[0].text)) {
+                const cand = b2Cols[b2Cols.length - 1].text;
+                if (this.isValidMouza(cand)) return cand;
             }
         }
 
@@ -78,7 +152,7 @@ class ExtractionEngine {
         );
         if (mouzaIdx !== -1 && this.items[mouzaIdx + 1]) {
             const val = this.items[mouzaIdx + 1].str.trim();
-            if (val) return val;
+            if (this.isValidMouza(val)) return val;
         }
 
         return "N/A";
@@ -93,7 +167,7 @@ class ExtractionEngine {
         let base = this.lines.findIndex(l => l.some(i => i.text.includes(psid)));
         if (base === -1) base = 1;
 
-        // 2b. Extract Mouza name from top header row (3rd column after Name & District)
+        // 2b. Extract Mouza name from top header row 2 (3rd column after Name & District)
         const mouzaName = this.extractMouza(base);
 
         // 3. Extract text elements on left side of bill (Khata, Name, Father)
@@ -181,11 +255,14 @@ const ExtractionService = {
             window.dispatchEvent(new CustomEvent('extractionProgress', { detail: progress }));
         }
 
-        // Determine dominant extracted mouza across pages (with filename fallback if none detected)
+        // Determine dominant extracted mouza across pages (only from valid non-numeric mouzas)
         const mouzaCounts = {};
+        const dummyEngine = new ExtractionEngine([]);
         results.forEach(r => {
-            if (r.mouza && r.mouza !== "N/A") {
+            if (dummyEngine.isValidMouza(r.mouza)) {
                 mouzaCounts[r.mouza] = (mouzaCounts[r.mouza] || 0) + 1;
+            } else {
+                r.mouza = "N/A";
             }
         });
         const sortedMouzas = Object.keys(mouzaCounts).sort((a, b) => mouzaCounts[b] - mouzaCounts[a]);
