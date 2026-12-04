@@ -931,17 +931,11 @@ body.patwari-lang-urdu #mLangFilter,
 /* Patwari Urdu Right-to-Left Table & Print Mode */
 .rtl-table-mode {
     direction: rtl;
-    text-align: right;
+    text-align: center;
 }
 .rtl-table-mode th,
 .rtl-table-mode td {
     text-align: center;
-}
-.rtl-table-mode th:nth-child(2),
-.rtl-table-mode td:nth-child(2),
-.rtl-table-mode th:nth-child(3),
-.rtl-table-mode td:nth-child(3) {
-    text-align: right;
 }
 .rtl-table-mode.patwari-compact-table thead th {
     font-size: 0.84rem !important;
@@ -972,44 +966,39 @@ body.patwari-lang-urdu #mLangFilter,
     }
 }
 .patwari-compact-table thead th {
-    padding: 7px 3px !important;
+    padding: 7px 4px !important;
     font-size: 0.74rem !important;
     line-height: 1.25;
     white-space: normal !important;
     vertical-align: middle;
     text-align: center;
-    border-inline-end: 1px solid rgba(255, 255, 255, 0.16) !important;
+    border-inline-end: 1px solid rgba(255, 255, 255, 0.22) !important;
 }
 .patwari-compact-table thead th.sortable::after {
     font-size: 0.7em;
 }
-.patwari-compact-table thead th:nth-child(2),
-.patwari-compact-table thead th:nth-child(3) {
-    text-align: start;
-}
 .patwari-compact-table tbody td {
-    padding: 5px 3px !important;
+    padding: 5px 4px !important;
     font-size: 0.79rem !important;
     line-height: 1.25;
     vertical-align: middle;
     text-align: center;
-    border-inline-end: 1px solid rgba(128, 128, 128, 0.12);
+    border-inline-end: 1px solid rgba(15, 23, 42, 0.09);
 }
 .patwari-compact-table tbody td:nth-child(2),
 .patwari-compact-table tbody td:nth-child(3) {
-    text-align: start;
+    text-align: center;
     word-break: break-word;
     overflow-wrap: anywhere;
 }
 .patwari-compact-table th:first-child,
 .patwari-compact-table td:first-child {
-    width: 30px;
     text-align: center;
     padding-left: 2px !important;
     padding-right: 2px !important;
 }
 .patwari-compact-table td:nth-child(4) {
-    font-size: 0.71rem !important;
+    font-size: 0.72rem !important;
     white-space: nowrap;
 }
 .patwari-compact-table th:nth-child(8),
