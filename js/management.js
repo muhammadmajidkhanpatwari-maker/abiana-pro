@@ -38,7 +38,7 @@ import {
     renderOriginalPdfPage,
     indexAndSaveAttachedPdf,
     clearUserPdfsFromVault
-} from "./pdf_vault.js?v=5.8";
+} from "./pdf_vault.js?v=5.9";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -381,8 +381,49 @@ function getFilteredExtractorBills() {
         (b.father && b.father.toLowerCase().includes(term)) ||
         (b.father && getCachedUrduOnly(b.father).toLowerCase().includes(term)) ||
         (b.mouza && String(b.mouza).toLowerCase().includes(term)) ||
-        (b.mouza && getCachedUrduOnly(b.mouza).toLowerCase().includes(term))
+        (b.mouza && getCachedUrduOnly(b.mouza).toLowerCase().includes(term)) ||
+        (b.area && String(b.area).toLowerCase().includes(term))
     );
+}
+
+function formatDisplayArea(areaVal, isUrdu) {
+    const raw = String(areaVal == null ? '' : areaVal).trim();
+    if (!raw || raw === 'N/A' || raw === '—') return '—';
+    if (!isUrdu) return raw;
+    return raw
+        .replace(/\bAcres?\b/gi, 'ایکڑ')
+        .replace(/\bKanals?\b/gi, 'کنال')
+        .replace(/\bMarlas?\b/gi, 'مرلہ')
+        .replace(/\bSarsais?\b/gi, 'سرسائی')
+        .replace(/\s*,\s*/g, '، ');
+}
+
+function normalizeAreaForStorage(areaVal) {
+    const raw = String(areaVal == null ? '' : areaVal).trim();
+    if (!raw || raw === '—') return '';
+    return raw
+        .replace(/ایکڑ/g, 'Acre')
+        .replace(/کنال/g, 'Kanal')
+        .replace(/مرلہ/g, 'Marla')
+        .replace(/سرسائی/g, 'Sarsai')
+        .replace(/\s*،\s*/g, ', ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function parseAreaToMarlas(areaVal) {
+    const norm = normalizeAreaForStorage(areaVal);
+    if (!norm) return 0;
+    let total = 0;
+    const acre = norm.match(/([\d.]+)\s*Acre/i);
+    const kanal = norm.match(/([\d.]+)\s*Kanal/i);
+    const marla = norm.match(/([\d.]+)\s*Marla/i);
+    const sarsai = norm.match(/([\d.]+)\s*Sarsai/i);
+    if (acre) total += (parseFloat(acre[1]) || 0) * 160;
+    if (kanal) total += (parseFloat(kanal[1]) || 0) * 20;
+    if (marla) total += (parseFloat(marla[1]) || 0);
+    if (sarsai) total += (parseFloat(sarsai[1]) || 0) / 9;
+    return total;
 }
 
 function getMouzaScopedManagementBills() {
@@ -457,21 +498,39 @@ function resetMgmtSessionState() {
     updateUndoRedoButtons();
 }
 
-// Column definitions for Extractor table (New Order: SR, Consumer Name, Father Name, PSID, Khata, Within, After, Action)
+// Column definitions for Extractor table (SR, Consumer Name, Father Name, PSID, Khata, Within, After, Area, Action, View Bill)
 const columns = [
     { id: 'name', label: 'Consumer Name', urduLabel: 'نام کھاتہ دار', index: 2, visible: true },
     { id: 'father', label: 'Father Name', urduLabel: 'ولدیت', index: 3, visible: true },
     { id: 'psid', label: 'PSID', urduLabel: 'PSID نمبر', index: 4, visible: true },
     { id: 'khata', label: 'Khata', urduLabel: 'کھاتہ نمبر', index: 5, visible: true },
     { id: 'amount', label: 'Within', urduLabel: 'مقررہ تاریخ تک', index: 6, visible: true },
-    { id: 'late', label: 'After', urduLabel: 'بعد از تاریخ', index: 7, visible: true }
+    { id: 'late', label: 'After', urduLabel: 'بعد از تاریخ', index: 7, visible: true },
+    { id: 'area', label: 'Area', urduLabel: 'رقبہ', index: 8, visible: (localStorage.getItem('abiana_show_area_col') === 'true') }
 ];
+
+function setAreaColumnVisible(show) {
+    const isVisible = !!show;
+    const areaCol = columns.find(c => c.id === 'area');
+    if (areaCol) areaCol.visible = isVisible;
+    try { localStorage.setItem('abiana_show_area_col', isVisible ? 'true' : 'false'); } catch (e) {}
+
+    const topChk = document.getElementById('topToggleAreaCol');
+    if (topChk) topChk.checked = isVisible;
+    const sideChk = document.getElementById('chk_area');
+    if (sideChk) sideChk.checked = isVisible;
+
+    applyColumnVisibility();
+}
 
 let lastRenderedExtractorBills = [];
 let lastRenderedManagementBills = [];
 
 function applyPatwariLanguageUI() {
     const isUrdu = (selectedPatwariLang === 'urdu');
+    if (document.body) {
+        document.body.classList.toggle('patwari-lang-urdu', isUrdu);
+    }
 
     const langFilter = document.getElementById('langFilter');
     if (langFilter) langFilter.value = selectedPatwariLang;
@@ -495,8 +554,8 @@ function applyPatwariLanguageUI() {
     if (tableHeadRow) {
         const ths = tableHeadRow.querySelectorAll('th');
         const extLabels = isUrdu
-            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'مقررہ تاریخ تک', 'بعد از تاریخ', 'اسٹیٹس / ایکشن', 'بل دیکھیں']
-            : ['SR', 'Consumer Name', 'Father Name', 'PSID Number', 'Khata No', 'Within Due', 'After Due', 'Action', 'View Bill'];
+            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'مقررہ تاریخ تک', 'بعد از تاریخ', 'رقبہ', 'اسٹیٹس / ایکشن', 'بل دیکھیں']
+            : ['SR', 'Consumer Name', 'Father Name', 'PSID Number', 'Khata No', 'Within Due', 'After Due', 'Area', 'Action', 'View Bill'];
         ths.forEach((th, idx) => {
             if (extLabels[idx]) th.innerText = extLabels[idx];
         });
@@ -537,6 +596,19 @@ function applyPatwariLanguageUI() {
             });
         }
     }
+
+    const areaCol = columns.find(c => c.id === 'area');
+    const topChk = document.getElementById('topToggleAreaCol');
+    const topLbl = document.getElementById('topToggleAreaLabel');
+    if (topLbl) topLbl.innerText = isUrdu ? 'رقبہ' : 'Area';
+    if (topChk) {
+        topChk.checked = !!(areaCol && areaCol.visible);
+        if (!topChk.dataset.bound) {
+            topChk.dataset.bound = '1';
+            topChk.onchange = (e) => setAreaColumnVisible(e.target.checked);
+        }
+    }
+    applyColumnVisibility();
 }
 
 // ==========================================================================
@@ -824,6 +896,7 @@ async function saveBillsToFirestore(newBills, uid) {
                     father: String(bill.father || "N/A").trim(),
                     amount: String(bill.amount || "0").trim(),
                     late: String(bill.late || "0").trim(),
+                    area: String(bill.area || "").trim(),
                     mouza: String(bill.mouza || "N/A").trim(),
                     status: (bill.status || "UNPAID").toUpperCase(),
                     pdfId: bill.pdfId ? String(bill.pdfId) : "",
@@ -1146,6 +1219,9 @@ function setupExtractorPage() {
                 if (['amount', 'late', 'khata'].includes(col)) {
                     vA = parseFloat(String(vA).replace(/,/g, '')) || 0;
                     vB = parseFloat(String(vB).replace(/,/g, '')) || 0;
+                } else if (col === 'area') {
+                    vA = parseAreaToMarlas(vA);
+                    vB = parseAreaToMarlas(vB);
                 }
                 return currentSort.dir === 'asc' ? (vA > vB ? 1 : -1) : (vA < vB ? 1 : -1);
             });
@@ -1164,7 +1240,7 @@ function setupExtractorPage() {
                 const rowData = [];
                 const cols = row.querySelectorAll("th, td");
                 for (let i = 0; i < cols.length; i++) {
-                    if (cols[i].classList.contains('no-print')) continue;
+                    if (cols[i].classList.contains('no-print') || cols[i].classList.contains('hidden-col')) continue;
                     const cellVal = cols[i].innerText.trim();
                     if ((i === 3 && cellVal.length > 10) || /^\d{11,}$/.test(cellVal)) {
                         rowData.push({ v: cellVal, t: 's' });
@@ -1237,7 +1313,7 @@ function renderExtractorTable(data) {
     if (!data || data.length === 0) {
         const emptyTr = document.createElement('tr');
         emptyTr.innerHTML = `
-            <td colspan="9" class="text-center py-4 text-muted">
+            <td colspan="10" class="text-center py-4 text-muted">
                 <div class="fw-bold fs-6">کوئی ریکارڈ موجود نہیں ہے / No bills available</div>
                 <small>پی ڈی ایف فائل منتخب کر کے کلاؤڈ پر محفوظ کریں یا موضع تبدیل کریں</small>
             </td>
@@ -1256,6 +1332,7 @@ function renderExtractorTable(data) {
         const statusLabel = isUrdu ? (st === 'PAID' ? 'ادا شدہ' : 'غیر ادا شدہ') : st;
         const displayName = isUrdu ? getDisplayUrdu(b.name || '') : (b.name || '');
         const displayFather = isUrdu ? getDisplayUrdu(b.father || '') : (b.father || '');
+        const displayArea = formatDisplayArea(b.area || '', isUrdu);
         const psidHtml = isUrdu ? `<span class="psid-ltr">${b.psid || ''}</span>` : (b.psid || '');
 
         tr.innerHTML = `
@@ -1266,6 +1343,7 @@ function renderExtractorTable(data) {
             <td contenteditable="true" class="edit-cell" data-id="${b.id || ''}" data-key="khata">${b.khata || ''}</td>
             <td contenteditable="true" class="edit-cell text-primary fw-bold" data-id="${b.id || ''}" data-key="amount">${b.amount || '0'}</td>
             <td contenteditable="true" class="edit-cell text-danger fw-bold" data-id="${b.id || ''}" data-key="late">${b.late || '0'}</td>
+            <td contenteditable="true" class="edit-cell fw-semibold" data-id="${b.id || ''}" data-key="area">${displayArea}</td>
             <td class="no-print">
                 <div class="d-inline-flex align-items-center gap-1 flex-nowrap">
                     <span class="${badgeClass}">${statusLabel}</span>
@@ -1286,10 +1364,11 @@ function renderExtractorTable(data) {
         cell.onblur = (e) => {
             const docId = e.target.dataset.id;
             const key = e.target.dataset.key;
-            const val = e.target.innerText.trim();
+            let val = e.target.innerText.trim();
             const initial = (e.target.dataset.initial || '').trim();
             if (docId && val !== initial) {
                 e.target.dataset.initial = val;
+                if (key === 'area') val = normalizeAreaForStorage(val);
                 updateBillCell(docId, key, val);
             }
         };
@@ -1348,6 +1427,10 @@ function renderColumnToggles() {
 
     document.querySelectorAll('.col-chk').forEach(chk => {
         chk.onchange = (e) => {
+            if (e.target.dataset.id === 'area') {
+                setAreaColumnVisible(e.target.checked);
+                return;
+            }
             const col = columns.find(c => c.id === e.target.dataset.id);
             if (col) {
                 col.visible = e.target.checked;
@@ -1736,6 +1819,8 @@ function importFullData(input) {
                         father: String(b.father || '').trim(),
                         psid: String(b.psid || '').trim(),
                         amount: String(b.amount || '0').trim(),
+                        late: String(b.late || '0').trim(),
+                        area: String(b.area || '').trim(),
                         mouza: String(b.mouza || 'N/A').trim(),
                         status: (b.status || 'UNPAID').toUpperCase(),
                         updatedAt: new Date().toISOString()
@@ -1784,10 +1869,11 @@ function buildBillSlipHtml(bill, isUrdu) {
     const amtNum = parseFloat(String(bill.amount || '0').replace(/,/g, '')) || 0;
     const lateNum = hasLate ? (parseFloat(String(bill.late).replace(/,/g, '')) || 0) : 0;
     const surchargeVal = (hasLate && lateNum >= amtNum) ? (lateNum - amtNum).toLocaleString() : '—';
+    const displayArea = formatDisplayArea(bill.area || '', isUrdu);
     const printDate = new Date().toLocaleDateString('en-GB');
 
     return `
-        <div class="bill-slip-card">
+        <div class="bill-slip-card" dir="${isUrdu ? 'rtl' : 'ltr'}">
             <div class="bill-slip-header">
                 <div class="small fw-semibold opacity-75 mb-1">GOVERNMENT OF THE PUNJAB — IRRIGATION DEPARTMENT</div>
                 <h4 class="fw-bold mb-1">${isUrdu ? 'محکمہ انہار پنجاب — آبیانہ بل سلپ' : 'Punjab Irrigation Department — Abiana Bill'}</h4>
@@ -1835,6 +1921,10 @@ function buildBillSlipHtml(bill, isUrdu) {
                             <th>${isUrdu ? 'مقررہ تاریخ کے بعد واجب الادا رقم' : 'Payable After Due Date'}</th>
                             <td class="fw-bold text-danger fs-5">${afterVal}</td>
                         </tr>
+                        <tr>
+                            <th>${isUrdu ? 'کل رقبہ' : 'Total Area'}</th>
+                            <td class="fw-bold">${escapeBillHtml(displayArea)}</td>
+                        </tr>
                     </tbody>
                 </table>
 
@@ -1863,7 +1953,7 @@ async function handleModalAttachPdf(file, bill, docId, idx, sourceType) {
     }
 
     try {
-        const { pdfId, psidPageMap } = await indexAndSaveAttachedPdf(
+        const { pdfId, psidPageMap, psidAreaMap } = await indexAndSaveAttachedPdf(
             currentUser.uid,
             file,
             mouzaHint,
@@ -1879,7 +1969,12 @@ async function handleModalAttachPdf(file, bill, docId, idx, sourceType) {
             if (p && psidPageMap[p]) {
                 b.pdfId = pdfId;
                 b.pageNumber = psidPageMap[p];
-                if (b.id) updates.push({ id: b.id, pdfId, pageNumber: psidPageMap[p] });
+                const patch = { id: b.id, pdfId, pageNumber: psidPageMap[p] };
+                if ((!b.area || b.area === 'N/A' || b.area === '—') && psidAreaMap && psidAreaMap[p]) {
+                    b.area = psidAreaMap[p];
+                    patch.area = psidAreaMap[p];
+                }
+                if (b.id) updates.push(patch);
             }
         });
 
@@ -1888,15 +1983,18 @@ async function handleModalAttachPdf(file, bill, docId, idx, sourceType) {
             for (let i = 0; i < updates.length; i += chunkSize) {
                 const batch = writeBatch(db);
                 updates.slice(i, i + chunkSize).forEach(u => {
-                    batch.update(doc(db, "users", currentUser.uid, "abiana_bills", u.id), {
+                    const fields = {
                         pdfId: u.pdfId,
                         pageNumber: u.pageNumber
-                    });
+                    };
+                    if (u.area) fields.area = u.area;
+                    batch.update(doc(db, "users", currentUser.uid, "abiana_bills", u.id), fields);
                 });
                 await batch.commit();
             }
         }
 
+        renderCurrentPageTable(billData);
         await openBillViewModal(docId, idx, sourceType);
     } catch (err) {
         console.error("Attach PDF error:", err);

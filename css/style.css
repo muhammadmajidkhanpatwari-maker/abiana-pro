@@ -896,65 +896,141 @@ html.auth-logged-out #wbAuthSection {
     margin: 0;
 }
 
-/* Patwari Urdu Right-to-Left Table & Print Mode */
-.rtl-table-mode {
-    direction: rtl;
-    text-align: right;
-    font-family: 'Tahoma', 'Segoe UI', Arial, sans-serif;
+/* Jameel Noori Nastaleeq Font Rules for Urdu UI, Tables & Bills */
+.urdu-nastaleeq,
+html[dir="rtl"] body,
+body.patwari-lang-urdu .card-header,
+body.patwari-lang-urdu #columnToggles,
+body.patwari-lang-urdu #reportHeader,
+body.patwari-lang-urdu #mReportHeader,
+body.patwari-lang-urdu #viewBillModal,
+body.patwari-lang-urdu #mouzaFilter,
+body.patwari-lang-urdu #mMouzaFilter,
+body.patwari-lang-urdu #langFilter,
+body.patwari-lang-urdu #mLangFilter,
+.rtl-table-mode,
+#printableConsumerBill[dir="rtl"],
+.bill-slip-card[dir="rtl"] {
+    font-family: 'Jameel Noori Nastaleeq', 'Jameel Noori Nastaleeq Kasheeda', 'Noto Nastaliq Urdu', 'Alvi Nastaleeq', 'Nafees Web Naskh', Tahoma, sans-serif !important;
 }
-.rtl-table-mode th,
-.rtl-table-mode td {
-    text-align: right;
+
+/* Keep digits & 17-digit PSID crisp even inside Jameel Noori Urdu mode */
+.patwari-compact-table td:nth-child(4) {
+    font-family: 'Segoe UI', Roboto, monospace, sans-serif !important;
+    direction: ltr;
+    unicode-bidi: isolate;
 }
-.rtl-table-mode th:first-child,
-.rtl-table-mode td:first-child {
-    text-align: center;
-}
-.rtl-table-mode .psid-ltr {
+.rtl-table-mode .psid-ltr,
+.bill-slip-psid-box [dir="ltr"] {
+    font-family: 'Segoe UI', Roboto, monospace, sans-serif !important;
     direction: ltr;
     unicode-bidi: isolate;
     display: inline-block;
 }
 
-/* Patwari Compact 9-Column Table (fits all columns closely so View Bill is always visible) */
+/* Patwari Urdu Right-to-Left Table & Print Mode */
+.rtl-table-mode {
+    direction: rtl;
+    text-align: right;
+}
+.rtl-table-mode th,
+.rtl-table-mode td {
+    text-align: center;
+}
+.rtl-table-mode th:nth-child(2),
+.rtl-table-mode td:nth-child(2),
+.rtl-table-mode th:nth-child(3),
+.rtl-table-mode td:nth-child(3) {
+    text-align: right;
+}
+.rtl-table-mode.patwari-compact-table thead th {
+    font-size: 0.84rem !important;
+    line-height: 1.45;
+}
+.rtl-table-mode.patwari-compact-table tbody td {
+    font-size: 0.92rem !important;
+    line-height: 1.5;
+}
+.rtl-table-mode.patwari-compact-table tbody td:nth-child(4),
+.rtl-table-mode.patwari-compact-table tbody td:nth-child(5),
+.rtl-table-mode.patwari-compact-table tbody td:nth-child(6),
+.rtl-table-mode.patwari-compact-table tbody td:nth-child(7) {
+    font-family: 'Segoe UI', Roboto, Arial, sans-serif !important;
+    font-size: 0.8rem !important;
+    line-height: 1.25;
+}
+
+/* Patwari Compact 10-Column Table (tight spacing, zero wide gaps, all columns visible front & fixed) */
 .patwari-compact-table {
     width: 100%;
     table-layout: auto;
 }
+@media (min-width: 992px) {
+    #mainTable.patwari-compact-table {
+        table-layout: fixed;
+        width: 100%;
+    }
+}
 .patwari-compact-table thead th {
-    padding: 8px 4px !important;
-    font-size: 0.76rem !important;
-    line-height: 1.2;
+    padding: 7px 3px !important;
+    font-size: 0.74rem !important;
+    line-height: 1.25;
     white-space: normal !important;
     vertical-align: middle;
+    text-align: center;
+    border-inline-end: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+.patwari-compact-table thead th.sortable::after {
+    font-size: 0.7em;
+}
+.patwari-compact-table thead th:nth-child(2),
+.patwari-compact-table thead th:nth-child(3) {
+    text-align: start;
 }
 .patwari-compact-table tbody td {
-    padding: 6px 4px !important;
-    font-size: 0.81rem !important;
+    padding: 5px 3px !important;
+    font-size: 0.79rem !important;
     line-height: 1.25;
     vertical-align: middle;
+    text-align: center;
+    border-inline-end: 1px solid rgba(128, 128, 128, 0.12);
+}
+.patwari-compact-table tbody td:nth-child(2),
+.patwari-compact-table tbody td:nth-child(3) {
+    text-align: start;
+    word-break: break-word;
+    overflow-wrap: anywhere;
 }
 .patwari-compact-table th:first-child,
 .patwari-compact-table td:first-child {
-    width: 34px;
+    width: 30px;
     text-align: center;
     padding-left: 2px !important;
     padding-right: 2px !important;
 }
 .patwari-compact-table td:nth-child(4) {
-    font-size: 0.75rem !important;
+    font-size: 0.71rem !important;
     white-space: nowrap;
+}
+.patwari-compact-table th:nth-child(8),
+.patwari-compact-table td:nth-child(8) {
+    white-space: normal;
+    font-size: 0.75rem !important;
+}
+.rtl-table-mode.patwari-compact-table td:nth-child(8) {
+    font-size: 0.84rem !important;
+    line-height: 1.38;
 }
 .patwari-compact-table .badge-paid,
 .patwari-compact-table .badge-unpaid {
-    padding: 3px 7px;
+    padding: 2px 5px;
     font-size: 0.7rem;
     white-space: nowrap;
 }
 .patwari-compact-table .btn-view-bill {
-    padding: 3px 7px !important;
-    font-size: 0.73rem !important;
-    line-height: 1.2;
+    padding: 2px 5px !important;
+    font-size: 0.72rem !important;
+    line-height: 1.25;
     white-space: nowrap;
 }
 

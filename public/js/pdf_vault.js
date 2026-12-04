@@ -262,6 +262,9 @@ export async function indexAndSaveAttachedPdf(uid, file, mouzaHint = '', onProgr
     const pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) }).promise;
     const pdfId = buildPdfId(file);
     const psidPageMap = {};
+    const psidAreaMap = {};
+    const areaRegex = /Total\s*Area\s*:?\s*(\d+(?:\.\d+)?\s*(?:Acres?|Kanals?|Marlas?|Sarsai)(?:\s*,?\s*\d+(?:\.\d+)?\s*(?:Acres?|Kanals?|Marlas?|Sarsai))*)/i;
+    const fallbackAreaRegex = /(\d+(?:\.\d+)?\s*Kanals?\s*,?\s*\d+(?:\.\d+)?\s*Marlas?)/i;
 
     for (let i = 1; i <= pdfDoc.numPages; i++) {
         const page = await pdfDoc.getPage(i);
@@ -269,7 +272,12 @@ export async function indexAndSaveAttachedPdf(uid, file, mouzaHint = '', onProgr
         const rawText = text.items.map(it => it.str).join(' ');
         const psidMatch = rawText.match(/\b\d{17}\b/) || rawText.match(/\d{17}/);
         if (psidMatch && psidMatch[0]) {
-            psidPageMap[psidMatch[0]] = i;
+            const pKey = psidMatch[0];
+            psidPageMap[pKey] = i;
+            const aMatch = rawText.match(areaRegex) || rawText.match(fallbackAreaRegex);
+            if (aMatch && aMatch[1]) {
+                psidAreaMap[pKey] = aMatch[1].replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+            }
         }
         if (typeof onProgress === 'function' && (i % 10 === 0 || i === pdfDoc.numPages)) {
             onProgress(Math.round((i / pdfDoc.numPages) * 100), i, pdfDoc.numPages);
@@ -288,5 +296,5 @@ export async function indexAndSaveAttachedPdf(uid, file, mouzaHint = '', onProgr
         psidPageMap
     );
 
-    return { pdfId, numPages: pdfDoc.numPages, psidPageMap, pdfRecord };
+    return { pdfId, numPages: pdfDoc.numPages, psidPageMap, psidAreaMap, pdfRecord };
 }

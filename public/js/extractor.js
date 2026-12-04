@@ -170,6 +170,9 @@ class ExtractionEngine {
         // 2b. Extract Mouza name from top header row 2 (3rd column after Name & District)
         const mouzaName = this.extractMouza(base);
 
+        // 2c. Extract Total Area (e.g. "24 Kanal, 0 Marla")
+        const totalArea = this.extractArea();
+
         // 3. Extract text elements on left side of bill (Khata, Name, Father)
         const left = [];
         for (let i = base + 1; i < this.lines.length; i++) {
@@ -221,9 +224,49 @@ class ExtractionEngine {
             father: fatherName !== "N/A" ? fatherName : (left[2] || "N/A"),
             amount: nums.length >= 2 ? nums[nums.length - 2] : (nums[0] || "0"),
             late: nums.length >= 1 ? nums[nums.length - 1] : "0",
+            area: totalArea || "",
             mouza: mouzaName || "N/A",
             status: "UNPAID"
         };
+    }
+
+    extractArea() {
+        const areaUnitRegex = /(\d+(?:\.\d+)?\s*(?:Acres?|Kanals?|Marlas?|Sarsai)(?:\s*,?\s*\d+(?:\.\d+)?\s*(?:Acres?|Kanals?|Marlas?|Sarsai))*)/i;
+
+        // 1. Scan Y-grouped lines for "Total Area"
+        for (let r = 0; r < this.lines.length; r++) {
+            const line = this.lines[r];
+            if (!line || line.length === 0) continue;
+            const lineJoined = line.map(it => it.text).join(' ').replace(/\s+/g, ' ').trim();
+            if (/total\s*area/i.test(lineJoined)) {
+                const afterLabel = lineJoined.replace(/^.*?total\s*area\s*:?\s*/i, '').trim();
+                const m = afterLabel.match(areaUnitRegex);
+                if (m && m[1]) {
+                    return m[1].replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+                }
+                if (r + 1 < this.lines.length) {
+                    const nextJoined = this.lines[r + 1].map(it => it.text).join(' ').replace(/\s+/g, ' ').trim();
+                    const mNext = nextJoined.match(areaUnitRegex);
+                    if (mNext && mNext[1]) {
+                        return mNext[1].replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+                    }
+                }
+            }
+        }
+
+        // 2. Fallback: scan rawText right after "Total Area"
+        const rawMatch = this.rawText.match(/Total\s*Area\s*:?\s*(\d+(?:\.\d+)?\s*(?:Acres?|Kanals?|Marlas?|Sarsai)(?:\s*,?\s*\d+(?:\.\d+)?\s*(?:Acres?|Kanals?|Marlas?|Sarsai))*)/i);
+        if (rawMatch && rawMatch[1]) {
+            return rawMatch[1].replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+        }
+
+        // 3. Fallback: Kanal & Marla pattern anywhere on bill
+        const fallbackUnit = this.rawText.match(/(\d+(?:\.\d+)?\s*Kanals?\s*,?\s*\d+(?:\.\d+)?\s*Marlas?)/i);
+        if (fallbackUnit && fallbackUnit[1]) {
+            return fallbackUnit[1].replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+        }
+
+        return "";
     }
 }
 

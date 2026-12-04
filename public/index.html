@@ -10,9 +10,12 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
 
-    <!-- Bootstrap 5 CSS -->
+    <!-- Bootstrap 5 CSS & Urdu Nastaleeq Web Font Fallback -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=5.8">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="css/style.css?v=5.9">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -263,6 +266,10 @@
                             <option value="eng">English</option>
                             <option value="urdu">اردو (Urdu)</option>
                         </select>
+                        <div class="form-check form-check-inline m-0 d-flex align-items-center gap-1 border border-secondary-subtle rounded px-2 py-1 bg-light shadow-sm" title="رقبہ کالم دکھائیں یا چھپائیں / Show or Hide Area Column">
+                            <input class="form-check-input m-0" type="checkbox" id="topToggleAreaCol" style="cursor: pointer;">
+                            <label class="form-check-label fw-bold small mb-0 text-dark" for="topToggleAreaCol" id="topToggleAreaLabel" style="cursor: pointer;">رقبہ</label>
+                        </div>
                     </div>
                 </div>
 
@@ -295,15 +302,16 @@
                         <table class="table table-hover table-sm mb-0 patwari-compact-table" id="mainTable">
                             <thead>
                                 <tr id="tableHeadRow">
-                                    <th style="width: 34px;">SR</th>
+                                    <th style="width: 30px;">SR</th>
                                     <th class="sortable" data-col="name">Consumer Name</th>
                                     <th class="sortable" data-col="father">Father Name</th>
-                                    <th class="sortable" data-col="psid">PSID Number</th>
-                                    <th class="sortable" data-col="khata">Khata No</th>
-                                    <th class="sortable" data-col="amount">Within Due</th>
-                                    <th class="sortable" data-col="late">After Due</th>
-                                    <th class="no-print" style="width: 96px;">Action</th>
-                                    <th class="no-print" style="width: 84px;">View Bill</th>
+                                    <th class="sortable" data-col="psid" style="width: 124px;">PSID Number</th>
+                                    <th class="sortable" data-col="khata" style="width: 48px;">Khata No</th>
+                                    <th class="sortable" data-col="amount" style="width: 60px;">Within Due</th>
+                                    <th class="sortable" data-col="late" style="width: 60px;">After Due</th>
+                                    <th class="sortable hidden-col" data-col="area" style="width: 88px;">Area</th>
+                                    <th class="no-print" style="width: 86px;">Action</th>
+                                    <th class="no-print" style="width: 82px;">View Bill</th>
                                 </tr>
                             </thead>
                             <tbody id="tableBody"></tbody>
@@ -381,8 +389,8 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 <!-- Abiana Pro Application Scripts -->
-<script src="js/extractor.js?v=5.8"></script>
-<script type="module" src="js/app.js?v=5.8"></script>
+<script src="js/extractor.js?v=5.9"></script>
+<script type="module" src="js/app.js?v=6.0"></script>
 
 </body>
 </html>
