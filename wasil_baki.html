@@ -441,29 +441,33 @@
                                 <label class="form-label small fw-bold">2. قانونگوئی / ریونیو سرکل منتخب کریں (Searchable):</label>
                                 <div class="input-group">
                                     <input type="text" class="form-control" id="searchRevenueCircleInAssign" name="wb_assign_rc_filter" autocomplete="off" data-lpignore="true" placeholder="سرکل تلاش کریں..." style="max-width: 140px;">
-                                    <select class="form-select fw-bold border-success" id="assignRevenueCircle" required>
+                                    <select class="form-select fw-bold border-success" id="assignRevenueCircle">
                                         <option value="">-- ریونیو سرکل منتخب کریں --</option>
                                     </select>
                                 </div>
                             </div>
 
                             <div class="mb-3">
-                                <label class="form-label small fw-bold">3. پٹوار سرکل منتخب کریں (غیر تفویض شدہ پٹوار سرکلز):</label>
+                                <label class="form-label small fw-bold">3. پٹوار سرکل منتخب کریں (ایک، دو یا تین سرکلز چن کر تعینات کریں):</label>
                                 <div class="input-group">
                                     <input type="text" class="form-control" id="searchPatwarCircleInAssign" name="wb_assign_pc_filter" autocomplete="off" data-lpignore="true" placeholder="پٹوار سرکل تلاش..." style="max-width: 140px;">
-                                    <select class="form-select fw-bold border-success" id="assignPatwarCircle" required>
+                                    <select class="form-select fw-bold border-success" id="assignPatwarCircle">
                                         <option value="">-- پٹوار سرکل منتخب کریں --</option>
                                     </select>
                                 </div>
-                                <small class="text-muted">جو پٹوار سرکل کسی پٹواری کو تفویض ہو جائے گا وہ دوبارہ یہاں ظاہر نہیں ہو گا (No duplicates)</small>
+                                <small class="text-muted">پہلا سرکل منتخب کریں، پھر دوسرا، پھر تیسرا — منتخب شدہ سرکلز نیچے جمع ہوتے جائیں گے (مختلف قانونگوئی سے بھی چن سکتے ہیں)</small>
                             </div>
 
-                            <div id="assignCircleDetails" class="p-2 mb-3 bg-success-subtle rounded d-none">
-                                <div class="small fw-bold text-success">شامل موضع جات: <span id="assignCircleMouzasList">-</span></div>
+                            <div id="assignCircleDetails" class="p-2 mb-3 bg-success-subtle border border-success rounded d-none">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="small fw-bold text-success">✅ منتخب کردہ پٹوار سرکلز (<span id="assignSelectedCirclesCount">0</span>):</span>
+                                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold" id="btnClearPendingAssignCircles" title="سب ہٹائیں">🗑️ سب ہٹائیں</button>
+                                </div>
+                                <div id="assignSelectedCirclesList" class="d-flex flex-column gap-2"></div>
                             </div>
 
                             <button type="submit" class="btn btn-success w-100 fw-bold py-2 shadow-sm" id="btnAssignPatwari">
-                                ✅ پٹواری تعینات کریں (Assign Patwari to Circle)
+                                ✅ پٹواری تعینات کریں (Assign Patwari to Circle(s))
                             </button>
                         </form>
                     </div>
@@ -857,7 +861,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=6.9"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.0"></script>
 
 </body>
 </html>
