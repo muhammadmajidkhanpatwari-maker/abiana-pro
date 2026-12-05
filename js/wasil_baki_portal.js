@@ -1288,11 +1288,29 @@ function populateHierarchyFilters() {
     const circSelect = document.getElementById('filterRevenueCircle');
     if (!distSelect || !tehSelect || !circSelect) return;
 
+    const prevDist = distSelect.value || 'all';
+    const prevTeh = tehSelect.value || 'all';
+    const prevCircle = circSelect.value || 'all';
+
     const districts = getUniqueDistricts();
     distSelect.innerHTML = '<option value="all">تمام اضلاع (All Districts)</option>' +
         districts.map(d => `<option value="${d}">${toUrduName(d)} (${d})</option>`).join('');
 
+    if (prevDist !== 'all' && districts.includes(prevDist)) {
+        distSelect.value = prevDist;
+    }
+
     onFilterDistrictChange();
+
+    if (prevTeh !== 'all' && Array.from(tehSelect.options).some(o => o.value === prevTeh)) {
+        tehSelect.value = prevTeh;
+        onFilterTehsilChange();
+    }
+
+    if (prevCircle !== 'all' && Array.from(circSelect.options).some(o => o.value === prevCircle)) {
+        circSelect.value = prevCircle;
+        renderMasterMouzasTable();
+    }
 }
 
 function onFilterDistrictChange() {
@@ -1445,9 +1463,14 @@ function renderMasterMouzasTable() {
                 <td class="fw-bold text-primary">${urduVillage}</td>
                 <td>${statusBadge}</td>
                 <td>
-                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="window.openEditMasterMouzaModal(${masterIdx})" title="ترمیم (Edit)">
-                        ✏️
-                    </button>
+                    <div class="d-inline-flex gap-1 justify-content-center align-items-center">
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="window.openEditMasterMouzaModal(${masterIdx})" title="ترمیم (Edit)">
+                            ✏️
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold" onclick="window.deleteMasterMouza(${masterIdx})" title="حذف کریں (Delete)">
+                            🗑️
+                        </button>
+                    </div>
                 </td>
             </tr>
         `;
@@ -1588,6 +1611,124 @@ async function handleSaveEditedMasterMouza() {
     refreshAllUI();
     alert("✅ موضع کا ریکارڈ کامیابی سے اپڈیٹ ہو گیا!");
 }
+
+window.deleteMasterMouza = async (masterIdx) => {
+    const m = masterMouzas[masterIdx];
+    if (!m) return;
+
+    const delMode = activeWbMode;
+    const modeLabel = isAitMode(delMode) ? 'AIT Recovery' : 'e-Abiana';
+    const urduDisp = getMouzaUrduName(m);
+    const normCircle = normalizeEngKey(m.revenueCircle);
+    const normVillage = normalizeEngKey(m.village);
+
+    if (!confirm(`⚠️ کیا آپ واقعی موضع "${m.village}" (${urduDisp}) — سرکل "${m.revenueCircle}" کو ${modeLabel} سے حذف (Delete) کرنا چاہتے ہیں؟`)) {
+        return;
+    }
+
+    const removedRecords = masterMouzas.filter(rec =>
+        normalizeEngKey(rec.revenueCircle) === normCircle &&
+        normalizeEngKey(rec.village) === normVillage
+    );
+    const targetsToDelete = removedRecords.length > 0 ? removedRecords : [m];
+
+    masterMouzas = masterMouzas.filter(rec =>
+        !(normalizeEngKey(rec.revenueCircle) === normCircle && normalizeEngKey(rec.village) === normVillage)
+    );
+
+    if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, delMode);
+
+    // Clean up deleted mouza from Patwar Circles in this Revenue Circle
+    const updatedCirclesToSave = [];
+    const emptiedCircleIds = [];
+    let circlesModified = false;
+    patwarCircles = patwarCircles.reduce((acc, c) => {
+        if (normalizeEngKey(c.revenueCircle) === normCircle && Array.isArray(c.mouzas)) {
+            const hadVillage = c.mouzas.some(v => normalizeEngKey(v) === normVillage);
+            if (hadVillage) {
+                circlesModified = true;
+                const remaining = c.mouzas.filter(v => normalizeEngKey(v) !== normVillage);
+                if (remaining.length === 0) {
+                    if (c.id) emptiedCircleIds.push(c.id);
+                    return acc;
+                }
+                c.mouzas = remaining;
+                if (normalizeEngKey(c.centralMouza) === normVillage) {
+                    c.centralMouza = remaining[0];
+                    c.circleName = `پٹوار سرکل ${toUrduName(remaining[0])}`;
+                }
+                updatedCirclesToSave.push(c);
+            }
+        }
+        acc.push(c);
+        return acc;
+    }, []);
+    if (circlesModified && activeUid) {
+        saveUserCache(activeUid, 'patwar_circles', patwarCircles, delMode);
+    }
+
+    // Clean up deleted mouza from Patwari Assignments in this Revenue Circle
+    const updatedMappingsToSave = [];
+    const emptiedMappingIds = [];
+    let mappingsModified = false;
+    patwarMappings = patwarMappings.reduce((acc, map) => {
+        if (normalizeEngKey(map.revenueCircle) === normCircle && Array.isArray(map.mouzas)) {
+            const hadVillage = map.mouzas.some(v => normalizeEngKey(v) === normVillage);
+            if (hadVillage) {
+                mappingsModified = true;
+                const remaining = map.mouzas.filter(v => normalizeEngKey(v) !== normVillage);
+                if (remaining.length === 0 || emptiedCircleIds.includes(map.circleId)) {
+                    if (map.id) emptiedMappingIds.push(map.id);
+                    return acc;
+                }
+                map.mouzas = remaining;
+                updatedMappingsToSave.push(map);
+            }
+        } else if (map.circleId && emptiedCircleIds.includes(map.circleId)) {
+            mappingsModified = true;
+            if (map.id) emptiedMappingIds.push(map.id);
+            return acc;
+        }
+        acc.push(map);
+        return acc;
+    }, []);
+    if (mappingsModified && activeUid) {
+        saveUserCache(activeUid, 'patwari_assignments', patwarMappings, delMode);
+    }
+
+    refreshAllUI();
+
+    if (currentUser) {
+        const uid = currentUser.uid;
+        setCloudStatus("Saving... 🟡");
+        try {
+            const docIds = Array.from(new Set(targetsToDelete.map(rec => getMasterDocId(rec, delMode))));
+            for (let i = 0; i < docIds.length; i += 300) {
+                const batch = writeBatch(db);
+                docIds.slice(i, i + 300).forEach(docId => {
+                    batch.delete(doc(db, "users", uid, "master_mouzas", docId));
+                });
+                await batch.commit();
+            }
+            for (const c of updatedCirclesToSave) {
+                await savePatwarCircleToCloud(c, delMode);
+            }
+            for (const cid of emptiedCircleIds) {
+                await deletePatwarCircleFromCloud(cid, delMode);
+            }
+            for (const map of updatedMappingsToSave) {
+                await savePatwarMappingToCloud(map, delMode);
+            }
+            for (const mid of emptiedMappingIds) {
+                await deletePatwarMappingFromCloud(mid, delMode);
+            }
+            await syncUserBackupToCloud(delMode);
+        } catch (err) {
+            console.warn("Firestore master mouza delete warning:", err);
+        }
+        setCloudStatus("Cloud Synced 🟢");
+    }
+};
 
 function populateManualAddDatalists() {
     const distList = document.getElementById('dlManualDistricts');
