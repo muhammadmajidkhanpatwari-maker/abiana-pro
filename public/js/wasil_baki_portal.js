@@ -1079,6 +1079,8 @@ function setupWbEventListeners() {
     document.getElementById('createCircleForm')?.addEventListener('submit', handleSavePatwarCircle);
 
     // 4. Patwari Assignment
+    document.getElementById('assignRevenueCircle')?.removeAttribute('required');
+    document.getElementById('assignPatwarCircle')?.removeAttribute('required');
     document.getElementById('assignRevenueCircle')?.addEventListener('change', onAssignRevenueCircleChange);
     document.getElementById('searchRevenueCircleInAssign')?.addEventListener('input', (e) => {
         filterDropdownOptions('assignRevenueCircle', e.target.value);
@@ -1087,7 +1089,6 @@ function setupWbEventListeners() {
     document.getElementById('searchPatwarCircleInAssign')?.addEventListener('input', (e) => {
         filterDropdownOptions('assignPatwarCircle', e.target.value);
     });
-    document.getElementById('btnClearPendingAssignCircles')?.addEventListener('click', clearPendingAssignCircles);
     document.getElementById('assignPatwariForm')?.addEventListener('submit', handleSavePatwariAssignment);
     document.getElementById('searchAssignmentsInput')?.addEventListener('input', (e) => {
         renderAssignmentsTable(e.target.value);
@@ -2502,35 +2503,51 @@ function prunePendingAssignCircles() {
 
 function renderPendingAssignCircles() {
     const detailsDiv = document.getElementById('assignCircleDetails');
-    const listEl = document.getElementById('assignSelectedCirclesList');
-    const countEl = document.getElementById('assignSelectedCirclesCount');
-    if (!detailsDiv || !listEl) return;
+    const assignBtn = document.getElementById('btnAssignPatwari');
 
-    if (countEl) countEl.innerText = String(pendingAssignCircles.length);
+    if (assignBtn) {
+        if (pendingAssignCircles.length === 0) {
+            assignBtn.innerText = '✅ پٹواری تعینات کریں (Assign Patwari)';
+        } else if (pendingAssignCircles.length === 1) {
+            assignBtn.innerText = '✅ پٹواری تعینات کریں (1 سرکل)';
+        } else {
+            assignBtn.innerText = `✅ پٹواری تعینات کریں (${pendingAssignCircles.length} سرکلز)`;
+        }
+    }
+
+    if (!detailsDiv) return;
 
     if (pendingAssignCircles.length === 0) {
-        listEl.innerHTML = '';
+        detailsDiv.innerHTML = '';
         detailsDiv.classList.add('d-none');
         return;
     }
 
-    listEl.innerHTML = pendingAssignCircles.map((item, idx) => {
-        const urduMouzas = (item.mouzas || []).map(v => toUrduName(v)).join('، ');
+    const clearAllHtml = pendingAssignCircles.length > 1
+        ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold" style="font-size: 0.72rem;" onclick="window.clearPendingAssignCircles()" title="سب ہٹائیں">🗑️ سب ہٹائیں</button>`
+        : '';
+
+    const itemsHtml = pendingAssignCircles.map((item, idx) => {
         const urduRev = toUrduName(item.revenueCircle);
+        const mouzaCount = (item.mouzas || []).length;
+        const urduMouzasTitle = (item.mouzas || []).map(v => toUrduName(v)).join('، ').replace(/"/g, '&quot;');
         return `
-            <div class="d-flex justify-content-between align-items-start gap-2 p-2 bg-white border border-success-subtle rounded">
-                <div class="small">
-                    <div class="fw-bold text-dark">
-                        ${idx + 1}. ${item.patwarCircle}
-                        <span class="badge bg-primary-subtle text-primary border ms-1">${urduRev}</span>
-                        <span class="badge bg-success-subtle text-success border ms-1">${(item.mouzas || []).length} موضع جات</span>
-                    </div>
-                    <div class="text-muted mt-1" style="font-size: 0.78rem;">شامل موضع جات: <span class="text-dark">${urduMouzas}</span></div>
-                </div>
-                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold" onclick="window.removePendingAssignCircle(${idx})" title="ہٹائیں">✕</button>
-            </div>
+            <span class="badge bg-white text-dark border border-success d-inline-flex align-items-center gap-1 py-1 px-2 shadow-sm" title="شامل موضع جات: ${urduMouzasTitle}" style="font-size: 0.78rem; white-space: normal;">
+                <span class="fw-bold text-success">${idx + 1}. ${item.patwarCircle}</span>
+                <span class="text-muted">(${urduRev} • ${mouzaCount} موضع)</span>
+                <button type="button" class="btn btn-sm p-0 px-1 text-danger fw-bold border-0 bg-transparent lh-1" onclick="window.removePendingAssignCircle(${idx})" title="ہٹائیں">✕</button>
+            </span>
         `;
     }).join('');
+
+    detailsDiv.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <span class="small fw-bold text-success">✅ منتخب شدہ (${pendingAssignCircles.length}):</span>
+            ${clearAllHtml}
+        </div>
+        <div class="d-flex flex-wrap gap-1">${itemsHtml}</div>
+    `;
+    detailsDiv.className = 'p-2 mb-3 bg-success-subtle border border-success rounded';
     detailsDiv.classList.remove('d-none');
 }
 
@@ -2544,6 +2561,7 @@ function clearPendingAssignCircles() {
     pendingAssignCircles = [];
     onAssignRevenueCircleChange();
 }
+window.clearPendingAssignCircles = clearPendingAssignCircles;
 
 function onAssignRevenueCircleChange() {
     const revCircle = document.getElementById('assignRevenueCircle')?.value;
@@ -2586,7 +2604,7 @@ function onAssignRevenueCircleChange() {
     }
 
     const placeholder = pendingAssignCircles.length > 0
-        ? '-- مزید / اگلا پٹوار سرکل منتخب کریں --'
+        ? '-- مزید سرکل منتخب کریں (اختیاری) --'
         : '-- پٹوار سرکل منتخب کریں --';
 
     patwarSelect.innerHTML = `<option value="">${placeholder}</option>` +
