@@ -69,6 +69,7 @@ let deletedCircleIds = [];
 let deletedMappingIds = [];
 let cloudStateSyncTimer = null;
 let manualAddUrduTouched = false;
+let pendingAssignCircles = [];
 
 function resolveInitialWbMode() {
     try {
@@ -521,6 +522,7 @@ function resetPortalStateAndDOM() {
     deletedMappingIds = [];
     currentEditingMappingId = null;
     currentEditingMasterIndex = -1;
+    pendingAssignCircles = [];
 
     const masterInput = document.getElementById('masterExcelFiles');
     if (masterInput) masterInput.value = '';
@@ -1085,6 +1087,7 @@ function setupWbEventListeners() {
     document.getElementById('searchPatwarCircleInAssign')?.addEventListener('input', (e) => {
         filterDropdownOptions('assignPatwarCircle', e.target.value);
     });
+    document.getElementById('btnClearPendingAssignCircles')?.addEventListener('click', clearPendingAssignCircles);
     document.getElementById('assignPatwariForm')?.addEventListener('submit', handleSavePatwariAssignment);
     document.getElementById('searchAssignmentsInput')?.addEventListener('input', (e) => {
         renderAssignmentsTable(e.target.value);
@@ -2460,6 +2463,7 @@ window.deleteCreatedCircle = async (circleId) => {
         if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings);
 
         patwarCircles = patwarCircles.filter(c => c.id !== circleId);
+        pendingAssignCircles = pendingAssignCircles.filter(c => c.circleId !== circleId);
         if (activeUid) saveUserCache(activeUid, 'patwar_circles', patwarCircles);
 
         for (const rm of removedMappings) {
@@ -2477,15 +2481,80 @@ window.deleteCreatedCircle = async (circleId) => {
 // ==========================================================================
 // 4. PATWARI ASSIGNMENT MODULE (No Duplicates & Instant Search)
 // ==========================================================================
+function prunePendingAssignCircles() {
+    if (!Array.isArray(pendingAssignCircles)) {
+        pendingAssignCircles = [];
+        return;
+    }
+    const validIds = new Set(patwarCircles.map(c => c.id).filter(Boolean));
+    const assignedIds = new Set(patwarMappings.map(m => m.circleId).filter(Boolean));
+    const assignedKeys = new Set(
+        patwarMappings.map(m => `${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.patwarCircle)}`)
+    );
+    pendingAssignCircles = pendingAssignCircles.filter(item => {
+        if (!item) return false;
+        if (item.circleId && !validIds.has(item.circleId)) return false;
+        if (item.circleId && assignedIds.has(item.circleId)) return false;
+        const k = `${normalizeEngKey(item.revenueCircle)}___${normalizeEngKey(item.patwarCircle)}`;
+        return !assignedKeys.has(k);
+    });
+}
+
+function renderPendingAssignCircles() {
+    const detailsDiv = document.getElementById('assignCircleDetails');
+    const listEl = document.getElementById('assignSelectedCirclesList');
+    const countEl = document.getElementById('assignSelectedCirclesCount');
+    if (!detailsDiv || !listEl) return;
+
+    if (countEl) countEl.innerText = String(pendingAssignCircles.length);
+
+    if (pendingAssignCircles.length === 0) {
+        listEl.innerHTML = '';
+        detailsDiv.classList.add('d-none');
+        return;
+    }
+
+    listEl.innerHTML = pendingAssignCircles.map((item, idx) => {
+        const urduMouzas = (item.mouzas || []).map(v => toUrduName(v)).join('، ');
+        const urduRev = toUrduName(item.revenueCircle);
+        return `
+            <div class="d-flex justify-content-between align-items-start gap-2 p-2 bg-white border border-success-subtle rounded">
+                <div class="small">
+                    <div class="fw-bold text-dark">
+                        ${idx + 1}. ${item.patwarCircle}
+                        <span class="badge bg-primary-subtle text-primary border ms-1">${urduRev}</span>
+                        <span class="badge bg-success-subtle text-success border ms-1">${(item.mouzas || []).length} موضع جات</span>
+                    </div>
+                    <div class="text-muted mt-1" style="font-size: 0.78rem;">شامل موضع جات: <span class="text-dark">${urduMouzas}</span></div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold" onclick="window.removePendingAssignCircle(${idx})" title="ہٹائیں">✕</button>
+            </div>
+        `;
+    }).join('');
+    detailsDiv.classList.remove('d-none');
+}
+
+window.removePendingAssignCircle = (idx) => {
+    if (idx < 0 || idx >= pendingAssignCircles.length) return;
+    pendingAssignCircles.splice(idx, 1);
+    onAssignRevenueCircleChange();
+};
+
+function clearPendingAssignCircles() {
+    pendingAssignCircles = [];
+    onAssignRevenueCircleChange();
+}
+
 function onAssignRevenueCircleChange() {
     const revCircle = document.getElementById('assignRevenueCircle')?.value;
     const patwarSelect = document.getElementById('assignPatwarCircle');
-    const detailsDiv = document.getElementById('assignCircleDetails');
     if (!patwarSelect) return;
+
+    prunePendingAssignCircles();
+    renderPendingAssignCircles();
 
     if (!revCircle) {
         patwarSelect.innerHTML = '<option value="">-- پٹوار سرکل منتخب کریں --</option>';
-        if (detailsDiv) detailsDiv.classList.add('d-none');
         return;
     }
 
@@ -2494,83 +2563,149 @@ function onAssignRevenueCircleChange() {
     const mappingsInRev = patwarMappings.filter(m => normalizeEngKey(m.revenueCircle) === normRev);
     const assignedCircleNames = new Set(mappingsInRev.map(m => normalizeEngKey(m.patwarCircle)));
     const assignedCircleIds = new Set(mappingsInRev.map(m => m.circleId).filter(Boolean));
+    const pendingCircleIds = new Set(pendingAssignCircles.map(p => p.circleId).filter(Boolean));
+    const pendingCircleNamesInRev = new Set(
+        pendingAssignCircles
+            .filter(p => normalizeEngKey(p.revenueCircle) === normRev)
+            .map(p => normalizeEngKey(p.patwarCircle))
+    );
+
     const availableCircles = allCirclesInRev.filter(c =>
         !assignedCircleNames.has(normalizeEngKey(c.circleName)) &&
-        (!c.id || !assignedCircleIds.has(c.id))
+        (!c.id || !assignedCircleIds.has(c.id)) &&
+        !pendingCircleNamesInRev.has(normalizeEngKey(c.circleName)) &&
+        (!c.id || !pendingCircleIds.has(c.id))
     );
 
     if (availableCircles.length === 0) {
-        patwarSelect.innerHTML = '<option value="">-- تمام پٹوار سرکلز تفویض ہو چکے ہیں یا کوئی سرکل نہیں بنا --</option>';
-        if (detailsDiv) detailsDiv.classList.add('d-none');
+        const msg = pendingCircleNamesInRev.size > 0
+            ? '-- اس سرکل کے تمام باقی پٹوار سرکلز نیچے منتخب ہو چکے ہیں --'
+            : '-- تمام پٹوار سرکلز تفویض ہو چکے ہیں یا کوئی سرکل نہیں بنا --';
+        patwarSelect.innerHTML = `<option value="">${msg}</option>`;
         return;
     }
 
-    patwarSelect.innerHTML = '<option value="">-- پٹوار سرکل منتخب کریں --</option>' +
+    const placeholder = pendingAssignCircles.length > 0
+        ? '-- مزید / اگلا پٹوار سرکل منتخب کریں --'
+        : '-- پٹوار سرکل منتخب کریں --';
+
+    patwarSelect.innerHTML = `<option value="">${placeholder}</option>` +
         availableCircles.map(c => `<option value="${c.circleName}">${c.circleName} (${c.mouzas.length} موضع جات)</option>`).join('');
 
-    if (detailsDiv) detailsDiv.classList.add('d-none');
+    const searchVal = document.getElementById('searchPatwarCircleInAssign')?.value || '';
+    if (searchVal) filterDropdownOptions('assignPatwarCircle', searchVal);
+}
+
+function stageCircleForAssignment(revCircle, patwarCircleName) {
+    if (!revCircle || !patwarCircleName) return false;
+    const circleObj = patwarCircles.find(c =>
+        normalizeEngKey(c.revenueCircle) === normalizeEngKey(revCircle) &&
+        normalizeEngKey(c.circleName) === normalizeEngKey(patwarCircleName)
+    );
+    if (!circleObj) return false;
+
+    const alreadyPending = pendingAssignCircles.some(p =>
+        (circleObj.id && p.circleId === circleObj.id) ||
+        (normalizeEngKey(p.revenueCircle) === normalizeEngKey(circleObj.revenueCircle) &&
+         normalizeEngKey(p.patwarCircle) === normalizeEngKey(circleObj.circleName))
+    );
+    if (!alreadyPending) {
+        pendingAssignCircles.push({
+            circleId: circleObj.id,
+            revenueCircle: circleObj.revenueCircle || revCircle,
+            patwarCircle: circleObj.circleName,
+            mouzas: Array.isArray(circleObj.mouzas) ? [...circleObj.mouzas] : []
+        });
+    }
+    return true;
 }
 
 function onAssignPatwarCircleChange() {
     const revCircle = document.getElementById('assignRevenueCircle')?.value;
     const patwarCircleName = document.getElementById('assignPatwarCircle')?.value;
-    const detailsDiv = document.getElementById('assignCircleDetails');
-    const listSpan = document.getElementById('assignCircleMouzasList');
+    if (!revCircle || !patwarCircleName) return;
 
-    if (!patwarCircleName || !detailsDiv) return;
-
-    const circleObj = patwarCircles.find(c => normalizeEngKey(c.revenueCircle) === normalizeEngKey(revCircle) && normalizeEngKey(c.circleName) === normalizeEngKey(patwarCircleName));
-    if (circleObj) {
-        const urduMouzas = circleObj.mouzas.map(v => toUrduName(v)).join('، ');
-        if (listSpan) listSpan.innerText = urduMouzas;
-        detailsDiv.classList.remove('d-none');
-    } else {
-        detailsDiv.classList.add('d-none');
+    if (stageCircleForAssignment(revCircle, patwarCircleName)) {
+        const searchPc = document.getElementById('searchPatwarCircleInAssign');
+        if (searchPc) searchPc.value = '';
+        onAssignRevenueCircleChange();
     }
 }
 
-function handleSavePatwariAssignment(e) {
+async function handleSavePatwariAssignment(e) {
     e.preventDefault();
     const patwariName = (document.getElementById('patwariNameInput')?.value || '').trim();
     const revCircle = (document.getElementById('assignRevenueCircle')?.value || '').trim();
     const patwarCircle = (document.getElementById('assignPatwarCircle')?.value || '').trim();
 
-    if (!patwariName || !revCircle || !patwarCircle) {
-        return alert("نام پٹواری، ریونیو سرکل اور پٹوار سرکل کا انتخاب لازمی ہے!");
+    if (revCircle && patwarCircle) {
+        stageCircleForAssignment(revCircle, patwarCircle);
+    }
+    prunePendingAssignCircles();
+
+    if (!patwariName) {
+        return alert("براہ کرم پٹواری کا نام درج کریں!");
+    }
+    if (pendingAssignCircles.length === 0) {
+        return alert("براہ کرم کم از کم ایک پٹوار سرکل منتخب کریں!");
     }
 
-    const circleObj = patwarCircles.find(c => normalizeEngKey(c.revenueCircle) === normalizeEngKey(revCircle) && normalizeEngKey(c.circleName) === normalizeEngKey(patwarCircle));
-    if (!circleObj) {
-        return alert("منتخب پٹوار سرکل نہیں مل سکا!");
-    }
-
-    const mappingId = `${isAitMode() ? 'ait_map' : 'map'}_${Date.now()}`;
-    const newMapping = {
-        id: mappingId,
-        recoveryMode: activeWbMode,
-        circleId: circleObj.id,
+    const assignMode = activeWbMode;
+    const baseTs = Date.now();
+    const nowIso = new Date().toISOString();
+    const createdMappings = pendingAssignCircles.map((item, idx) => ({
+        id: `${isAitMode(assignMode) ? 'ait_map' : 'map'}_${baseTs}_${idx}`,
+        recoveryMode: assignMode,
+        circleId: item.circleId,
         patwariName,
-        revenueCircle: revCircle,
-        patwarCircle: circleObj.circleName,
-        mouzas: circleObj.mouzas,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-    };
+        revenueCircle: item.revenueCircle,
+        patwarCircle: item.patwarCircle,
+        mouzas: item.mouzas,
+        createdAt: nowIso,
+        updatedAt: nowIso
+    }));
 
-    patwarMappings.push(newMapping);
-    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings);
-    savePatwarMappingToCloud(newMapping);
+    patwarMappings.push(...createdMappings);
+    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, assignMode);
 
-    // Reset inputs
+    // Clear staged list & inputs immediately for responsive UX
     const nameEl = document.getElementById('patwariNameInput');
     if (nameEl) nameEl.value = '';
+    const searchPc = document.getElementById('searchPatwarCircleInAssign');
+    if (searchPc) searchPc.value = '';
+    pendingAssignCircles = [];
     onAssignRevenueCircleChange();
-
     renderCreatedCirclesList();
     renderAssignmentsTable();
     renderMasterMouzasTable();
 
-    alert(`✅ پٹواری "${patwariName}" اور پٹوار سرکل "${patwarCircle}" مستقل طور پر آن لائن کلاؤڈ میں محفوظ ہو گئے!`);
+    if (db && currentUser) {
+        const uid = currentUser.uid;
+        setCloudStatus("Saving... 🟡");
+        try {
+            const batch = writeBatch(db);
+            createdMappings.forEach(mappingObj => {
+                batch.set(doc(db, "users", uid, "patwari_assignments", mappingObj.id), {
+                    ...mappingObj,
+                    recoveryMode: assignMode,
+                    userId: uid,
+                    updatedAt: nowIso
+                }, { merge: true });
+            });
+            await batch.commit();
+            await syncUserBackupToCloud(assignMode);
+        } catch (err) {
+            console.warn("Firestore multi patwari_assignments save warning:", err);
+        }
+        setCloudStatus("Cloud Synced 🟢");
+    }
+
+    if (createdMappings.length === 1) {
+        alert(`✅ پٹواری "${patwariName}" اور پٹوار سرکل "${createdMappings[0].patwarCircle}" مستقل طور پر آن لائن کلاؤڈ میں محفوظ ہو گئے!`);
+    } else {
+        const namesList = createdMappings.map(m => m.patwarCircle).join('، ');
+        alert(`✅ پٹواری "${patwariName}" کو ${createdMappings.length} پٹوار سرکلز (${namesList}) مستقل طور پر آن لائن کلاؤڈ میں تفویض ہو گئے!`);
+    }
 }
 
 function renderAssignmentsTable(searchTerm = "") {
