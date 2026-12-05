@@ -214,7 +214,13 @@
                         <h5 id="wbMasterTitle" class="fw-bold text-primary mb-0">📥 e-Abiana ماسٹر ایکسل اپلوڈ (Multi-Excel Master Upload)</h5>
                         <small id="wbMasterSubtitle" class="text-muted">تمام موضع جات، ریونیو سرکلز، اور e-Abiana ڈیمانڈ خودکار طور پر کلاؤڈ میں محفوظ ہو جائیں گے</small>
                     </div>
-                    <div class="d-flex gap-2 mt-2 mt-sm-0">
+                    <div class="d-flex flex-wrap gap-2 mt-2 mt-sm-0">
+                        <button class="btn btn-sm btn-primary fw-bold d-none" id="btnImportFromAbianaToAit" title="e-Abiana کے تمام اضلاع، تحصیلیں، سرکلز اور موضع جات AIT Recovery میں امپورٹ کریں">
+                            📥 e-Abiana سے امپورٹ کریں (Import from e-Abiana)
+                        </button>
+                        <button class="btn btn-sm btn-success fw-bold" id="btnOpenManualAddMouza">
+                            ➕ مینوئل موضع شامل کریں (Manual Add)
+                        </button>
                         <button class="btn btn-sm btn-outline-danger" id="btnClearMasterData">
                             🗑️ e-Abiana ماسٹر ڈیٹا صاف کریں
                         </button>
@@ -307,6 +313,9 @@
                             <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
                         </div>
                         <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                        <button type="button" class="btn btn-success btn-sm fw-bold" id="btnOpenManualAddMouzaDir" title="مینوئل ضلع، تحصیل، سرکل اور موضع شامل کریں">
+                            ➕ مینوئل شامل کریں
+                        </button>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -794,6 +803,80 @@
 </div>
 
 <!-- ================================================================= -->
+<!-- MANUAL ADD MOUZA / DISTRICT / TEHSIL / CIRCLE MODAL               -->
+<!-- ================================================================= -->
+<div class="modal fade" id="manualAddMouzaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title fw-bold" id="manualAddModalTitle">➕ مینوئل ضلع / تحصیل / سرکل و موضع شامل کریں (Manual Add)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="manualAddFeedback" class="alert alert-success py-2 small mb-2 d-none"></div>
+                <form id="manualAddMouzaForm">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">1. ضلع (District):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="addMouzaDistrict" list="dlManualDistricts" placeholder="مثال: Muzaffargarh" required>
+                            <datalist id="dlManualDistricts"></datalist>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">2. تحصیل (Tehsil):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="addMouzaTehsil" list="dlManualTehsils" placeholder="مثال: Kot Adu" required>
+                            <datalist id="dlManualTehsils"></datalist>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">3. قانونگوئی / ریونیو سرکل (Circle):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="addMouzaCircle" list="dlManualCircles" placeholder="مثال: Gujrat" required>
+                            <datalist id="dlManualCircles"></datalist>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">4. نام موضع (English):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="addMouzaVillage" placeholder="مثال: Sinawan" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">5. اردو نام (اختیاری - خودکار بنے گا):</label>
+                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="addMouzaUrdu" placeholder="اردو نام لکھیں (یا خودکار بنے گا)...">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">کل طلب (Demand):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="addMouzaDemand" value="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">وصول شدہ (Paid):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="addMouzaPaid" value="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">بقایا (Unpaid):</label>
+                            <input type="number" min="0" step="1" class="form-control form-control-sm fw-bold" id="addMouzaUnpaid" value="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">سال (Year):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="addMouzaYear" value="2025" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">فصل (Season):</label>
+                            <select class="form-select form-select-sm fw-bold" id="addMouzaSeason">
+                                <option value="Kharif">Kharif (خریف)</option>
+                                <option value="Rabi">Rabi (ربیع)</option>
+                            </select>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-success fw-bold" id="btnSaveAndAddNextMouza">➕ محفوظ کر کے اگلا شامل کریں</button>
+                    <button type="button" class="btn btn-success px-4 fw-bold" id="btnSaveManualMouza">💾 محفوظ کریں</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
 <!-- FORGOT PASSWORD MODAL (Gmail Password Reset)                      -->
 <!-- ================================================================= -->
 <div class="modal fade" id="forgotPasswordModal" tabindex="-1" aria-hidden="true">
@@ -820,7 +903,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=6.5"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=6.7"></script>
 
 </body>
 </html>

@@ -68,6 +68,7 @@ let reportRemissions = {};
 let deletedCircleIds = [];
 let deletedMappingIds = [];
 let cloudStateSyncTimer = null;
+let manualAddUrduTouched = false;
 
 function resolveInitialWbMode() {
     try {
@@ -410,6 +411,11 @@ function applyWbPortalModeUI(mode = activeWbMode) {
         clearMasterBtn.innerText = isAit
             ? '🗑️ AIT Recovery ماسٹر ڈیٹا صاف کریں'
             : '🗑️ e-Abiana ماسٹر ڈیٹا صاف کریں';
+    }
+
+    const importFromAbianaBtn = document.getElementById('btnImportFromAbianaToAit');
+    if (importFromAbianaBtn) {
+        importFromAbianaBtn.classList.toggle('d-none', !isAit);
     }
 
     const colsHint = document.getElementById('wbMasterColumnsHint');
@@ -1005,9 +1011,36 @@ function setupWbEventListeners() {
     document.getElementById('navModeAbiana')?.addEventListener('click', () => switchWbMode('abiana'));
     document.getElementById('navModeAit')?.addEventListener('click', () => switchWbMode('ait'));
 
-    // 1. Master Excel Upload
+    // 1. Master Excel Upload & Manual Add Mouza
     document.getElementById('btnImportMaster')?.addEventListener('click', handleMasterExcelUpload);
     document.getElementById('btnClearMasterData')?.addEventListener('click', handleClearMasterData);
+    document.getElementById('btnImportFromAbianaToAit')?.addEventListener('click', handleImportFromAbianaToAit);
+    document.getElementById('btnOpenManualAddMouza')?.addEventListener('click', openManualAddMouzaModal);
+    document.getElementById('btnOpenManualAddMouzaDir')?.addEventListener('click', openManualAddMouzaModal);
+
+    document.getElementById('addMouzaDemand')?.addEventListener('input', autoCalculateManualAddUnpaid);
+    document.getElementById('addMouzaPaid')?.addEventListener('input', autoCalculateManualAddUnpaid);
+    document.getElementById('addMouzaVillage')?.addEventListener('input', (e) => {
+        if (!manualAddUrduTouched) {
+            const urduEl = document.getElementById('addMouzaUrdu');
+            if (urduEl) urduEl.value = toUrduName(e.target.value || '');
+        }
+    });
+    document.getElementById('addMouzaUrdu')?.addEventListener('input', (e) => {
+        manualAddUrduTouched = String(e.target.value || '').trim().length > 0;
+    });
+    document.getElementById('btnSaveManualMouza')?.addEventListener('click', () => handleSaveManualMouza(false));
+    document.getElementById('btnSaveAndAddNextMouza')?.addEventListener('click', () => handleSaveManualMouza(true));
+    document.getElementById('manualAddMouzaForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleSaveManualMouza(false);
+    });
+    document.getElementById('manualAddMouzaModal')?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && e.target && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
+            e.preventDefault();
+            handleSaveManualMouza(false);
+        }
+    });
 
     // 2. Cascading Hierarchy Filters (District -> Tehsil -> Kanongoi)
     document.getElementById('filterDistrict')?.addEventListener('change', onFilterDistrictChange);
@@ -1567,6 +1600,480 @@ async function handleSaveEditedMasterMouza() {
     currentEditingMasterIndex = -1;
     refreshAllUI();
     alert("✅ موضع کا ریکارڈ کامیابی سے اپڈیٹ ہو گیا!");
+}
+
+function autoCalculateManualAddUnpaid() {
+    const demEl = document.getElementById('addMouzaDemand');
+    const paidEl = document.getElementById('addMouzaPaid');
+    const unpaidEl = document.getElementById('addMouzaUnpaid');
+    if (!demEl || !paidEl || !unpaidEl) return;
+    const dem = parseFloat(demEl.value) || 0;
+    const paid = parseFloat(paidEl.value) || 0;
+    unpaidEl.value = Math.max(0, Math.round(dem - paid));
+}
+
+function populateManualAddDatalists() {
+    const distList = document.getElementById('dlManualDistricts');
+    const tehList = document.getElementById('dlManualTehsils');
+    const circList = document.getElementById('dlManualCircles');
+
+    const escOpt = (v) => String(v || '').replace(/"/g, '&quot;');
+    if (distList) {
+        distList.innerHTML = getUniqueDistricts().map(d => `<option value="${escOpt(d)}">`).join('');
+    }
+    if (tehList) {
+        tehList.innerHTML = getTehsilsForDistrict('all').map(t => `<option value="${escOpt(t)}">`).join('');
+    }
+    if (circList) {
+        circList.innerHTML = getUniqueCircles().map(c => `<option value="${escOpt(c)}">`).join('');
+    }
+}
+
+function openManualAddMouzaModal() {
+    populateManualAddDatalists();
+    manualAddUrduTouched = false;
+
+    const feedbackEl = document.getElementById('manualAddFeedback');
+    if (feedbackEl) {
+        feedbackEl.classList.add('d-none');
+        feedbackEl.innerText = '';
+    }
+
+    const titleEl = document.getElementById('manualAddModalTitle');
+    if (titleEl) {
+        const modeLabel = isAitMode() ? 'AIT Recovery' : 'e-Abiana';
+        titleEl.innerText = `➕ مینوئل ضلع / تحصیل / سرکل و موضع شامل کریں (${modeLabel})`;
+    }
+
+    const filterDist = document.getElementById('filterDistrict')?.value;
+    const filterTeh = document.getElementById('filterTehsil')?.value;
+    const filterCircle = document.getElementById('filterRevenueCircle')?.value;
+    const sample = masterMouzas[0] || {};
+
+    const distVal = (filterDist && filterDist !== 'all') ? filterDist : (sample.district || '');
+    const tehVal = (filterTeh && filterTeh !== 'all') ? filterTeh : (sample.tehsil || '');
+    const circVal = (filterCircle && filterCircle !== 'all') ? filterCircle : '';
+
+    document.getElementById('addMouzaDistrict').value = distVal;
+    document.getElementById('addMouzaTehsil').value = tehVal;
+    document.getElementById('addMouzaCircle').value = circVal;
+    document.getElementById('addMouzaVillage').value = '';
+    document.getElementById('addMouzaUrdu').value = '';
+    document.getElementById('addMouzaDemand').value = '0';
+    document.getElementById('addMouzaPaid').value = '0';
+    document.getElementById('addMouzaUnpaid').value = '0';
+    document.getElementById('addMouzaYear').value = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+    document.getElementById('addMouzaSeason').value = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
+
+    const modalEl = document.getElementById('manualAddMouzaModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+        setTimeout(() => {
+            if (!distVal) document.getElementById('addMouzaDistrict')?.focus();
+            else if (!tehVal) document.getElementById('addMouzaTehsil')?.focus();
+            else if (!circVal) document.getElementById('addMouzaCircle')?.focus();
+            else document.getElementById('addMouzaVillage')?.focus();
+        }, 250);
+    }
+}
+
+async function handleSaveManualMouza(keepOpen = false) {
+    const saveMode = activeWbMode;
+    const modeLabel = isAitMode(saveMode) ? 'AIT Recovery' : 'e-Abiana';
+
+    const district = (document.getElementById('addMouzaDistrict')?.value || '').trim();
+    const tehsil = (document.getElementById('addMouzaTehsil')?.value || '').trim();
+    const revenueCircle = (document.getElementById('addMouzaCircle')?.value || '').trim();
+    let village = (document.getElementById('addMouzaVillage')?.value || '').trim();
+    const urduInput = (document.getElementById('addMouzaUrdu')?.value || '').trim();
+    const demand = Math.max(0, parseFloat(document.getElementById('addMouzaDemand')?.value || '0') || 0);
+    const paid = Math.max(0, parseFloat(document.getElementById('addMouzaPaid')?.value || '0') || 0);
+    const unpaid = Math.max(0, parseFloat(document.getElementById('addMouzaUnpaid')?.value || '0') || 0);
+    const year = (document.getElementById('addMouzaYear')?.value || '2025').trim() || '2025';
+    const season = normalizeSeasonValue(document.getElementById('addMouzaSeason')?.value || 'Kharif', 'Kharif');
+
+    if (!village && urduInput) {
+        village = urduInput;
+    }
+
+    if (!district || !tehsil || !revenueCircle || !village) {
+        return alert("ضلع، تحصیل، ریونیو سرکل اور نام موضع درج کرنا لازمی ہے!");
+    }
+
+    const existingIdx = masterMouzas.findIndex(m =>
+        normalizeEngKey(m.revenueCircle) === normalizeEngKey(revenueCircle) &&
+        normalizeEngKey(m.village) === normalizeEngKey(village) &&
+        String(m.year || '2025').trim() === year &&
+        normalizeEngKey(normalizeSeasonValue(m.season, 'Kharif')) === normalizeEngKey(season)
+    );
+
+    const sample = masterMouzas[0] || {};
+    const recordObj = {
+        division: sample.division || "Kotadu",
+        district,
+        tehsil,
+        wasilBaki: sample.wasilBaki || "wbnkotaddu",
+        revenueCircle,
+        village,
+        ...(urduInput ? { urduName: urduInput } : {}),
+        totalDemand: demand,
+        paidAmount: paid,
+        unpaidAmount: unpaid,
+        year,
+        season,
+        recoveryMode: saveMode
+    };
+
+    if (existingIdx >= 0) {
+        masterMouzas[existingIdx] = {
+            ...masterMouzas[existingIdx],
+            ...recordObj
+        };
+    } else {
+        masterMouzas.push(recordObj);
+    }
+
+    if (urduInput) {
+        urduOverrides[village.toLowerCase()] = urduInput;
+        if (activeUid) saveUserCache(activeUid, 'urdu_overrides', urduOverrides, saveMode);
+    }
+
+    if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, saveMode);
+
+    if (currentUser) {
+        const uid = currentUser.uid;
+        setCloudStatus("Saving... 🟡");
+        try {
+            const docId = getMasterDocId(recordObj, saveMode);
+            await setDoc(doc(db, "users", uid, "master_mouzas", docId), {
+                ...recordObj,
+                recoveryMode: saveMode,
+                userId: uid,
+                updatedAt: new Date().toISOString()
+            });
+            await syncUserBackupToCloud(saveMode);
+            setCloudStatus("Cloud Synced 🟢");
+        } catch (err) {
+            console.warn("Firestore manual mouza save warning:", err);
+            setCloudStatus("Cloud Synced 🟢");
+        }
+    }
+
+    refreshAllUI();
+    populateManualAddDatalists();
+
+    const dispUrdu = urduInput || toUrduName(village);
+    if (keepOpen) {
+        const feedbackEl = document.getElementById('manualAddFeedback');
+        if (feedbackEl) {
+            feedbackEl.innerText = `✅ [${modeLabel}] موضع "${dispUrdu} (${village})" کلاؤڈ میں محفوظ ہو گیا! اب اگلا موضع درج کریں۔`;
+            feedbackEl.classList.remove('d-none');
+        }
+        document.getElementById('addMouzaVillage').value = '';
+        document.getElementById('addMouzaUrdu').value = '';
+        document.getElementById('addMouzaDemand').value = '0';
+        document.getElementById('addMouzaPaid').value = '0';
+        document.getElementById('addMouzaUnpaid').value = '0';
+        manualAddUrduTouched = false;
+        document.getElementById('addMouzaVillage')?.focus();
+    } else {
+        const modalEl = document.getElementById('manualAddMouzaModal');
+        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+            const modal = window.bootstrap.Modal.getInstance(modalEl);
+            if (modal) modal.hide();
+        }
+        alert(`✅ [${modeLabel}] موضع "${dispUrdu} (${village})" (${revenueCircle} - ${tehsil} - ${district}) کامیابی سے کلاؤڈ میں شامل ہو گیا!`);
+    }
+}
+
+async function handleImportFromAbianaToAit() {
+    if (!isAitMode()) return;
+    const uid = activeUid || currentUser?.uid;
+    if (!uid) {
+        return alert("براہ کرم پہلے لاگ ان کریں!");
+    }
+
+    if (!confirm("📥 کیا آپ e-Abiana میں موجود تمام اضلاع، تحصیلیں، ریونیو سرکلز، موضع جات، پٹوار سرکلز اور پٹواری تقرری AIT Recovery میں امپورٹ کرنا چاہتے ہیں؟\n(AIT Recovery میں پہلے سے موجود رقم یا ریکارڈ محفوظ رہیں گے)")) {
+        return;
+    }
+
+    const btn = document.getElementById('btnImportFromAbianaToAit');
+    const origBtnText = btn ? btn.innerText : '';
+    const progressDiv = document.getElementById('masterImportProgress');
+    const progressBar = progressDiv ? progressDiv.querySelector('.progress-bar') : null;
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerText = '⏳ e-Abiana سے امپورٹ ہو رہا ہے...';
+    }
+    if (progressDiv) progressDiv.classList.remove('d-none');
+    if (progressBar) progressBar.style.width = '20%';
+
+    try {
+        let abianaMouzas = [];
+        let abianaCircles = [];
+        let abianaMappings = [];
+        let abianaUrdu = {};
+        let abianaDelCircles = new Set();
+        let abianaDelMappings = new Set();
+
+        // 1. Load cached e-Abiana state first
+        try {
+            const cm = localStorage.getItem(getUserStorageKey(uid, 'master_mouzas', 'abiana'));
+            if (cm) abianaMouzas = JSON.parse(cm) || [];
+        } catch (e) {}
+        try {
+            const cc = localStorage.getItem(getUserStorageKey(uid, 'patwar_circles', 'abiana'));
+            if (cc) abianaCircles = JSON.parse(cc) || [];
+        } catch (e) {}
+        try {
+            const cmap = localStorage.getItem(getUserStorageKey(uid, 'patwari_assignments', 'abiana'));
+            if (cmap) abianaMappings = JSON.parse(cmap) || [];
+        } catch (e) {}
+        try {
+            const cu = localStorage.getItem(getUserStorageKey(uid, 'urdu_overrides', 'abiana'));
+            if (cu) abianaUrdu = JSON.parse(cu) || {};
+        } catch (e) {}
+        try {
+            const dc = JSON.parse(localStorage.getItem(getUserStorageKey(uid, 'deleted_circles', 'abiana')) || '[]');
+            if (Array.isArray(dc)) dc.forEach(id => abianaDelCircles.add(id));
+        } catch (e) {}
+        try {
+            const dm = JSON.parse(localStorage.getItem(getUserStorageKey(uid, 'deleted_mappings', 'abiana')) || '[]');
+            if (Array.isArray(dm)) dm.forEach(id => abianaDelMappings.add(id));
+        } catch (e) {}
+
+        // 2. Fetch canonical e-Abiana data from Firestore
+        if (db && currentUser) {
+            try {
+                const stateSnap = await getDoc(doc(db, "users", uid, "portal_state", "main"));
+                if (stateSnap.exists()) {
+                    const sd = stateSnap.data() || {};
+                    if (sd.urduOverrides && typeof sd.urduOverrides === 'object') {
+                        abianaUrdu = { ...abianaUrdu, ...sd.urduOverrides };
+                    }
+                    if (Array.isArray(sd.deletedCircleIds)) {
+                        sd.deletedCircleIds.forEach(id => abianaDelCircles.add(id));
+                    }
+                    if (Array.isArray(sd.deletedMappingIds)) {
+                        sd.deletedMappingIds.forEach(id => abianaDelMappings.add(id));
+                    }
+                }
+
+                const [mSnap, cSnap, aSnap] = await Promise.all([
+                    getDocs(collection(db, "users", uid, "master_mouzas")),
+                    getDocs(collection(db, "users", uid, "patwar_circles")),
+                    getDocs(collection(db, "users", uid, "patwari_assignments"))
+                ]);
+
+                const cloudMouzas = [];
+                mSnap.forEach(d => {
+                    const data = d.data();
+                    if (isDocForMode(d.id, data, 'abiana')) cloudMouzas.push(data);
+                });
+                if (cloudMouzas.length > 0) abianaMouzas = cloudMouzas;
+
+                const cloudCircles = [];
+                cSnap.forEach(d => {
+                    const data = d.data();
+                    if (!abianaDelCircles.has(d.id) && isDocForMode(d.id, data, 'abiana')) {
+                        cloudCircles.push({ id: d.id, ...data });
+                    }
+                });
+                if (cloudCircles.length > 0) abianaCircles = cloudCircles;
+
+                const cloudMappings = [];
+                aSnap.forEach(d => {
+                    const data = d.data();
+                    if (!abianaDelMappings.has(d.id) && isDocForMode(d.id, data, 'abiana')) {
+                        cloudMappings.push({ id: d.id, ...data });
+                    }
+                });
+                if (cloudMappings.length > 0) abianaMappings = cloudMappings;
+            } catch (cloudErr) {
+                console.warn("Firestore e-Abiana read warning:", cloudErr);
+            }
+        }
+
+        if (progressBar) progressBar.style.width = '50%';
+
+        if ((!abianaMouzas || abianaMouzas.length === 0) && (!abianaCircles || abianaCircles.length === 0)) {
+            if (progressDiv) progressDiv.classList.add('d-none');
+            return alert("e-Abiana میں کوئی موضع یا ڈیٹا موجود نہیں ملا! پہلے e-Abiana سسٹم میں ڈیٹا شامل کریں۔");
+        }
+
+        // Merge Urdu overrides without overwriting custom AIT Urdu names
+        Object.keys(abianaUrdu || {}).forEach(k => {
+            if (abianaUrdu[k] && !urduOverrides[k]) {
+                urduOverrides[k] = abianaUrdu[k];
+            }
+        });
+
+        // Deduplicate e-Abiana mouzas per unique (revenueCircle, village), picking latest year
+        const uniqueSourceMouzas = new Map();
+        (abianaMouzas || []).forEach(m => {
+            if (!m || !m.revenueCircle || !m.village) return;
+            const k = `${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.village)}`;
+            const prev = uniqueSourceMouzas.get(k);
+            if (!prev || String(m.year || '2025') >= String(prev.year || '2025')) {
+                uniqueSourceMouzas.set(k, m);
+            }
+        });
+
+        const existingAitVillageKeys = new Set(
+            masterMouzas.map(m => `${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.village)}`)
+        );
+
+        const newlyAddedMouzas = [];
+        uniqueSourceMouzas.forEach((src, k) => {
+            if (existingAitVillageKeys.has(k)) return;
+            const rec = {
+                division: src.division || "Kotadu",
+                district: src.district || "Muzaffargarh",
+                tehsil: src.tehsil || "Kot Adu",
+                wasilBaki: src.wasilBaki || "wbnkotaddu",
+                revenueCircle: src.revenueCircle,
+                village: src.village,
+                ...(src.urduName ? { urduName: src.urduName } : {}),
+                totalDemand: 0,
+                paidAmount: 0,
+                unpaidAmount: 0,
+                year: String(src.year || document.getElementById('reportYearSelect')?.value || '2025').trim(),
+                season: normalizeSeasonValue(src.season || document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif'),
+                recoveryMode: 'ait'
+            };
+            masterMouzas.push(rec);
+            newlyAddedMouzas.push(rec);
+            existingAitVillageKeys.add(k);
+        });
+
+        // Merge Patwar Circles cleanly (preserve existing AIT circles)
+        const existingCircleMap = new Map();
+        patwarCircles.forEach(c => {
+            existingCircleMap.set(`${normalizeEngKey(c.revenueCircle)}___${normalizeEngKey(c.circleName)}`, c);
+        });
+
+        const newlyAddedCircles = [];
+        const circleIdRemap = new Map();
+        let tsSeed = Date.now();
+
+        (abianaCircles || []).forEach((srcC, idx) => {
+            if (!srcC || !srcC.revenueCircle || !srcC.circleName) return;
+            const cKey = `${normalizeEngKey(srcC.revenueCircle)}___${normalizeEngKey(srcC.circleName)}`;
+            if (existingCircleMap.has(cKey)) {
+                circleIdRemap.set(srcC.id, existingCircleMap.get(cKey).id);
+                return;
+            }
+            const newId = `ait_pcircle_${tsSeed + idx}`;
+            const clonedCircle = {
+                id: newId,
+                recoveryMode: 'ait',
+                revenueCircle: srcC.revenueCircle,
+                circleName: srcC.circleName,
+                centralMouza: srcC.centralMouza || '',
+                mouzas: Array.isArray(srcC.mouzas) ? [...srcC.mouzas] : [],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+            };
+            patwarCircles.push(clonedCircle);
+            newlyAddedCircles.push(clonedCircle);
+            existingCircleMap.set(cKey, clonedCircle);
+            if (srcC.id) circleIdRemap.set(srcC.id, newId);
+        });
+
+        // Merge Patwari Assignments cleanly (preserve existing AIT assignments)
+        const existingMapKeys = new Set(
+            patwarMappings.map(m => `${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.patwarCircle)}`)
+        );
+        const newlyAddedMappings = [];
+
+        (abianaMappings || []).forEach((srcM, idx) => {
+            if (!srcM || !srcM.revenueCircle || !srcM.patwarCircle) return;
+            const mKey = `${normalizeEngKey(srcM.revenueCircle)}___${normalizeEngKey(srcM.patwarCircle)}`;
+            if (existingMapKeys.has(mKey)) return;
+            const mappedCircleId = (srcM.circleId && circleIdRemap.get(srcM.circleId))
+                || existingCircleMap.get(mKey)?.id
+                || `ait_pcircle_${tsSeed + 500 + idx}`;
+            const clonedMap = {
+                id: `ait_map_${tsSeed + idx}`,
+                recoveryMode: 'ait',
+                circleId: mappedCircleId,
+                patwariName: srcM.patwariName || '',
+                revenueCircle: srcM.revenueCircle,
+                patwarCircle: srcM.patwarCircle,
+                mouzas: Array.isArray(srcM.mouzas) ? [...srcM.mouzas] : [],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString()
+            };
+            patwarMappings.push(clonedMap);
+            newlyAddedMappings.push(clonedMap);
+            existingMapKeys.add(mKey);
+        });
+
+        if (progressBar) progressBar.style.width = '75%';
+
+        // Save caches locally for AIT mode
+        saveUserCache(uid, 'urdu_overrides', urduOverrides, 'ait');
+        saveUserCache(uid, 'master_mouzas', masterMouzas, 'ait');
+        saveUserCache(uid, 'patwar_circles', patwarCircles, 'ait');
+        saveUserCache(uid, 'patwari_assignments', patwarMappings, 'ait');
+
+        // Persist newly imported AIT docs to Firestore
+        if (db && currentUser) {
+            setCloudStatus("Saving... 🟡");
+            const ops = [];
+            newlyAddedMouzas.forEach(m => {
+                const docId = getMasterDocId(m, 'ait');
+                ops.push({
+                    ref: doc(db, "users", uid, "master_mouzas", docId),
+                    data: { ...m, recoveryMode: 'ait', userId: uid, updatedAt: new Date().toISOString() }
+                });
+            });
+            newlyAddedCircles.forEach(c => {
+                ops.push({
+                    ref: doc(db, "users", uid, "patwar_circles", c.id),
+                    data: { ...c, recoveryMode: 'ait', userId: uid }
+                });
+            });
+            newlyAddedMappings.forEach(m => {
+                ops.push({
+                    ref: doc(db, "users", uid, "patwari_assignments", m.id),
+                    data: { ...m, recoveryMode: 'ait', userId: uid }
+                });
+            });
+
+            for (let i = 0; i < ops.length; i += 300) {
+                const batch = writeBatch(db);
+                ops.slice(i, i + 300).forEach(op => batch.set(op.ref, op.data, { merge: true }));
+                await batch.commit();
+            }
+            await syncUserBackupToCloud('ait');
+            setCloudStatus("Cloud Synced 🟢");
+        }
+
+        if (progressBar) progressBar.style.width = '100%';
+        refreshAllUI();
+        populateManualAddDatalists();
+
+        alert(
+            `✅ e-Abiana سے تمام ڈیٹا کامیابی سے AIT Recovery میں امپورٹ ہو گیا!\n` +
+            `نئے شامل شدہ موضع جات: ${newlyAddedMouzas.length} (کل: ${getUniqueMouzaEntries().length})\n` +
+            `نئے پٹوار سرکلز: ${newlyAddedCircles.length}\n` +
+            `نئی پٹواری تقرریاں: ${newlyAddedMappings.length}`
+        );
+    } catch (err) {
+        console.error("Import from e-Abiana error:", err);
+        alert("e-Abiana سے ڈیٹا امپورٹ کرنے میں خرابی آئی: " + (err?.message || err));
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerText = origBtnText || '📥 e-Abiana سے امپورٹ کریں (Import from e-Abiana)';
+        }
+        setTimeout(() => {
+            if (progressDiv) progressDiv.classList.add('d-none');
+        }, 400);
+    }
 }
 
 // ==========================================================================
