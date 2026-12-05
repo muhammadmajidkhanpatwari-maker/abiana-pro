@@ -310,13 +310,29 @@ function getMouzaUrduName(m) {
 function syncUrduOverridesFromMouzas(uid = activeUid) {
     let changed = false;
     masterMouzas.forEach(m => {
-        if (m && m.village && m.urduName && String(m.urduName).trim()) {
+        if (!m) return;
+        if (m.village && m.urduName && String(m.urduName).trim()) {
             const k = String(m.village).trim().toLowerCase();
-            if (urduOverrides[k] !== String(m.urduName).trim()) {
-                urduOverrides[k] = String(m.urduName).trim();
+            const val = String(m.urduName).trim();
+            if (urduOverrides[k] !== val) {
+                urduOverrides[k] = val;
                 changed = true;
             }
         }
+        [
+            [m.district, m.districtUrdu],
+            [m.tehsil, m.tehsilUrdu],
+            [m.revenueCircle, m.revenueCircleUrdu]
+        ].forEach(([eng, urd]) => {
+            if (eng && urd && String(urd).trim()) {
+                const k = String(eng).trim().toLowerCase();
+                const val = String(urd).trim();
+                if (!urduOverrides[k]) {
+                    urduOverrides[k] = val;
+                    changed = true;
+                }
+            }
+        });
     });
     if (changed && uid) {
         saveUserCache(uid, 'urdu_overrides', urduOverrides);
@@ -1485,11 +1501,25 @@ window.openEditMasterMouzaModal = (masterIdx) => {
     const m = masterMouzas[masterIdx];
     if (!m) return;
 
+    const distVal = m.district || 'Muzaffargarh';
+    const tehVal = m.tehsil || 'Kot Adu';
+    const circVal = m.revenueCircle || '';
+    const vilVal = m.village || '';
+
     currentEditingMasterIndex = masterIdx;
-    document.getElementById('editMouzaDistrict').value = m.district || 'Muzaffargarh';
-    document.getElementById('editMouzaTehsil').value = m.tehsil || 'Kot Adu';
-    document.getElementById('editMouzaCircle').value = m.revenueCircle || '';
-    document.getElementById('editMouzaVillage').value = m.village || '';
+    document.getElementById('editMouzaDistrict').value = distVal;
+    const distUrduEl = document.getElementById('editMouzaDistrictUrdu');
+    if (distUrduEl) distUrduEl.value = toUrduName(distVal, m.districtUrdu);
+
+    document.getElementById('editMouzaTehsil').value = tehVal;
+    const tehUrduEl = document.getElementById('editMouzaTehsilUrdu');
+    if (tehUrduEl) tehUrduEl.value = toUrduName(tehVal, m.tehsilUrdu);
+
+    document.getElementById('editMouzaCircle').value = circVal;
+    const circUrduEl = document.getElementById('editMouzaCircleUrdu');
+    if (circUrduEl) circUrduEl.value = toUrduName(circVal, m.revenueCircleUrdu);
+
+    document.getElementById('editMouzaVillage').value = vilVal;
     document.getElementById('editMouzaUrdu').value = getMouzaUrduName(m);
 
     const modalEl = document.getElementById('editMasterMouzaModal');
@@ -1504,8 +1534,11 @@ async function handleSaveEditedMasterMouza() {
     const m = masterMouzas[currentEditingMasterIndex];
 
     const newDistrict = (document.getElementById('editMouzaDistrict')?.value || '').trim();
+    const newDistrictUrdu = (document.getElementById('editMouzaDistrictUrdu')?.value || '').trim();
     const newTehsil = (document.getElementById('editMouzaTehsil')?.value || '').trim();
+    const newTehsilUrdu = (document.getElementById('editMouzaTehsilUrdu')?.value || '').trim();
     const newCircle = (document.getElementById('editMouzaCircle')?.value || '').trim();
+    const newCircleUrdu = (document.getElementById('editMouzaCircleUrdu')?.value || '').trim();
     const newVillage = (document.getElementById('editMouzaVillage')?.value || '').trim();
     const newUrdu = (document.getElementById('editMouzaUrdu')?.value || '').trim();
 
@@ -1516,6 +1549,28 @@ async function handleSaveEditedMasterMouza() {
     const oldCircle = m.revenueCircle;
     const oldVillage = m.village;
     const editMode = activeWbMode;
+
+    // Save Urdu overrides for District, Tehsil, Revenue Circle, and Mouza
+    let overridesUpdated = false;
+    if (newDistrictUrdu) {
+        urduOverrides[newDistrict.toLowerCase()] = newDistrictUrdu;
+        overridesUpdated = true;
+    }
+    if (newTehsilUrdu) {
+        urduOverrides[newTehsil.toLowerCase()] = newTehsilUrdu;
+        overridesUpdated = true;
+    }
+    if (newCircleUrdu) {
+        urduOverrides[newCircle.toLowerCase()] = newCircleUrdu;
+        overridesUpdated = true;
+    }
+    if (newUrdu) {
+        urduOverrides[newVillage.toLowerCase()] = newUrdu;
+        overridesUpdated = true;
+    }
+    if (overridesUpdated && activeUid) {
+        saveUserCache(activeUid, 'urdu_overrides', urduOverrides, editMode);
+    }
 
     // Update all annual records matching this (oldCircle, oldVillage) while preserving Demand/Paid/Unpaid/Year/Season
     const matchingRecords = masterMouzas.filter(rec =>
@@ -1531,20 +1586,18 @@ async function handleSaveEditedMasterMouza() {
         rec.tehsil = newTehsil;
         rec.revenueCircle = newCircle;
         rec.village = newVillage;
-        if (newUrdu) {
-            rec.urduName = newUrdu;
-        } else {
-            delete rec.urduName;
-        }
+        if (newDistrictUrdu) rec.districtUrdu = newDistrictUrdu;
+        else delete rec.districtUrdu;
+        if (newTehsilUrdu) rec.tehsilUrdu = newTehsilUrdu;
+        else delete rec.tehsilUrdu;
+        if (newCircleUrdu) rec.revenueCircleUrdu = newCircleUrdu;
+        else delete rec.revenueCircleUrdu;
+        if (newUrdu) rec.urduName = newUrdu;
+        else delete rec.urduName;
         rec.recoveryMode = editMode;
         const newDocId = getMasterDocId(rec, editMode);
         firestoreChanges.push({ rec, oldDocId, newDocId });
     });
-
-    if (newUrdu) {
-        urduOverrides[newVillage.toLowerCase()] = newUrdu;
-        if (activeUid) saveUserCache(activeUid, 'urdu_overrides', urduOverrides);
-    }
 
     // Update linked Patwar Circles & Mappings if village or circle name was edited
     if (oldCircle !== newCircle || oldVillage !== newVillage) {
@@ -1563,7 +1616,7 @@ async function handleSaveEditedMasterMouza() {
             }
         });
         if (circlesChanged) {
-            if (activeUid) saveUserCache(activeUid, 'patwar_circles', patwarCircles);
+            if (activeUid) saveUserCache(activeUid, 'patwar_circles', patwarCircles, editMode);
             patwarCircles.filter(c => c.revenueCircle === newCircle || c.revenueCircle === oldCircle)
                 .forEach(c => savePatwarCircleToCloud(c, editMode));
         }
@@ -1577,13 +1630,13 @@ async function handleSaveEditedMasterMouza() {
             }
         });
         if (mapsChanged) {
-            if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings);
+            if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, editMode);
             patwarMappings.filter(map => map.revenueCircle === newCircle || map.revenueCircle === oldCircle)
                 .forEach(map => savePatwarMappingToCloud(map, editMode));
         }
     }
 
-    if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas);
+    if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, editMode);
 
     if (currentUser) {
         const uid = currentUser.uid;
@@ -1599,7 +1652,7 @@ async function handleSaveEditedMasterMouza() {
                     updatedAt: new Date().toISOString()
                 });
             }
-            syncUserBackupToCloud(editMode);
+            await syncUserBackupToCloud(editMode);
         } catch (err) {
             console.warn("Firestore master mouza update warning:", err);
         }
@@ -1613,7 +1666,7 @@ async function handleSaveEditedMasterMouza() {
 
     currentEditingMasterIndex = -1;
     refreshAllUI();
-    alert("✅ موضع کا ریکارڈ کامیابی سے اپڈیٹ ہو گیا!");
+    alert("✅ موضع، ضلع، تحصیل اور ریونیو سرکل کا ریکارڈ (مع اردو نام) کامیابی سے اپڈیٹ ہو گیا!");
 }
 
 window.deleteMasterMouza = async (masterIdx) => {
