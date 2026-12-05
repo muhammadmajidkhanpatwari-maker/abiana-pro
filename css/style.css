@@ -906,12 +906,42 @@ body.patwari-lang-urdu #mReportHeader,
 body.patwari-lang-urdu #viewBillModal,
 body.patwari-lang-urdu #mouzaFilter,
 body.patwari-lang-urdu #mMouzaFilter,
+body.patwari-lang-urdu #mouzaFilterBtn,
+body.patwari-lang-urdu #mouzaFilterMenu,
+body.patwari-lang-urdu #mMouzaFilterBtn,
+body.patwari-lang-urdu #mMouzaFilterMenu,
 body.patwari-lang-urdu #langFilter,
 body.patwari-lang-urdu #mLangFilter,
 .rtl-table-mode,
 #printableConsumerBill[dir="rtl"],
 .bill-slip-card[dir="rtl"] {
     font-family: 'Jameel Noori Nastaleeq', 'Jameel Noori Nastaleeq Kasheeda', 'Noto Nastaliq Urdu', 'Alvi Nastaleeq', 'Nafees Web Naskh', Tahoma, sans-serif !important;
+}
+
+.drop-zone.drop-zone-selected {
+    border-color: #198754 !important;
+    background-color: rgba(25, 135, 84, 0.08) !important;
+}
+.mouza-dropdown-menu .mouza-menu-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 4px;
+    border-radius: 6px;
+}
+.mouza-dropdown-menu .mouza-menu-row:hover {
+    background-color: rgba(13, 110, 253, 0.08);
+}
+.mouza-dropdown-menu .mouza-menu-select {
+    flex: 1 1 auto;
+    text-align: start;
+    border-radius: 5px;
+    padding: 4px 8px;
+}
+.mouza-dropdown-menu .btn-delete-mouza {
+    flex: 0 0 auto;
+    line-height: 1.1;
 }
 
 /* Keep digits & 17-digit PSID crisp even inside Jameel Noori Urdu mode */

@@ -283,53 +283,74 @@ const ExtractionService = {
         }
 
         const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer.slice(0)) }).promise;
-        const results = [];
+        const totalPages = pdf.numPages;
+        const results = new Array(totalPages);
         const psidPageMap = {};
+        const batchStamp = Date.now();
 
-        for (let i = 1; i <= pdf.numPages; i++) {
-            const page = await pdf.getPage(i);
-            const text = await page.getTextContent();
-            const engine = new ExtractionEngine(text.items);
-            const parsed = engine.parse();
-            
-            // Generate temporary client ID & original PDF page linkage
-            parsed._tempId = `bill_${Date.now()}_${i}`;
-            parsed.pdfId = pdfId;
-            parsed.pageNumber = i;
-            if (parsed.psid && parsed.psid !== 'N/A') {
-                psidPageMap[parsed.psid] = i;
+        let nextPage = 1;
+        let completedPages = 0;
+        let lastReportedPct = -1;
+        const concurrency = Math.min(12, Math.max(1, totalPages));
+
+        const worker = async () => {
+            while (true) {
+                const pageNum = nextPage++;
+                if (pageNum > totalPages) break;
+
+                const page = await pdf.getPage(pageNum);
+                const text = await page.getTextContent();
+                const engine = new ExtractionEngine(text.items);
+                const parsed = engine.parse();
+                try { if (typeof page.cleanup === 'function') page.cleanup(); } catch (e) {}
+
+                parsed._tempId = `bill_${batchStamp}_${pageNum}`;
+                parsed.pdfId = pdfId;
+                parsed.pageNumber = pageNum;
+                if (parsed.psid && parsed.psid !== 'N/A') {
+                    psidPageMap[parsed.psid] = pageNum;
+                }
+                results[pageNum - 1] = parsed;
+
+                completedPages++;
+                const pct = Math.round((completedPages / totalPages) * 100);
+                if (pct !== lastReportedPct || completedPages === totalPages) {
+                    lastReportedPct = pct;
+                    window.dispatchEvent(new CustomEvent('extractionProgress', {
+                        detail: { pct, current: completedPages, total: totalPages }
+                    }));
+                }
             }
-            results.push(parsed);
+        };
 
-            // Dispatch progress event
-            const progress = Math.round((i / pdf.numPages) * 100);
-            window.dispatchEvent(new CustomEvent('extractionProgress', { detail: progress }));
-        }
+        await Promise.all(Array.from({ length: concurrency }, () => worker()));
 
         // Determine dominant extracted mouza across pages (only from valid non-numeric mouzas)
         const mouzaCounts = {};
         const dummyEngine = new ExtractionEngine([]);
-        results.forEach(r => {
+        for (let i = 0; i < results.length; i++) {
+            const r = results[i];
             if (dummyEngine.isValidMouza(r.mouza)) {
                 mouzaCounts[r.mouza] = (mouzaCounts[r.mouza] || 0) + 1;
             } else {
                 r.mouza = "N/A";
             }
-        });
+        }
         const sortedMouzas = Object.keys(mouzaCounts).sort((a, b) => mouzaCounts[b] - mouzaCounts[a]);
         const fallbackMouza = sortedMouzas[0] || file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || "General";
 
-        results.forEach(r => {
+        for (let i = 0; i < results.length; i++) {
+            const r = results[i];
             if (!r.mouza || r.mouza === "N/A") {
                 r.mouza = fallbackMouza;
             }
-        });
+        }
 
         results._pdfMeta = {
             pdfId,
             fileName: file.name,
             fileSize: file.size || 0,
-            numPages: pdf.numPages,
+            numPages: totalPages,
             mouza: fallbackMouza,
             arrayBuffer,
             psidPageMap
