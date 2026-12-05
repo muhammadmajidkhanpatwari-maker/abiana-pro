@@ -692,10 +692,10 @@
 </div>
 
 <!-- ================================================================= -->
-<!-- EDIT MAPPING MODAL                                                -->
+<!-- EDIT MAPPING MODAL (Patwar Circle Assignment & Transfer)          -->
 <!-- ================================================================= -->
 <div class="modal fade" id="editMappingModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header bg-primary text-white">
                 <h5 class="modal-title fw-bold">✏️ پٹوار سرکل و پٹواری تقرری میں ترمیم</h5>
@@ -704,30 +704,46 @@
             <div class="modal-body">
                 <form id="editMappingForm">
                     <input type="hidden" id="editMappingId">
-                    <div class="row g-3">
-                        <div class="col-md-12">
-                            <label class="form-label small fw-bold">نام پٹواری:</label>
-                            <input type="text" class="form-control fw-bold" id="editPatwariName" required>
+                    <div id="editMappingStatusBanner" class="alert alert-success py-2 small mb-3 d-none"></div>
+
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نام پٹواری (Patwari Name):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editPatwariName" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold">قانونگوئی / ریونیو سرکل:</label>
-                            <input type="text" class="form-control" id="editRevenueCircle" readonly>
+                            <label class="form-label small fw-bold">قانونگوئی / ریونیو سرکل فلٹر:</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="editRevenueCircle">
+                                <option value="all">تمام قانونگوئی / ریونیو سرکلز</option>
+                            </select>
                         </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold">پٹوار سرکل:</label>
-                            <input type="text" class="form-control fw-bold" id="editPatwarCircle" required>
+                    </div>
+
+                    <!-- Section A: Current Patwar Circles of this Patwari -->
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label small fw-bold text-primary mb-0">📋 اس پٹواری کے موجودہ تفویض شدہ پٹوار سرکلز:</label>
+                            <span class="badge bg-primary" id="editCurrentCirclesCount">0</span>
                         </div>
-                        <div class="col-12">
-                            <label class="form-label small fw-bold">زیریں موضع جات چنیں:</label>
-                            <div class="border rounded p-2 bg-light" style="max-height: 200px; overflow-y: auto;" id="editMouzaChipsContainer">
-                            </div>
+                        <div id="editCurrentPatwariCirclesContainer" class="border rounded p-2 bg-light d-flex flex-column gap-2"></div>
+                    </div>
+
+                    <!-- Inline Transfer / Swap Prompt Box (when picking a circle already held by another Patwari) -->
+                    <div id="editTransferChoicePanel" class="p-3 mb-3 bg-warning-subtle border border-warning rounded d-none"></div>
+
+                    <!-- Section B: Add Empty Circle or Transfer Circle from Another Patwari -->
+                    <div>
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                            <label class="form-label small fw-bold text-success mb-0">➕ کوئی اور پٹوار سرکل شامل کریں یا تبدیل کریں:</label>
+                            <input type="text" class="form-control form-control-sm" id="editSearchPatwarCircleInput" name="wb_edit_pc_filter" autocomplete="off" data-lpignore="true" placeholder="🔍 پٹوار سرکل یا پٹواری تلاش کریں..." style="max-width: 240px;">
                         </div>
+                        <div id="editPatwarCirclesListContainer" class="border rounded p-2 bg-light d-flex flex-column gap-2" style="max-height: 270px; overflow-y: auto;"></div>
                     </div>
                 </form>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
-                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMapping">تبدیلیاں محفوظ کریں</button>
+            <div class="modal-footer d-flex justify-content-between">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMapping">💾 نام و تبدیلیاں محفوظ کریں</button>
             </div>
         </div>
     </div>
@@ -870,7 +886,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.2"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.3"></script>
 
 </body>
 </html>
