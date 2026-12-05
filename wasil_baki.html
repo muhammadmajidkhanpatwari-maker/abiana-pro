@@ -746,25 +746,40 @@
             <div class="modal-body">
                 <form id="editMasterMouzaForm">
                     <div class="row g-2">
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">ضلع (District):</label>
-                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaDistrict" required>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">تحصیل (Tehsil):</label>
-                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaTehsil" required>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">ریونیو سرکل (Circle):</label>
-                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaCircle" required>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">1. ضلع (District English):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="editMouzaDistrict" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold">نام موضع (English):</label>
-                            <input type="text" class="form-control form-control-sm fw-bold" id="editMouzaVillage" required>
+                            <label class="form-label small fw-bold">ضلع کا اردو نام (District Urdu):</label>
+                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="editMouzaDistrictUrdu" placeholder="ضلع کا اردو نام لکھیں...">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">2. تحصیل (Tehsil English):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="editMouzaTehsil" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold">اردو نام (اختیاری):</label>
-                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="editMouzaUrdu" placeholder="اردو نام لکھیں...">
+                            <label class="form-label small fw-bold">تحصیل کا اردو نام (Tehsil Urdu):</label>
+                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="editMouzaTehsilUrdu" placeholder="تحصیل کا اردو نام لکھیں...">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">3. ریونیو سرکل / قانونگوئی (Circle English):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="editMouzaCircle" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">ریونیو سرکل کا اردو نام (Circle Urdu):</label>
+                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="editMouzaCircleUrdu" placeholder="ریونیو سرکل کا اردو نام لکھیں...">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">4. نام موضع (Mouza English):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="editMouzaVillage" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">موضع کا اردو نام (Mouza Urdu):</label>
+                            <input type="text" dir="rtl" class="form-control form-control-sm fw-bold" id="editMouzaUrdu" placeholder="موضع کا اردو نام لکھیں...">
                         </div>
                     </div>
                 </form>
@@ -855,7 +870,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.1"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.2"></script>
 
 </body>
 </html>
