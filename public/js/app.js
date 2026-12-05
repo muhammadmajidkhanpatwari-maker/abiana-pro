@@ -23,6 +23,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { 
     getFirestore, 
+    initializeFirestore,
     collection, 
     doc, 
     setDoc, 
@@ -59,7 +60,12 @@ const firebaseConfig = {
 // Initialize Firebase SDK
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getFirestore(app);
+let db;
+try {
+    db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+} catch (e) {
+    db = getFirestore(app);
+}
 
 // Global Shared State (Strictly Per-User Scoped)
 let currentUser = null;
@@ -80,8 +86,9 @@ let urduTranslationInFlight = false;
 let urduTranslationPending = false;
 let packDocsStore = {};
 let initialCloudBillsLoaded = false;
+let isCloudWriteInProgress = false;
 
-const PACK_BATCH_SIZE = 250;
+const PACK_BATCH_SIZE = 200;
 const DEFAULT_TABLE_LIMIT = 500;
 let extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
 let mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
@@ -1409,6 +1416,9 @@ function loadBillsFromFirestore(uid) {
         });
 
         initialCloudBillsLoaded = true;
+        if (isCloudWriteInProgress) {
+            return;
+        }
         recordHistorySnapshot();
         const cacheKey = getUserBillsCacheKey(uid);
         if (cacheKey) {
@@ -1454,11 +1464,14 @@ async function saveBillsToFirestore(newBills, uid) {
     if (!newBills || newBills.length === 0 || !uid) return;
     setCloudStatus("Checking Duplicates...");
     const statusTextEl = document.getElementById('extractStatusText');
+    const mainProgress = document.getElementById('mainProgress');
+    const progressBar = mainProgress ? mainProgress.querySelector('.progress-bar') : null;
     if (statusTextEl) {
         statusTextEl.classList.remove('d-none');
         statusTextEl.innerText = "🔍 PSID ڈپلیکیٹ چیک کیا جا رہا ہے...";
     }
 
+    isCloudWriteInProgress = true;
     try {
         const existingPsids = await fetchExistingPsidSetFromCloud(uid);
         const batchSeenPsids = new Set();
@@ -1484,6 +1497,7 @@ async function saveBillsToFirestore(newBills, uid) {
         }
 
         if (uniqueBills.length === 0) {
+            isCloudWriteInProgress = false;
             setCloudStatus("Cloud Synced 🟢");
             alert(`⚠️ تمام ${newBills.length.toLocaleString()} بلوں کے PSID پہلے سے موجود ہیں!\nڈپلیکیٹ اپلوڈ روک دیا گیا ہے — کوئی نیا ریکارڈ شامل نہیں ہوا۔`);
             return;
@@ -1500,41 +1514,64 @@ async function saveBillsToFirestore(newBills, uid) {
 
         const packPayloads = [];
         const nowIso = new Date().toISOString();
+        const colRef = collection(db, "users", uid, "abiana_bills");
         Object.keys(groupedByMouza).forEach(mKey => {
             const list = groupedByMouza[mKey];
             for (let i = 0; i < list.length; i += PACK_BATCH_SIZE) {
                 const slice = list.slice(i, i + PACK_BATCH_SIZE);
                 packPayloads.push({
-                    __pack: true,
-                    mouza: mKey,
-                    count: slice.length,
-                    bills: slice,
-                    updatedAt: nowIso
+                    docRef: doc(colRef),
+                    payload: {
+                        __pack: true,
+                        mouza: mKey,
+                        count: slice.length,
+                        bills: slice,
+                        updatedAt: nowIso
+                    }
                 });
             }
         });
 
         setCloudStatus(`Saving ${uniqueBills.length.toLocaleString()} bills...`);
-        const DOCS_PER_COMMIT = 150; // 150 * 250 = up to 37,500 bills per batch commit
-        let savedBillsCount = 0;
-
-        for (let i = 0; i < packPayloads.length; i += DOCS_PER_COMMIT) {
-            const docChunk = packPayloads.slice(i, i + DOCS_PER_COMMIT);
-            const batch = writeBatch(db);
-            let chunkBillsCount = 0;
-
-            docChunk.forEach(payload => {
-                const docRef = doc(collection(db, "users", uid, "abiana_bills"));
-                batch.set(docRef, payload);
-                chunkBillsCount += payload.count;
-            });
-
-            if (statusTextEl) {
-                statusTextEl.innerText = `☁️ کلاؤڈ پر محفوظ کیا جا رہا ہے: ${savedBillsCount.toLocaleString()} / ${uniqueBills.length.toLocaleString()} بل...`;
-            }
-            await batch.commit();
-            savedBillsCount += chunkBillsCount;
+        if (progressBar) progressBar.style.width = '5%';
+        if (statusTextEl) {
+            statusTextEl.innerText = `☁️ کلاؤڈ پر محفوظ کیا جا رہا ہے: 0 / ${uniqueBills.length.toLocaleString()} بل...`;
         }
+
+        let savedBillsCount = 0;
+        let nextIdx = 0;
+        const UPLOAD_CONCURRENCY = Math.min(4, Math.max(1, packPayloads.length));
+
+        const writePackWithRetry = async (item) => {
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                    await setDoc(item.docRef, item.payload);
+                    return;
+                } catch (err) {
+                    lastErr = err;
+                    await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
+                }
+            }
+            throw lastErr || new Error("Cloud write failed");
+        };
+
+        const uploadWorker = async () => {
+            while (true) {
+                const idx = nextIdx++;
+                if (idx >= packPayloads.length) break;
+                const item = packPayloads[idx];
+                await writePackWithRetry(item);
+                savedBillsCount += item.payload.count;
+                const uploadPct = Math.max(5, Math.min(100, Math.round((savedBillsCount / uniqueBills.length) * 100)));
+                if (progressBar) progressBar.style.width = `${uploadPct}%`;
+                if (statusTextEl) {
+                    statusTextEl.innerText = `☁️ کلاؤڈ پر محفوظ کیا جا رہا ہے: ${savedBillsCount.toLocaleString()} / ${uniqueBills.length.toLocaleString()} بل (${uploadPct}%)`;
+                }
+            }
+        };
+
+        await Promise.all(Array.from({ length: UPLOAD_CONCURRENCY }, () => uploadWorker()));
 
         const firstMouza = getBillMouza(uniqueBills[0]);
         if (firstMouza) {
@@ -1548,7 +1585,19 @@ async function saveBillsToFirestore(newBills, uid) {
             }
         }
 
+        isCloudWriteInProgress = false;
+        recordHistorySnapshot();
+        const cacheKey = getUserBillsCacheKey(uid);
+        if (cacheKey) {
+            try { sessionStorage.setItem(cacheKey, JSON.stringify(billData)); } catch (e) {}
+        }
+        populateMouzaDropdowns();
+        renderCurrentPageTable(billData);
+        if (selectedPatwariLang === 'urdu') {
+            translatePatwariNamesInBackground();
+        }
         setCloudStatus("Cloud Synced 🟢");
+
         const mouzaNote = firstMouza ? ` (موضع: ${firstMouza})` : '';
         const totalSkipped = skippedExisting + skippedIntraPdf;
         const dupeNote = totalSkipped > 0
@@ -1559,6 +1608,8 @@ async function saveBillsToFirestore(newBills, uid) {
         console.error("Firestore Save Error:", err);
         setCloudStatus("Error Saving ⚠️");
         alert("کلاؤڈ پر محفوظ کرنے میں خرابی / Error saving to cloud: " + err.message);
+    } finally {
+        isCloudWriteInProgress = false;
     }
 }
 
