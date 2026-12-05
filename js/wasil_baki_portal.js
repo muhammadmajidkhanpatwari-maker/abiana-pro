@@ -70,6 +70,9 @@ let deletedMappingIds = [];
 let cloudStateSyncTimer = null;
 let manualAddUrduTouched = false;
 let pendingAssignCircles = [];
+let editModalPatwariName = '';
+let editModalOriginalPatwariName = '';
+let editPendingTransfer = null;
 
 function resolveInitialWbMode() {
     try {
@@ -539,6 +542,9 @@ function resetPortalStateAndDOM() {
     currentEditingMappingId = null;
     currentEditingMasterIndex = -1;
     pendingAssignCircles = [];
+    editModalPatwariName = '';
+    editModalOriginalPatwariName = '';
+    editPendingTransfer = null;
 
     const masterInput = document.getElementById('masterExcelFiles');
     if (masterInput) masterInput.value = '';
@@ -1110,7 +1116,15 @@ function setupWbEventListeners() {
         renderAssignmentsTable(e.target.value);
     });
 
-    // 5. Edit Mapping Modal save
+    // 5. Edit Mapping Modal save & live filters
+    document.getElementById('editRevenueCircle')?.addEventListener('change', renderEditModalAvailableCircles);
+    document.getElementById('editSearchPatwarCircleInput')?.addEventListener('input', renderEditModalAvailableCircles);
+    document.getElementById('editPatwariName')?.addEventListener('input', (e) => {
+        editModalPatwariName = (e.target.value || '').trim();
+        renderEditModalCurrentCircles();
+        renderEditModalAvailableCircles();
+        if (editPendingTransfer) renderEditTransferChoicePanel();
+    });
     document.getElementById('btnSaveEditedMapping')?.addEventListener('click', handleSaveEditedMapping);
     document.getElementById('editMappingForm')?.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -2825,72 +2839,570 @@ function renderAssignmentsTable(searchTerm = "") {
     }).join('');
 }
 
+function findMappingForPatwarCircle(circleObj) {
+    if (!circleObj) return null;
+    return patwarMappings.find(m =>
+        (circleObj.id && m.circleId === circleObj.id) ||
+        (normalizeEngKey(m.revenueCircle) === normalizeEngKey(circleObj.revenueCircle) &&
+         normalizeEngKey(m.patwarCircle) === normalizeEngKey(circleObj.circleName))
+    ) || null;
+}
+
+function getEditModalCurrentMappings() {
+    const targetName = normalizeEngKey(editModalOriginalPatwariName || editModalPatwariName);
+    if (!targetName) {
+        const single = patwarMappings.find(m => m.id === currentEditingMappingId);
+        return single ? [single] : [];
+    }
+    return patwarMappings.filter(m =>
+        normalizeEngKey(m.patwariName) === targetName ||
+        (currentEditingMappingId && m.id === currentEditingMappingId)
+    );
+}
+
+function showEditMappingBanner(htmlMsg, type = 'success') {
+    const el = document.getElementById('editMappingStatusBanner');
+    if (!el) return;
+    if (!htmlMsg) {
+        el.innerHTML = '';
+        el.classList.add('d-none');
+        return;
+    }
+    el.className = `alert alert-${type} py-2 small mb-3`;
+    el.innerHTML = htmlMsg;
+    el.classList.remove('d-none');
+}
+
+function renderEditModalCurrentCircles() {
+    const container = document.getElementById('editCurrentPatwariCirclesContainer');
+    const countBadge = document.getElementById('editCurrentCirclesCount');
+    if (!container) return;
+
+    const currentMaps = getEditModalCurrentMappings();
+    if (countBadge) countBadge.innerText = String(currentMaps.length);
+
+    if (currentMaps.length === 0) {
+        container.innerHTML = `<div class="text-muted small text-center py-2">اس پٹواری کے پاس فی الحال کوئی پٹوار سرکل تفویض نہیں ہے۔ نیچے فہرست سے سرکل شامل کریں۔</div>`;
+        return;
+    }
+
+    container.innerHTML = currentMaps.map(m => {
+        const urduMouzas = (m.mouzas || []).map(v => toUrduName(v)).join('، ');
+        const urduRev = toUrduName(m.revenueCircle);
+        const safeId = String(m.id || '').replace(/'/g, "\\'");
+        return `
+            <div class="d-flex justify-content-between align-items-center gap-2 p-2 bg-white border border-primary-subtle rounded shadow-sm">
+                <div class="small">
+                    <div class="fw-bold text-dark">
+                        ${m.patwarCircle}
+                        <span class="badge bg-primary-subtle text-primary border ms-1">${urduRev}</span>
+                        <span class="badge bg-secondary-subtle text-dark border ms-1">${(m.mouzas || []).length} موضع</span>
+                    </div>
+                    <div class="text-muted" style="font-size: 0.76rem;">موضع جات: ${urduMouzas}</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold text-nowrap" onclick="window.editModalUnassignCircle('${safeId}')" title="اس پٹواری سے ہٹائیں">
+                    🗑️ ہٹائیں
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+
+function renderEditTransferChoicePanel() {
+    const panel = document.getElementById('editTransferChoicePanel');
+    if (!panel) return;
+    if (!editPendingTransfer) {
+        panel.innerHTML = '';
+        panel.classList.add('d-none');
+        return;
+    }
+
+    const activePatwari = editModalPatwariName || editModalOriginalPatwariName || 'اس پٹواری';
+    const otherPatwari = editPendingTransfer.otherPatwariName || 'دوسرے پٹواری';
+    const targetCircleName = editPendingTransfer.targetCircleName;
+
+    // Collect currently empty/unassigned circles for Option 2 replacement dropdown
+    const emptyCircles = patwarCircles.filter(c => !findMappingForPatwarCircle(c));
+    const emptyOptionsHtml = emptyCircles.map(c => {
+        const urduRev = toUrduName(c.revenueCircle);
+        return `<option value="${c.id}">${c.circleName} (${urduRev} • ${(c.mouzas || []).length} موضع)</option>`;
+    }).join('');
+
+    const option2Html = emptyCircles.length > 0
+        ? `
+            <div class="mt-2 p-2 bg-white border rounded">
+                <div class="small fw-bold text-primary mb-1">🔁 یا "${activePatwari}" کو یہ سرکل دیں اور "${otherPatwari}" کو دوسرا خالی سرکل دیں:</div>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <select class="form-select form-select-sm fw-bold flex-grow-1" id="editTransferReplacementCircleSelect">
+                        <option value="">-- "${otherPatwari}" کے لیے نیا پٹوار سرکل منتخب کریں --</option>
+                        ${emptyOptionsHtml}
+                    </select>
+                    <button type="button" class="btn btn-sm btn-success fw-bold" onclick="window.editModalExecuteTransfer(true)">
+                        ✅ دونوں تبدیلیاں محفوظ کریں
+                    </button>
+                </div>
+            </div>
+        `
+        : `
+            <div class="mt-2 p-2 bg-white border rounded small text-muted">
+                💡 اس وقت کوئی خالی پٹوار سرکل موجود نہیں۔ آپ اوپر والے بٹن سے "${otherPatwari}" سے حذف کر کے "${activePatwari}" کو دے سکتے ہیں اور پھر "${otherPatwari}" کے لیے نیا سرکل منتخب کر سکتے ہیں۔
+            </div>
+        `;
+
+    panel.innerHTML = `
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div class="small fw-bold text-dark">
+                ⚠️ "${targetCircleName}" اس وقت پٹواری <span class="text-danger">"${otherPatwari}"</span> کے پاس ہے — آپ کیا کرنا چاہتے ہیں؟
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 fw-bold" onclick="window.editModalCancelTransfer()">✕ کینسل</button>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-danger fw-bold" onclick="window.editModalExecuteTransfer(false)">
+                🗑️ "${otherPatwari}" سے حذف کر کے "${activePatwari}" کو دیں
+            </button>
+        </div>
+        ${option2Html}
+    `;
+    panel.classList.remove('d-none');
+}
+
+function renderEditModalAvailableCircles() {
+    const container = document.getElementById('editPatwarCirclesListContainer');
+    if (!container) return;
+
+    const selectedRev = document.getElementById('editRevenueCircle')?.value || 'all';
+    const searchTerm = (document.getElementById('editSearchPatwarCircleInput')?.value || '').toLowerCase().trim();
+    const activeNameKey = normalizeEngKey(editModalOriginalPatwariName || editModalPatwariName);
+    const currentMaps = getEditModalCurrentMappings();
+    const currentCircleIds = new Set(currentMaps.map(m => m.circleId).filter(Boolean));
+    const currentCircleKeys = new Set(currentMaps.map(m => `${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.patwarCircle)}`));
+
+    let list = patwarCircles.filter(c => {
+        if (selectedRev !== 'all' && normalizeEngKey(c.revenueCircle) !== normalizeEngKey(selectedRev)) {
+            return false;
+        }
+        const key = `${normalizeEngKey(c.revenueCircle)}___${normalizeEngKey(c.circleName)}`;
+        if ((c.id && currentCircleIds.has(c.id)) || currentCircleKeys.has(key)) {
+            return false;
+        }
+        const holder = findMappingForPatwarCircle(c);
+        if (holder && activeNameKey && normalizeEngKey(holder.patwariName) === activeNameKey) {
+            return false;
+        }
+        if (searchTerm) {
+            const urduRev = toUrduName(c.revenueCircle).toLowerCase();
+            const mouzasText = (c.mouzas || []).map(v => `${v} ${toUrduName(v)}`).join(' ').toLowerCase();
+            const holderName = holder ? holder.patwariName.toLowerCase() : 'خالی empty';
+            const hay = `${c.circleName} ${c.revenueCircle} ${urduRev} ${mouzasText} ${holderName}`.toLowerCase();
+            if (!hay.includes(searchTerm)) return false;
+        }
+        return true;
+    });
+
+    // Sort empty/unassigned circles first so they are easy to spot
+    list.sort((a, b) => {
+        const ha = findMappingForPatwarCircle(a) ? 1 : 0;
+        const hb = findMappingForPatwarCircle(b) ? 1 : 0;
+        if (ha !== hb) return ha - hb;
+        return String(a.circleName || '').localeCompare(String(b.circleName || ''));
+    });
+
+    if (list.length === 0) {
+        container.innerHTML = `<div class="text-muted small text-center py-3">اس فلٹر میں مزید کوئی پٹوار سرکل موجود نہیں ہے۔</div>`;
+        return;
+    }
+
+    container.innerHTML = list.map(c => {
+        const holder = findMappingForPatwarCircle(c);
+        const urduRev = toUrduName(c.revenueCircle);
+        const urduMouzas = (c.mouzas || []).map(v => toUrduName(v)).join('، ');
+        const safeCircleId = String(c.id || '').replace(/'/g, "\\'");
+
+        if (!holder) {
+            return `
+                <div class="d-flex justify-content-between align-items-center gap-2 p-2 bg-white border border-success-subtle rounded">
+                    <div class="small">
+                        <div class="fw-bold text-dark">
+                            ${c.circleName}
+                            <span class="badge bg-success-subtle text-success border border-success ms-1">🟢 خالی (دستیاب)</span>
+                            <span class="badge bg-light text-secondary border ms-1">${urduRev}</span>
+                        </div>
+                        <div class="text-muted" style="font-size: 0.76rem;">موضع جات: ${urduMouzas}</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-success py-1 px-2 fw-bold text-nowrap" onclick="window.editModalAssignEmptyCircle('${safeCircleId}')">
+                        ➕ شامل کریں
+                    </button>
+                </div>
+            `;
+        }
+
+        const safeOtherId = String(holder.id || '').replace(/'/g, "\\'");
+        return `
+            <div class="d-flex justify-content-between align-items-center gap-2 p-2 bg-white border border-warning-subtle rounded">
+                <div class="small">
+                    <div class="fw-bold text-dark">
+                        ${c.circleName}
+                        <span class="badge bg-warning-subtle text-dark border border-warning ms-1">🟠 موجودہ پٹواری: ${holder.patwariName}</span>
+                        <span class="badge bg-light text-secondary border ms-1">${urduRev}</span>
+                    </div>
+                    <div class="text-muted" style="font-size: 0.76rem;">موضع جات: ${urduMouzas}</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-warning text-dark py-1 px-2 fw-bold text-nowrap" onclick="window.editModalOpenTransfer('${safeCircleId}', '${safeOtherId}')">
+                    🔄 اس کو دیں / تبدیل کریں
+                </button>
+            </div>
+        `;
+    }).join('');
+}
+
 window.openEditMappingModal = (id) => {
     const map = patwarMappings.find(m => m.id === id);
     if (!map) return;
 
     currentEditingMappingId = id;
+    editModalPatwariName = map.patwariName || '';
+    editModalOriginalPatwariName = map.patwariName || '';
+    editPendingTransfer = null;
+
     document.getElementById('editMappingId').value = id;
-    document.getElementById('editPatwariName').value = map.patwariName;
-    document.getElementById('editRevenueCircle').value = toUrduName(map.revenueCircle);
-    document.getElementById('editPatwarCircle').value = map.patwarCircle;
+    document.getElementById('editPatwariName').value = editModalPatwariName;
 
-    const container = document.getElementById('editMouzaChipsContainer');
-    const villages = getUniqueVillagesInCircle(map.revenueCircle);
-
-    container.innerHTML = villages.map(v => {
-        const isChecked = map.mouzas.includes(v.village);
-        const urduV = getMouzaUrduName(v);
-        return `
-            <div class="form-check form-check-inline small mb-1">
-                <input class="form-check-input edit-mouza-chk" type="checkbox" value="${v.village}" id="chk_edit_${v.village}" ${isChecked ? 'checked' : ''}>
-                <label class="form-check-label fw-bold" for="chk_edit_${v.village}">${urduV} <small class="text-muted">(${v.village})</small></label>
-            </div>
-        `;
-    }).join('');
-
-    const modal = new bootstrap.Modal(document.getElementById('editMappingModal'));
-    modal.show();
-};
-
-function handleSaveEditedMapping() {
-    if (!currentEditingMappingId) return;
-    const map = patwarMappings.find(m => m.id === currentEditingMappingId);
-    if (!map) return;
-
-    const pName = document.getElementById('editPatwariName')?.value.trim();
-    const pCircle = document.getElementById('editPatwarCircle')?.value.trim();
-
-    const checked = Array.from(document.querySelectorAll('#editMouzaChipsContainer .edit-mouza-chk:checked')).map(c => c.value);
-    if (!pName || !pCircle || checked.length === 0) {
-        return alert("نام، پٹوار سرکل اور کم از کم ایک موضع لازمی ہے!");
+    const revSelect = document.getElementById('editRevenueCircle');
+    if (revSelect) {
+        const circles = Array.from(new Set([
+            ...getUniqueCircles(),
+            ...patwarCircles.map(c => c.revenueCircle).filter(Boolean)
+        ])).sort();
+        revSelect.innerHTML = '<option value="all">تمام قانونگوئی / ریونیو سرکلز</option>' +
+            circles.map(c => `<option value="${c}">${toUrduName(c)} (${c})</option>`).join('');
+        revSelect.value = circles.includes(map.revenueCircle) ? map.revenueCircle : 'all';
     }
 
-    map.patwariName = pName;
-    map.patwarCircle = pCircle;
-    map.mouzas = checked;
-    map.updatedAt = new Date().toISOString();
-
-    const cObj = patwarCircles.find(c => (map.circleId && c.id === map.circleId) || (c.revenueCircle === map.revenueCircle && c.circleName === map.patwarCircle));
-    if (cObj) {
-        cObj.mouzas = checked;
-        cObj.circleName = pCircle;
-        cObj.updatedAt = new Date().toISOString();
-        if (activeUid) saveUserCache(activeUid, 'patwar_circles', patwarCircles);
-        savePatwarCircleToCloud(cObj);
-    }
-
-    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings);
-    savePatwarMappingToCloud(map);
+    const searchEl = document.getElementById('editSearchPatwarCircleInput');
+    if (searchEl) searchEl.value = '';
+    showEditMappingBanner('');
+    renderEditTransferChoicePanel();
+    renderEditModalCurrentCircles();
+    renderEditModalAvailableCircles();
 
     const modalEl = document.getElementById('editMappingModal');
-    const modal = bootstrap.Modal.getInstance(modalEl);
-    if (modal) modal.hide();
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        const modal = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+    }
+};
 
+window.editModalAssignEmptyCircle = async (circleId) => {
+    const circleObj = patwarCircles.find(c => c.id === circleId);
+    if (!circleObj) return;
+
+    const patwariName = (document.getElementById('editPatwariName')?.value || editModalPatwariName || '').trim();
+    if (!patwariName) {
+        return alert("براہ کرم پہلے اوپر نام پٹواری درج کریں!");
+    }
+
+    const existingHolder = findMappingForPatwarCircle(circleObj);
+    if (existingHolder) {
+        return window.editModalOpenTransfer(circleId, existingHolder.id);
+    }
+
+    const assignMode = activeWbMode;
+    const nowIso = new Date().toISOString();
+    const newMapping = {
+        id: `${isAitMode(assignMode) ? 'ait_map' : 'map'}_${Date.now()}`,
+        recoveryMode: assignMode,
+        circleId: circleObj.id,
+        patwariName,
+        revenueCircle: circleObj.revenueCircle,
+        patwarCircle: circleObj.circleName,
+        mouzas: Array.isArray(circleObj.mouzas) ? [...circleObj.mouzas] : [],
+        createdAt: nowIso,
+        updatedAt: nowIso
+    };
+
+    patwarMappings.push(newMapping);
+    currentEditingMappingId = newMapping.id;
+    editModalOriginalPatwariName = patwariName;
+    editModalPatwariName = patwariName;
+    editPendingTransfer = null;
+
+    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, assignMode);
+    await savePatwarMappingToCloud(newMapping, assignMode);
+
+    renderEditTransferChoicePanel();
+    renderEditModalCurrentCircles();
+    renderEditModalAvailableCircles();
+    onAssignRevenueCircleChange();
     renderCreatedCirclesList();
     renderAssignmentsTable();
     renderMasterMouzasTable();
-    alert("ترمیم کامیابی سے آن لائن کلاؤڈ میں محفوظ ہو گئی!");
+    showEditMappingBanner(`✅ پٹوار سرکل "${circleObj.circleName}" کامیابی سے پٹواری "${patwariName}" کو شامل کر دیا گیا!`);
+};
+
+window.editModalUnassignCircle = async (mappingId) => {
+    const map = patwarMappings.find(m => m.id === mappingId);
+    if (!map) return;
+
+    const unassignMode = activeWbMode;
+    patwarMappings = patwarMappings.filter(m => m.id !== mappingId);
+    if (currentEditingMappingId === mappingId) {
+        const remainingForPatwari = getEditModalCurrentMappings();
+        currentEditingMappingId = remainingForPatwari[0]?.id || null;
+    }
+
+    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, unassignMode);
+    await deletePatwarMappingFromCloud(mappingId, unassignMode);
+
+    editPendingTransfer = null;
+    renderEditTransferChoicePanel();
+    renderEditModalCurrentCircles();
+    renderEditModalAvailableCircles();
+    onAssignRevenueCircleChange();
+    renderCreatedCirclesList();
+    renderAssignmentsTable();
+    renderMasterMouzasTable();
+    showEditMappingBanner(`🗑️ "${map.patwarCircle}" کو "${map.patwariName}" سے ہٹا دیا گیا، اب آپ کوئی اور سرکل شامل کر سکتے ہیں۔`, 'info');
+};
+
+window.editModalOpenTransfer = (circleId, otherMappingId) => {
+    const circleObj = patwarCircles.find(c => c.id === circleId);
+    const otherMap = patwarMappings.find(m => m.id === otherMappingId) || findMappingForPatwarCircle(circleObj);
+    if (!circleObj || !otherMap) return;
+
+    editPendingTransfer = {
+        targetCircleId: circleObj.id,
+        targetRevCircle: circleObj.revenueCircle,
+        targetCircleName: circleObj.circleName,
+        targetMouzas: Array.isArray(circleObj.mouzas) ? [...circleObj.mouzas] : [],
+        otherMappingId: otherMap.id,
+        otherPatwariName: otherMap.patwariName
+    };
+    renderEditTransferChoicePanel();
+};
+
+window.editModalCancelTransfer = () => {
+    editPendingTransfer = null;
+    renderEditTransferChoicePanel();
+};
+
+window.editModalSwitchToPatwari = (patwariName, preferredRevCircle = 'all') => {
+    if (!patwariName) return;
+    const matchMap = patwarMappings.find(m => normalizeEngKey(m.patwariName) === normalizeEngKey(patwariName));
+    currentEditingMappingId = matchMap ? matchMap.id : null;
+    editModalPatwariName = patwariName;
+    editModalOriginalPatwariName = patwariName;
+    editPendingTransfer = null;
+
+    document.getElementById('editMappingId').value = currentEditingMappingId || '';
+    document.getElementById('editPatwariName').value = patwariName;
+
+    const revSelect = document.getElementById('editRevenueCircle');
+    if (revSelect && preferredRevCircle && Array.from(revSelect.options).some(o => o.value === preferredRevCircle)) {
+        revSelect.value = preferredRevCircle;
+    }
+
+    renderEditTransferChoicePanel();
+    renderEditModalCurrentCircles();
+    renderEditModalAvailableCircles();
+    showEditMappingBanner(`👤 اب آپ پٹواری <strong>"${patwariName}"</strong> کے پٹوار سرکلز میں ترمیم یا نیا سرکل شامل کر رہے ہیں۔`, 'primary');
+};
+
+window.editModalExecuteTransfer = async (withReplacement = false) => {
+    if (!editPendingTransfer) return;
+    const { targetCircleId, targetRevCircle, targetCircleName, targetMouzas, otherMappingId, otherPatwariName } = editPendingTransfer;
+    const activePatwari = (document.getElementById('editPatwariName')?.value || editModalPatwariName || '').trim();
+    if (!activePatwari) {
+        return alert("براہ کرم پہلے اوپر نام پٹواری درج کریں!");
+    }
+
+    const otherMap = patwarMappings.find(m => m.id === otherMappingId);
+    const mode = activeWbMode;
+    const nowIso = new Date().toISOString();
+    const safeOtherPatwariJs = String(otherPatwariName || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+    const safeRevJs = String(targetRevCircle || 'all').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
+    if (withReplacement) {
+        const repCircleId = document.getElementById('editTransferReplacementCircleSelect')?.value;
+        if (!repCircleId) {
+            return alert(`براہ کرم "${otherPatwariName}" کے لیے نیا پٹوار سرکل منتخب کریں!`);
+        }
+        const repCircleObj = patwarCircles.find(c => c.id === repCircleId);
+        if (!repCircleObj) {
+            return alert("منتخب کردہ متبادل پٹوار سرکل نہیں مل سکا!");
+        }
+
+        // 1. Assign target circle to activePatwari
+        const newActiveMap = {
+            id: `${isAitMode(mode) ? 'ait_map' : 'map'}_${Date.now()}_0`,
+            recoveryMode: mode,
+            circleId: targetCircleId,
+            patwariName: activePatwari,
+            revenueCircle: targetRevCircle,
+            patwarCircle: targetCircleName,
+            mouzas: targetMouzas,
+            createdAt: nowIso,
+            updatedAt: nowIso
+        };
+        patwarMappings.push(newActiveMap);
+        currentEditingMappingId = newActiveMap.id;
+
+        // 2. Update otherMap to repCircleObj (preserving otherPatwariName)
+        let savedOtherMap = null;
+        if (otherMap) {
+            otherMap.circleId = repCircleObj.id;
+            otherMap.revenueCircle = repCircleObj.revenueCircle;
+            otherMap.patwarCircle = repCircleObj.circleName;
+            otherMap.mouzas = Array.isArray(repCircleObj.mouzas) ? [...repCircleObj.mouzas] : [];
+            otherMap.updatedAt = nowIso;
+            savedOtherMap = otherMap;
+        } else {
+            savedOtherMap = {
+                id: `${isAitMode(mode) ? 'ait_map' : 'map'}_${Date.now()}_1`,
+                recoveryMode: mode,
+                circleId: repCircleObj.id,
+                patwariName: otherPatwariName,
+                revenueCircle: repCircleObj.revenueCircle,
+                patwarCircle: repCircleObj.circleName,
+                mouzas: Array.isArray(repCircleObj.mouzas) ? [...repCircleObj.mouzas] : [],
+                createdAt: nowIso,
+                updatedAt: nowIso
+            };
+            patwarMappings.push(savedOtherMap);
+        }
+
+        if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, mode);
+        if (db && currentUser) {
+            const uid = currentUser.uid;
+            setCloudStatus("Saving... 🟡");
+            try {
+                const batch = writeBatch(db);
+                batch.set(doc(db, "users", uid, "patwari_assignments", newActiveMap.id), {
+                    ...newActiveMap, recoveryMode: mode, userId: uid, updatedAt: nowIso
+                }, { merge: true });
+                batch.set(doc(db, "users", uid, "patwari_assignments", savedOtherMap.id), {
+                    ...savedOtherMap, recoveryMode: mode, userId: uid, updatedAt: nowIso
+                }, { merge: true });
+                await batch.commit();
+                await syncUserBackupToCloud(mode);
+            } catch (err) {
+                console.warn("Firestore transfer swap warning:", err);
+            }
+            setCloudStatus("Cloud Synced 🟢");
+        }
+
+        editModalOriginalPatwariName = activePatwari;
+        editModalPatwariName = activePatwari;
+        editPendingTransfer = null;
+        renderEditTransferChoicePanel();
+        renderEditModalCurrentCircles();
+        renderEditModalAvailableCircles();
+        onAssignRevenueCircleChange();
+        renderCreatedCirclesList();
+        renderAssignmentsTable();
+        renderMasterMouzasTable();
+
+        showEditMappingBanner(`
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <span>✅ "${targetCircleName}" اب "${activePatwari}" کو مل گیا اور "${otherPatwariName}" کو "${repCircleObj.circleName}" دے دیا گیا!</span>
+                <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 fw-bold" onclick="window.editModalSwitchToPatwari('${safeOtherPatwariJs}', '${safeRevJs}')">
+                    👤 "${otherPatwariName}" کے سرکلز دیکھیں / مزید شامل کریں
+                </button>
+            </div>
+        `);
+        return;
+    }
+
+    // Choice 1: Remove from otherPatwari and assign to activePatwari
+    if (otherMap) {
+        patwarMappings = patwarMappings.filter(m => m.id !== otherMap.id);
+    }
+    const newActiveMap = {
+        id: `${isAitMode(mode) ? 'ait_map' : 'map'}_${Date.now()}`,
+        recoveryMode: mode,
+        circleId: targetCircleId,
+        patwariName: activePatwari,
+        revenueCircle: targetRevCircle,
+        patwarCircle: targetCircleName,
+        mouzas: targetMouzas,
+        createdAt: nowIso,
+        updatedAt: nowIso
+    };
+    patwarMappings.push(newActiveMap);
+    currentEditingMappingId = newActiveMap.id;
+    editModalOriginalPatwariName = activePatwari;
+    editModalPatwariName = activePatwari;
+    editPendingTransfer = null;
+
+    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, mode);
+    if (otherMap) {
+        await deletePatwarMappingFromCloud(otherMap.id, mode);
+    }
+    await savePatwarMappingToCloud(newActiveMap, mode);
+
+    renderEditTransferChoicePanel();
+    renderEditModalCurrentCircles();
+    renderEditModalAvailableCircles();
+    onAssignRevenueCircleChange();
+    renderCreatedCirclesList();
+    renderAssignmentsTable();
+    renderMasterMouzasTable();
+
+    showEditMappingBanner(`
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span>✅ "${targetCircleName}" کو "${otherPatwariName}" سے حذف کر کے "${activePatwari}" کو دے دیا گیا!</span>
+            <button type="button" class="btn btn-sm btn-primary py-0 px-2 fw-bold" onclick="window.editModalSwitchToPatwari('${safeOtherPatwariJs}', '${safeRevJs}')">
+                👤 اب "${otherPatwariName}" کو نیا سرکل دیں
+            </button>
+        </div>
+    `);
+};
+
+async function handleSaveEditedMapping() {
+    const pName = (document.getElementById('editPatwariName')?.value || '').trim();
+    if (!pName) {
+        return alert("نام پٹواری لازمی ہے!");
+    }
+
+    const mode = activeWbMode;
+    const currentMaps = getEditModalCurrentMappings();
+    const nowIso = new Date().toISOString();
+
+    if (currentMaps.length > 0 && normalizeEngKey(pName) !== normalizeEngKey(editModalOriginalPatwariName)) {
+        currentMaps.forEach(m => {
+            m.patwariName = pName;
+            m.updatedAt = nowIso;
+        });
+        editModalOriginalPatwariName = pName;
+        editModalPatwariName = pName;
+
+        if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, mode);
+        if (db && currentUser) {
+            const uid = currentUser.uid;
+            setCloudStatus("Saving... 🟡");
+            try {
+                const batch = writeBatch(db);
+                currentMaps.forEach(m => {
+                    batch.set(doc(db, "users", uid, "patwari_assignments", m.id), {
+                        ...m, recoveryMode: mode, userId: uid, updatedAt: nowIso
+                    }, { merge: true });
+                });
+                await batch.commit();
+                await syncUserBackupToCloud(mode);
+            } catch (err) {
+                console.warn("Firestore rename patwari warning:", err);
+            }
+            setCloudStatus("Cloud Synced 🟢");
+        }
+    }
+
+    const modalEl = document.getElementById('editMappingModal');
+    const modal = modalEl ? window.bootstrap?.Modal?.getInstance(modalEl) : null;
+    if (modal) modal.hide();
+
+    editPendingTransfer = null;
+    renderCreatedCirclesList();
+    renderAssignmentsTable();
+    renderMasterMouzasTable();
 }
 
 window.deleteMapping = async (id) => {
