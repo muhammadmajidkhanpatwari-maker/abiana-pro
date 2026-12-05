@@ -1018,8 +1018,6 @@ function setupWbEventListeners() {
     document.getElementById('btnOpenManualAddMouza')?.addEventListener('click', openManualAddMouzaModal);
     document.getElementById('btnOpenManualAddMouzaDir')?.addEventListener('click', openManualAddMouzaModal);
 
-    document.getElementById('addMouzaDemand')?.addEventListener('input', autoCalculateManualAddUnpaid);
-    document.getElementById('addMouzaPaid')?.addEventListener('input', autoCalculateManualAddUnpaid);
     document.getElementById('addMouzaVillage')?.addEventListener('input', (e) => {
         if (!manualAddUrduTouched) {
             const urduEl = document.getElementById('addMouzaUrdu');
@@ -1058,8 +1056,6 @@ function setupWbEventListeners() {
     document.getElementById('btnSearchMasterMouzas')?.addEventListener('click', renderMasterMouzasTable);
     document.getElementById('btnLangEng')?.addEventListener('click', () => setMouzaDirLang('eng'));
     document.getElementById('btnLangUrdu')?.addEventListener('click', () => setMouzaDirLang('urdu'));
-    document.getElementById('editMouzaDemand')?.addEventListener('input', autoCalculateEditedUnpaid);
-    document.getElementById('editMouzaPaid')?.addEventListener('input', autoCalculateEditedUnpaid);
     document.getElementById('btnSaveEditedMasterMouza')?.addEventListener('click', handleSaveEditedMasterMouza);
     document.getElementById('editMasterMouzaForm')?.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -1458,16 +1454,6 @@ function renderMasterMouzasTable() {
     }).join('');
 }
 
-function autoCalculateEditedUnpaid() {
-    const demEl = document.getElementById('editMouzaDemand');
-    const paidEl = document.getElementById('editMouzaPaid');
-    const unpaidEl = document.getElementById('editMouzaUnpaid');
-    if (!demEl || !paidEl || !unpaidEl) return;
-    const dem = parseFloat(demEl.value) || 0;
-    const paid = parseFloat(paidEl.value) || 0;
-    unpaidEl.value = Math.max(0, Math.round(dem - paid));
-}
-
 window.openEditMasterMouzaModal = (masterIdx) => {
     const m = masterMouzas[masterIdx];
     if (!m) return;
@@ -1478,11 +1464,6 @@ window.openEditMasterMouzaModal = (masterIdx) => {
     document.getElementById('editMouzaCircle').value = m.revenueCircle || '';
     document.getElementById('editMouzaVillage').value = m.village || '';
     document.getElementById('editMouzaUrdu').value = getMouzaUrduName(m);
-    document.getElementById('editMouzaDemand').value = Math.round(m.totalDemand || 0);
-    document.getElementById('editMouzaPaid').value = Math.round(m.paidAmount || 0);
-    document.getElementById('editMouzaUnpaid').value = Math.round(m.unpaidAmount || 0);
-    document.getElementById('editMouzaYear').value = m.year || '2025';
-    document.getElementById('editMouzaSeason').value = m.season || 'Kharif';
 
     const modalEl = document.getElementById('editMasterMouzaModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
@@ -1500,38 +1481,43 @@ async function handleSaveEditedMasterMouza() {
     const newCircle = (document.getElementById('editMouzaCircle')?.value || '').trim();
     const newVillage = (document.getElementById('editMouzaVillage')?.value || '').trim();
     const newUrdu = (document.getElementById('editMouzaUrdu')?.value || '').trim();
-    const newDemand = parseFloat(document.getElementById('editMouzaDemand')?.value || '0') || 0;
-    const newPaid = parseFloat(document.getElementById('editMouzaPaid')?.value || '0') || 0;
-    const newUnpaid = parseFloat(document.getElementById('editMouzaUnpaid')?.value || '0') || 0;
-    const newYear = (document.getElementById('editMouzaYear')?.value || '2025').trim();
-    const newSeason = (document.getElementById('editMouzaSeason')?.value || 'Kharif').trim();
 
-    if (!newDistrict || !newTehsil || !newCircle || !newVillage || !newYear) {
-        return alert("ضلع، تحصیل، ریونیو سرکل، نام موضع اور سال لازمی ہیں!");
+    if (!newDistrict || !newTehsil || !newCircle || !newVillage) {
+        return alert("ضلع، تحصیل، ریونیو سرکل اور نام موضع لازمی ہیں!");
     }
 
     const oldCircle = m.revenueCircle;
     const oldVillage = m.village;
     const editMode = activeWbMode;
-    const oldDocId = getMasterDocId(m, editMode);
 
-    m.district = newDistrict;
-    m.tehsil = newTehsil;
-    m.revenueCircle = newCircle;
-    m.village = newVillage;
+    // Update all annual records matching this (oldCircle, oldVillage) while preserving Demand/Paid/Unpaid/Year/Season
+    const matchingRecords = masterMouzas.filter(rec =>
+        normalizeEngKey(rec.revenueCircle) === normalizeEngKey(oldCircle) &&
+        normalizeEngKey(rec.village) === normalizeEngKey(oldVillage)
+    );
+    const targetsToUpdate = matchingRecords.length > 0 ? matchingRecords : [m];
+    const firestoreChanges = [];
+
+    targetsToUpdate.forEach(rec => {
+        const oldDocId = getMasterDocId(rec, editMode);
+        rec.district = newDistrict;
+        rec.tehsil = newTehsil;
+        rec.revenueCircle = newCircle;
+        rec.village = newVillage;
+        if (newUrdu) {
+            rec.urduName = newUrdu;
+        } else {
+            delete rec.urduName;
+        }
+        rec.recoveryMode = editMode;
+        const newDocId = getMasterDocId(rec, editMode);
+        firestoreChanges.push({ rec, oldDocId, newDocId });
+    });
+
     if (newUrdu) {
-        m.urduName = newUrdu;
         urduOverrides[newVillage.toLowerCase()] = newUrdu;
         if (activeUid) saveUserCache(activeUid, 'urdu_overrides', urduOverrides);
-    } else {
-        delete m.urduName;
     }
-    m.totalDemand = newDemand;
-    m.paidAmount = newPaid;
-    m.unpaidAmount = newUnpaid;
-    m.year = newYear;
-    m.season = newSeason;
-    m.recoveryMode = editMode;
 
     // Update linked Patwar Circles & Mappings if village or circle name was edited
     if (oldCircle !== newCircle || oldVillage !== newVillage) {
@@ -1575,16 +1561,17 @@ async function handleSaveEditedMasterMouza() {
     if (currentUser) {
         const uid = currentUser.uid;
         try {
-            const newDocId = getMasterDocId(m, editMode);
-            if (oldDocId !== newDocId) {
-                await deleteDoc(doc(db, "users", uid, "master_mouzas", oldDocId)).catch(() => {});
+            for (const ch of firestoreChanges) {
+                if (ch.oldDocId !== ch.newDocId) {
+                    await deleteDoc(doc(db, "users", uid, "master_mouzas", ch.oldDocId)).catch(() => {});
+                }
+                await setDoc(doc(db, "users", uid, "master_mouzas", ch.newDocId), {
+                    ...ch.rec,
+                    recoveryMode: editMode,
+                    userId: uid,
+                    updatedAt: new Date().toISOString()
+                });
             }
-            await setDoc(doc(db, "users", uid, "master_mouzas", newDocId), {
-                ...m,
-                recoveryMode: editMode,
-                userId: uid,
-                updatedAt: new Date().toISOString()
-            });
             syncUserBackupToCloud(editMode);
         } catch (err) {
             console.warn("Firestore master mouza update warning:", err);
@@ -1600,16 +1587,6 @@ async function handleSaveEditedMasterMouza() {
     currentEditingMasterIndex = -1;
     refreshAllUI();
     alert("✅ موضع کا ریکارڈ کامیابی سے اپڈیٹ ہو گیا!");
-}
-
-function autoCalculateManualAddUnpaid() {
-    const demEl = document.getElementById('addMouzaDemand');
-    const paidEl = document.getElementById('addMouzaPaid');
-    const unpaidEl = document.getElementById('addMouzaUnpaid');
-    if (!demEl || !paidEl || !unpaidEl) return;
-    const dem = parseFloat(demEl.value) || 0;
-    const paid = parseFloat(paidEl.value) || 0;
-    unpaidEl.value = Math.max(0, Math.round(dem - paid));
 }
 
 function populateManualAddDatalists() {
@@ -1659,11 +1636,6 @@ function openManualAddMouzaModal() {
     document.getElementById('addMouzaCircle').value = circVal;
     document.getElementById('addMouzaVillage').value = '';
     document.getElementById('addMouzaUrdu').value = '';
-    document.getElementById('addMouzaDemand').value = '0';
-    document.getElementById('addMouzaPaid').value = '0';
-    document.getElementById('addMouzaUnpaid').value = '0';
-    document.getElementById('addMouzaYear').value = (document.getElementById('reportYearSelect')?.value || '2025').trim();
-    document.getElementById('addMouzaSeason').value = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
 
     const modalEl = document.getElementById('manualAddMouzaModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
@@ -1687,11 +1659,8 @@ async function handleSaveManualMouza(keepOpen = false) {
     const revenueCircle = (document.getElementById('addMouzaCircle')?.value || '').trim();
     let village = (document.getElementById('addMouzaVillage')?.value || '').trim();
     const urduInput = (document.getElementById('addMouzaUrdu')?.value || '').trim();
-    const demand = Math.max(0, parseFloat(document.getElementById('addMouzaDemand')?.value || '0') || 0);
-    const paid = Math.max(0, parseFloat(document.getElementById('addMouzaPaid')?.value || '0') || 0);
-    const unpaid = Math.max(0, parseFloat(document.getElementById('addMouzaUnpaid')?.value || '0') || 0);
-    const year = (document.getElementById('addMouzaYear')?.value || '2025').trim() || '2025';
-    const season = normalizeSeasonValue(document.getElementById('addMouzaSeason')?.value || 'Kharif', 'Kharif');
+    const year = (document.getElementById('reportYearSelect')?.value || '2025').trim() || '2025';
+    const season = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
 
     if (!village && urduInput) {
         village = urduInput;
@@ -1703,13 +1672,19 @@ async function handleSaveManualMouza(keepOpen = false) {
 
     const existingIdx = masterMouzas.findIndex(m =>
         normalizeEngKey(m.revenueCircle) === normalizeEngKey(revenueCircle) &&
-        normalizeEngKey(m.village) === normalizeEngKey(village) &&
-        String(m.year || '2025').trim() === year &&
-        normalizeEngKey(normalizeSeasonValue(m.season, 'Kharif')) === normalizeEngKey(season)
+        normalizeEngKey(m.village) === normalizeEngKey(village)
     );
 
     const sample = masterMouzas[0] || {};
-    const recordObj = {
+    const recordObj = existingIdx >= 0 ? {
+        ...masterMouzas[existingIdx],
+        district,
+        tehsil,
+        revenueCircle,
+        village,
+        ...(urduInput ? { urduName: urduInput } : {}),
+        recoveryMode: saveMode
+    } : {
         division: sample.division || "Kotadu",
         district,
         tehsil,
@@ -1717,19 +1692,16 @@ async function handleSaveManualMouza(keepOpen = false) {
         revenueCircle,
         village,
         ...(urduInput ? { urduName: urduInput } : {}),
-        totalDemand: demand,
-        paidAmount: paid,
-        unpaidAmount: unpaid,
+        totalDemand: 0,
+        paidAmount: 0,
+        unpaidAmount: 0,
         year,
         season,
         recoveryMode: saveMode
     };
 
     if (existingIdx >= 0) {
-        masterMouzas[existingIdx] = {
-            ...masterMouzas[existingIdx],
-            ...recordObj
-        };
+        masterMouzas[existingIdx] = recordObj;
     } else {
         masterMouzas.push(recordObj);
     }
@@ -1772,9 +1744,6 @@ async function handleSaveManualMouza(keepOpen = false) {
         }
         document.getElementById('addMouzaVillage').value = '';
         document.getElementById('addMouzaUrdu').value = '';
-        document.getElementById('addMouzaDemand').value = '0';
-        document.getElementById('addMouzaPaid').value = '0';
-        document.getElementById('addMouzaUnpaid').value = '0';
         manualAddUrduTouched = false;
         document.getElementById('addMouzaVillage')?.focus();
     } else {
