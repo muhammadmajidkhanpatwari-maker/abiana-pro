@@ -5,8 +5,9 @@
  */
 
 const PDF_VAULT_DB_NAME = 'AbianaPdfVault';
-const PDF_VAULT_DB_VERSION = 1;
+const PDF_VAULT_DB_VERSION = 2;
 const PDF_VAULT_STORE = 'pdfs';
+const PENDING_UPLOAD_STORE = 'pending_uploads';
 
 // In-memory cache of parsed PDF.js documents so repeated views are instantaneous
 const loadedPdfDocs = new Map();
@@ -40,6 +41,9 @@ function openVaultDB() {
             if (!db.objectStoreNames.contains(PDF_VAULT_STORE)) {
                 const store = db.createObjectStore(PDF_VAULT_STORE, { keyPath: 'key' });
                 store.createIndex('uid', 'uid', { unique: false });
+            }
+            if (!db.objectStoreNames.contains(PENDING_UPLOAD_STORE)) {
+                db.createObjectStore(PENDING_UPLOAD_STORE, { keyPath: 'uid' });
             }
         };
         req.onsuccess = () => resolve(req.result);
@@ -297,4 +301,51 @@ export async function indexAndSaveAttachedPdf(uid, file, mouzaHint = '', onProgr
     );
 
     return { pdfId, numPages: pdfDoc.numPages, psidPageMap, psidAreaMap, pdfRecord };
+}
+
+export async function savePendingUploadToVault(uid, pendingData) {
+    if (!uid || !pendingData) return null;
+    const db = await openVaultDB();
+    const record = {
+        uid,
+        fileName: pendingData.fileName || 'Abiana_Bills.pdf',
+        mouza: pendingData.mouza || '',
+        totalCount: Number(pendingData.totalCount) || (Array.isArray(pendingData.bills) ? pendingData.bills.length : 0),
+        bills: Array.isArray(pendingData.bills) ? pendingData.bills : [],
+        savedAt: pendingData.savedAt || new Date().toISOString()
+    };
+    return new Promise((resolve, reject) => {
+        const tx = db.transaction(PENDING_UPLOAD_STORE, 'readwrite');
+        tx.objectStore(PENDING_UPLOAD_STORE).put(record);
+        tx.oncomplete = () => resolve(record);
+        tx.onerror = () => reject(tx.error || new Error('Failed to save pending upload.'));
+    });
+}
+
+export async function getPendingUploadFromVault(uid) {
+    if (!uid) return null;
+    try {
+        const db = await openVaultDB();
+        return new Promise((resolve) => {
+            const tx = db.transaction(PENDING_UPLOAD_STORE, 'readonly');
+            const req = tx.objectStore(PENDING_UPLOAD_STORE).get(uid);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => resolve(null);
+        });
+    } catch (e) {
+        return null;
+    }
+}
+
+export async function clearPendingUploadFromVault(uid) {
+    if (!uid) return;
+    try {
+        const db = await openVaultDB();
+        return new Promise((resolve) => {
+            const tx = db.transaction(PENDING_UPLOAD_STORE, 'readwrite');
+            tx.objectStore(PENDING_UPLOAD_STORE).delete(uid);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => resolve();
+        });
+    } catch (e) {}
 }

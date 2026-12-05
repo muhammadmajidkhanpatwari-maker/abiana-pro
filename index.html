@@ -179,10 +179,15 @@
     <div id="wasilBakiNotice" class="card shadow-sm p-4 text-center my-4 d-none border-warning bg-warning-subtle">
         <div class="fs-1 mb-2">👑</div>
         <h4 class="fw-bold text-dark">خوش آمدید واصل باقی نویس صاحب</h4>
-        <p class="text-muted mb-3">پی ڈی ایف ایکسٹریکٹر ٹول صرف پٹواری حضرات کے لیے مختص ہے۔<br>آپ کے تمام اختیارات (ماسٹر ڈیٹا اپلوڈ، پٹوار سرکل میپنگ، اور خودکار ریکوری رپورٹس) مینجمنٹ سسٹم میں دستیاب ہیں۔</p>
-        <a href="wasil_baki.html" class="btn btn-primary fw-bold px-4 py-2 shadow-sm">
-            📊 اوپن مینجمنٹ و ریکوری سسٹم (Open Management & Reports)
-        </a>
+        <p class="text-muted mb-3">پی ڈی ایف ایکسٹریکٹر ٹول صرف پٹواری حضرات کے لیے مختص ہے۔<br>براہ کرم اپنا مطلوبہ ریکوری سسٹم منتخب کریں (e-Abiana یا AIT Recovery):</p>
+        <div class="d-flex flex-wrap justify-content-center gap-3">
+            <a href="wasil_baki.html?mode=abiana" class="btn btn-primary fw-bold px-4 py-2 shadow-sm">
+                💧 اوپن ای-آبیانہ سسٹم (e-Abiana)
+            </a>
+            <a href="wasil_baki.html?mode=ait" class="btn btn-success fw-bold px-4 py-2 shadow-sm">
+                🏛️ اوپن اے آئی ٹی ریکوری (AIT Recovery)
+            </a>
+        </div>
     </div>
 
     <div class="row" id="extractorWorkspaceRow">
@@ -215,6 +220,19 @@
                     <!-- Processing Progress Bar -->
                     <div class="progress mt-2 d-none" id="mainProgress" style="height: 10px;">
                         <div class="progress-bar progress-bar-striped progress-bar-animated bg-success" style="width: 0%"></div>
+                    </div>
+
+                    <!-- Resume Interrupted Upload Banner -->
+                    <div id="resumeUploadBox" class="alert alert-warning p-2 mt-2 mb-0 d-none border border-warning">
+                        <div id="resumeUploadSummary" class="small fw-bold text-dark mb-2"></div>
+                        <div class="d-flex gap-1">
+                            <button type="button" id="btnResumeUpload" class="btn btn-warning btn-sm fw-bold flex-grow-1">
+                                🔄 Upload Again (وہیں سے اپلوڈ کریں)
+                            </button>
+                            <button type="button" id="btnDiscardPending" class="btn btn-outline-secondary btn-sm py-0 px-2" title="منسوخ کریں / Discard">
+                                ×
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -403,7 +421,7 @@
 
 <!-- Abiana Pro Application Scripts -->
 <script src="js/extractor.js?v=6.2"></script>
-<script type="module" src="js/app.js?v=6.3"></script>
+<script type="module" src="js/app.js?v=6.4"></script>
 
 </body>
 </html>

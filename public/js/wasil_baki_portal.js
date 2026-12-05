@@ -69,6 +69,61 @@ let deletedCircleIds = [];
 let deletedMappingIds = [];
 let cloudStateSyncTimer = null;
 
+function resolveInitialWbMode() {
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const paramMode = (params.get('mode') || '').toLowerCase().trim();
+        if (paramMode === 'ait' || paramMode === 'abiana') {
+            localStorage.setItem('abiana_wb_mode', paramMode);
+            return paramMode;
+        }
+    } catch (e) {}
+    return localStorage.getItem('abiana_wb_mode') === 'ait' ? 'ait' : 'abiana';
+}
+
+let activeWbMode = resolveInitialWbMode();
+
+function isAitMode(mode = activeWbMode) {
+    return mode === 'ait';
+}
+
+function getUserStorageKey(uid, suffix, mode = activeWbMode) {
+    if (!uid) return null;
+    const modePrefix = isAitMode(mode) ? 'ait_' : '';
+    return `abiana_u_${uid}_${modePrefix}${suffix}`;
+}
+
+function getMasterDocId(m, mode = activeWbMode) {
+    const baseId = `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
+    return isAitMode(mode) ? `ait__${baseId}` : baseId;
+}
+
+function getStateDocIdForMode(mode = activeWbMode) {
+    return isAitMode(mode) ? 'ait_main' : 'main';
+}
+
+function isDocForMode(docId, data, mode = activeWbMode) {
+    const idStr = String(docId || '');
+    const docIsAit = idStr.startsWith('ait__') || idStr.startsWith('ait_') || (data && data.recoveryMode === 'ait');
+    return isAitMode(mode) ? docIsAit : !docIsAit;
+}
+
+function saveUserCache(uid, suffix, value, mode = activeWbMode) {
+    const key = getUserStorageKey(uid, suffix, mode);
+    if (!key) return;
+    try {
+        localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {}
+}
+
+function removeUserCache(uid, suffix, mode = activeWbMode) {
+    const key = getUserStorageKey(uid, suffix, mode);
+    if (!key) return;
+    try {
+        localStorage.removeItem(key);
+    } catch (e) {}
+}
+
 const LEGACY_UNSCOPED_DATA_KEYS = [
     'abiana_master_mouzas',
     'abiana_patwar_circles',
@@ -79,26 +134,6 @@ const LEGACY_UNSCOPED_DATA_KEYS = [
     'abiana_deleted_mappings',
     'abiana_master_data'
 ];
-
-function getUserStorageKey(uid, suffix) {
-    return uid ? `abiana_u_${uid}_${suffix}` : null;
-}
-
-function saveUserCache(uid, suffix, value) {
-    const key = getUserStorageKey(uid, suffix);
-    if (!key) return;
-    try {
-        localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {}
-}
-
-function removeUserCache(uid, suffix) {
-    const key = getUserStorageKey(uid, suffix);
-    if (!key) return;
-    try {
-        localStorage.removeItem(key);
-    } catch (e) {}
-}
 
 function purgeLegacyUnscopedStorage() {
     LEGACY_UNSCOPED_DATA_KEYS.forEach(k => {
@@ -292,6 +327,7 @@ function syncUrduOverridesFromMouzas(uid = activeUid) {
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
     purgeLegacyUnscopedStorage();
+    applyWbPortalModeUI(activeWbMode);
     const isLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
     const cachedUid = localStorage.getItem('abiana_user_uid');
     if (isLoggedIn && cachedUid) {
@@ -305,6 +341,153 @@ document.addEventListener('DOMContentLoaded', () => {
     setupWbEventListeners();
     refreshAllUI();
 });
+
+function applyWbPortalModeUI(mode = activeWbMode) {
+    const isAit = isAitMode(mode);
+
+    document.title = isAit
+        ? 'واصل باقی نویس پورٹل - اے آئی ٹی ریکوری سسٹم | AIT Recovery'
+        : 'واصل باقی نویس پورٹل - ای آبیانہ ریکوری سسٹم | e-Abiana Pro';
+
+    const brandBadge = document.getElementById('wbBrandModeBadge');
+    if (brandBadge) {
+        brandBadge.innerText = isAit ? 'AIT Recovery System' : 'e-Abiana System';
+    }
+
+    const activeBadge = document.getElementById('wbActiveModeBadge');
+    if (activeBadge) {
+        activeBadge.className = isAit
+            ? 'badge bg-success px-3 py-2 fw-bold'
+            : 'badge bg-primary px-3 py-2 fw-bold';
+        activeBadge.innerText = isAit
+            ? '🏛️ فعال سسٹم: AIT Recovery'
+            : '💧 فعال سسٹم: e-Abiana';
+    }
+
+    const switcherBar = document.getElementById('wbModeSwitcherBar');
+    if (switcherBar) {
+        switcherBar.classList.toggle('border-success', isAit);
+        switcherBar.classList.toggle('border-primary', !isAit);
+    }
+
+    const btnAbiana = document.getElementById('btnModeAbiana');
+    const btnAit = document.getElementById('btnModeAit');
+    if (btnAbiana && btnAit) {
+        btnAbiana.className = isAit ? 'btn btn-outline-primary fw-bold px-3' : 'btn btn-primary fw-bold px-3';
+        btnAit.className = isAit ? 'btn btn-success fw-bold px-3' : 'btn btn-outline-success fw-bold px-3';
+    }
+
+    const navAbiana = document.getElementById('navModeAbiana');
+    const navAit = document.getElementById('navModeAit');
+    if (navAbiana && navAit) {
+        navAbiana.className = isAit ? 'btn btn-outline-light fw-bold px-2' : 'btn btn-light text-primary fw-bold px-2';
+        navAit.className = isAit ? 'btn btn-light text-success fw-bold px-2' : 'btn btn-outline-light fw-bold px-2';
+    }
+
+    const authSub = document.getElementById('wbAuthSubtitle');
+    if (authSub) {
+        authSub.innerText = isAit
+            ? 'محکمہ ریونیو - پنجاب اے آئی ٹی ریکوری و مینجمنٹ سسٹم (AIT Recovery)'
+            : 'محکمہ انہار و آبپاشی - پنجاب ای-آبیانہ ریونیو و ریکوری سسٹم';
+    }
+
+    const masterTitle = document.getElementById('wbMasterTitle');
+    if (masterTitle) {
+        masterTitle.innerText = isAit
+            ? '📥 AIT Recovery ماسٹر ایکسل اپلوڈ (Multi-Excel Master Upload)'
+            : '📥 e-Abiana ماسٹر ایکسل اپلوڈ (Multi-Excel Master Upload)';
+    }
+
+    const masterSub = document.getElementById('wbMasterSubtitle');
+    if (masterSub) {
+        masterSub.innerText = isAit
+            ? 'تمام موضع جات، ریونیو سرکلز، اور AIT Recovery ڈیمانڈ خودکار طور پر کلاؤڈ میں محفوظ ہو جائیں گے'
+            : 'تمام موضع جات، ریونیو سرکلز، اور e-Abiana ڈیمانڈ خودکار طور پر کلاؤڈ میں محفوظ ہو جائیں گے';
+    }
+
+    const clearMasterBtn = document.getElementById('btnClearMasterData');
+    if (clearMasterBtn) {
+        clearMasterBtn.innerText = isAit
+            ? '🗑️ AIT Recovery ماسٹر ڈیٹا صاف کریں'
+            : '🗑️ e-Abiana ماسٹر ڈیٹا صاف کریں';
+    }
+
+    const colsHint = document.getElementById('wbMasterColumnsHint');
+    if (colsHint) {
+        colsHint.innerText = isAit
+            ? 'شیٹ کے کالمز: Division, District, Tehsil, WasilBaki, RevenueCircle Name, Village, Total AIT / Demand, Status, Year, Season'
+            : 'شیٹ کے کالمز: Division, District, Tehsil, WasilBaki, RevenueCircle Name, Village, Total Abiana, Status, Year, Season';
+    }
+
+    const repGenTitle = document.getElementById('wbReportGeneratorTitle');
+    if (repGenTitle) {
+        repGenTitle.innerText = isAit
+            ? '📑 خودکار AIT Recovery ریکوری رپورٹ جنریٹر (Automated Recovery Report)'
+            : '📑 خودکار e-Abiana ریکوری رپورٹ جنریٹر (Automated Recovery Report)';
+    }
+
+    const repGenSub = document.getElementById('wbReportGeneratorSubtitle');
+    if (repGenSub) {
+        repGenSub.innerText = isAit
+            ? 'قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ AIT Recovery رپورٹ تیار کریں'
+            : 'قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ e-Abiana ریکوری رپورٹ تیار کریں';
+    }
+
+    const formLabel = document.getElementById('wbFormNoLabel');
+    if (formLabel) {
+        formLabel.innerText = isAit
+            ? 'فارم نمبر 43 (AIT Recovery)'
+            : 'فارم نمبر 43 (محکمہ انہار - e-Abiana)';
+    }
+
+    const govDeptTitle = document.getElementById('repGovDeptTitle');
+    if (govDeptTitle) {
+        govDeptTitle.innerText = isAit
+            ? 'حکومت پنجاب - اے آئی ٹی ریکوری (AIT Recovery)'
+            : 'حکومت پنجاب - محکمہ انہار و آبپاشی';
+    }
+
+    const repHeading = document.getElementById('repHeadingTitle');
+    if (repHeading) {
+        const curYear = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+        const curSeason = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
+        const seasonUrdu = (curSeason === 'Kharif') ? 'خریف' : 'ربیع';
+        repHeading.innerText = isAit
+            ? `AIT Recovery وصولی و بقایا جات رپورٹ برائے سال ${curYear} فصل ${seasonUrdu}`
+            : `ای-آبیانہ وصولی و بقایا جات رپورٹ برائے سال ${curYear} فصل ${seasonUrdu}`;
+    }
+}
+
+function switchWbMode(newMode) {
+    const normalized = (newMode === 'ait') ? 'ait' : 'abiana';
+    if (normalized === activeWbMode) return;
+
+    unsubscribeAllWbListeners();
+    activeWbMode = normalized;
+    try {
+        localStorage.setItem('abiana_wb_mode', normalized);
+        const url = new URL(window.location.href);
+        url.searchParams.set('mode', normalized);
+        window.history.replaceState(null, '', url.toString());
+    } catch (e) {}
+
+    ['searchMasterMouzasInput', 'searchAssignmentsInput', 'searchSubMouzasInput', 'searchRevenueCircleInAssign', 'searchPatwarCircleInAssign'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+
+    resetPortalStateAndDOM();
+    applyWbPortalModeUI(activeWbMode);
+
+    if (activeUid) {
+        loadCachedDataForUid(activeUid);
+    }
+    refreshAllUI();
+
+    if (currentUser && currentUser.uid) {
+        attachUserFirestoreListeners(currentUser.uid);
+    }
+}
 
 function initTheme() {
     const savedTheme = localStorage.getItem('abiana_theme') || 'light';
@@ -405,11 +588,12 @@ function saveDeletedIdsLocal(uid = activeUid) {
     saveUserCache(uid, 'deleted_mappings', deletedMappingIds.slice(-200));
 }
 
-async function syncUserBackupToCloud() {
-    if (!db || !currentUser) return;
+async function syncUserBackupToCloud(targetMode = activeWbMode) {
+    if (!db || !currentUser || targetMode !== activeWbMode) return;
     const uid = currentUser.uid;
     const nowIso = new Date().toISOString();
     const statePayload = {
+        recoveryMode: targetMode,
         urduOverrides: urduOverrides || {},
         reportRemissions: reportRemissions || {},
         deletedCircleIds: deletedCircleIds.slice(-200),
@@ -418,37 +602,39 @@ async function syncUserBackupToCloud() {
     };
 
     try {
-        await setDoc(doc(db, "users", uid, "portal_state", "main"), statePayload, { merge: true });
+        await setDoc(doc(db, "users", uid, "portal_state", getStateDocIdForMode(targetMode)), statePayload, { merge: true });
     } catch (e) {
         console.warn("User portal_state sync warning:", e);
     }
 }
 
 function schedulePortalStateSync() {
+    const modeAtSchedule = activeWbMode;
     if (cloudStateSyncTimer) clearTimeout(cloudStateSyncTimer);
     cloudStateSyncTimer = setTimeout(() => {
-        syncUserBackupToCloud();
+        syncUserBackupToCloud(modeAtSchedule);
     }, 500);
 }
 
-async function savePatwarCircleToCloud(circleObj) {
+async function savePatwarCircleToCloud(circleObj, targetMode = activeWbMode) {
     if (!db || !currentUser || !circleObj || !circleObj.id) return;
     const uid = currentUser.uid;
     setCloudStatus("Saving... 🟡");
     try {
         await setDoc(doc(db, "users", uid, "patwar_circles", circleObj.id), {
             ...circleObj,
+            recoveryMode: circleObj.recoveryMode || targetMode,
             userId: uid,
             updatedAt: new Date().toISOString()
         }, { merge: true });
     } catch (e) {
         console.warn("Firestore patwar_circles save warning:", e);
     }
-    await syncUserBackupToCloud();
+    await syncUserBackupToCloud(targetMode);
     setCloudStatus("Cloud Synced 🟢");
 }
 
-async function deletePatwarCircleFromCloud(circleId) {
+async function deletePatwarCircleFromCloud(circleId, targetMode = activeWbMode) {
     if (!circleId) return;
     if (!deletedCircleIds.includes(circleId)) deletedCircleIds.push(circleId);
     saveDeletedIdsLocal(activeUid);
@@ -460,28 +646,29 @@ async function deletePatwarCircleFromCloud(circleId) {
     } catch (e) {
         console.warn("Firestore patwar_circles delete warning:", e);
     }
-    await syncUserBackupToCloud();
+    await syncUserBackupToCloud(targetMode);
     setCloudStatus("Cloud Synced 🟢");
 }
 
-async function savePatwarMappingToCloud(mappingObj) {
+async function savePatwarMappingToCloud(mappingObj, targetMode = activeWbMode) {
     if (!db || !currentUser || !mappingObj || !mappingObj.id) return;
     const uid = currentUser.uid;
     setCloudStatus("Saving... 🟡");
     try {
         await setDoc(doc(db, "users", uid, "patwari_assignments", mappingObj.id), {
             ...mappingObj,
+            recoveryMode: mappingObj.recoveryMode || targetMode,
             userId: uid,
             updatedAt: new Date().toISOString()
         }, { merge: true });
     } catch (e) {
         console.warn("Firestore patwari_assignments save warning:", e);
     }
-    await syncUserBackupToCloud();
+    await syncUserBackupToCloud(targetMode);
     setCloudStatus("Cloud Synced 🟢");
 }
 
-async function deletePatwarMappingFromCloud(mappingId) {
+async function deletePatwarMappingFromCloud(mappingId, targetMode = activeWbMode) {
     if (!mappingId) return;
     if (!deletedMappingIds.includes(mappingId)) deletedMappingIds.push(mappingId);
     saveDeletedIdsLocal(activeUid);
@@ -493,7 +680,7 @@ async function deletePatwarMappingFromCloud(mappingId) {
     } catch (e) {
         console.warn("Firestore patwari_assignments delete warning:", e);
     }
-    await syncUserBackupToCloud();
+    await syncUserBackupToCloud(targetMode);
     setCloudStatus("Cloud Synced 🟢");
 }
 
@@ -812,6 +999,12 @@ function showAuthAlert(msg) {
 // EVENT LISTENERS SETUP
 // ==========================================================================
 function setupWbEventListeners() {
+    // 0. Dual Portal Mode Switchers (e-Abiana vs AIT Recovery)
+    document.getElementById('btnModeAbiana')?.addEventListener('click', () => switchWbMode('abiana'));
+    document.getElementById('btnModeAit')?.addEventListener('click', () => switchWbMode('ait'));
+    document.getElementById('navModeAbiana')?.addEventListener('click', () => switchWbMode('abiana'));
+    document.getElementById('navModeAit')?.addEventListener('click', () => switchWbMode('ait'));
+
     // 1. Master Excel Upload
     document.getElementById('btnImportMaster')?.addEventListener('click', handleMasterExcelUpload);
     document.getElementById('btnClearMasterData')?.addEventListener('click', handleClearMasterData);
@@ -941,7 +1134,7 @@ async function handleMasterExcelUpload() {
         if (!village || !circle) return;
         prevMasterVillage = village;
 
-        const rawDemand = parseExcelAmount(getExcelField(row, ['Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Total', 'کل ابیانہ', 'کل رقم']) || 0);
+        const rawDemand = parseExcelAmount(getExcelField(row, ['Total AIT', 'TotalAIT', 'AIT', 'AIT Amount', 'AIT Demand', 'Total Tax', 'Tax', 'Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Total', 'کل اے آئی ٹی', 'کل ٹیکس', 'کل ابیانہ', 'کل رقم']) || 0);
         const status = classifyPaymentStatus(getExcelField(row, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']) || "UNPAID");
         const year = String(getExcelField(row, ['Year', 'Assessment Year', 'سال']) || "2025").trim();
         const season = normalizeSeasonValue(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل']) || "Kharif", "Kharif");
@@ -960,7 +1153,8 @@ async function handleMasterExcelUpload() {
                 paidAmount: 0,
                 unpaidAmount: 0,
                 year,
-                season
+                season,
+                recoveryMode: activeWbMode
             });
             newOrUpdatedCount++;
         }
@@ -974,14 +1168,15 @@ async function handleMasterExcelUpload() {
         }
     });
 
+    const uploadMode = activeWbMode;
     masterMouzas = Array.from(masterMap.values());
     if (currentUser) {
-        saveUserCache(currentUser.uid, 'master_mouzas', masterMouzas);
+        saveUserCache(currentUser.uid, 'master_mouzas', masterMouzas, uploadMode);
     }
 
     if (progressBar) progressBar.style.width = '85%';
 
-    // Sync cumulative records strictly under users/{uid}/master_mouzas
+    // Sync cumulative records strictly under users/{uid}/master_mouzas (scoped by uploadMode)
     if (currentUser) {
         const uid = currentUser.uid;
         try {
@@ -990,9 +1185,10 @@ async function handleMasterExcelUpload() {
                 const chunk = masterMouzas.slice(i, i + chunkSize);
                 const batch = writeBatch(db);
                 chunk.forEach(m => {
-                    const docId = `${m.revenueCircle}_${m.village}_${m.year}_${m.season}`.replace(/[\/\s]/g, '_');
+                    const docId = getMasterDocId(m, uploadMode);
                     batch.set(doc(db, "users", uid, "master_mouzas", docId), {
                         ...m,
+                        recoveryMode: uploadMode,
                         userId: uid,
                         updatedAt: new Date().toISOString()
                     });
@@ -1010,18 +1206,21 @@ async function handleMasterExcelUpload() {
     }, 400);
 
     refreshAllUI();
-    alert(`✅ ڈیٹا کامیابی سے امپورٹ ہو گیا! پرانے سرکلز محفوظ ہیں اور نئے سرکلز شامل کر دیے گئے ہیں۔\nکل محفوظ شدہ سرکلز: ${getUniqueCircles().length}\nکل موضع جات: ${masterMouzas.length}`);
+    const modeLabel = isAitMode(uploadMode) ? 'AIT Recovery' : 'e-Abiana';
+    alert(`✅ ${modeLabel} ڈیٹا کامیابی سے امپورٹ ہو گیا! پرانے سرکلز محفوظ ہیں اور نئے سرکلز شامل کر دیے گئے ہیں۔\nکل محفوظ شدہ سرکلز: ${getUniqueCircles().length}\nکل موضع جات: ${masterMouzas.length}`);
 }
 
 async function handleClearMasterData() {
-    if (!confirm("⚠️ کیا آپ واقعی ماسٹر ایکسل فہرست صاف کرنا چاہتے ہیں؟ آپ کے تشکیل شدہ پٹوار سرکلز اور پٹواریوں کی تفویض بدستور کلاؤڈ میں محفوظ رہیں گی۔")) return;
+    const clearMode = activeWbMode;
+    const modeLabel = isAitMode(clearMode) ? 'AIT Recovery' : 'e-Abiana';
+    if (!confirm(`⚠️ کیا آپ واقعی ${modeLabel} ماسٹر ایکسل فہرست صاف کرنا چاہتے ہیں؟ آپ کے تشکیل شدہ پٹوار سرکلز اور پٹواریوں کی تفویض بدستور کلاؤڈ میں محفوظ رہیں گی۔`)) return;
     masterMouzas = [];
-    if (activeUid) removeUserCache(activeUid, 'master_mouzas');
+    if (activeUid) removeUserCache(activeUid, 'master_mouzas', clearMode);
     if (currentUser) {
         const uid = currentUser.uid;
         try {
             const snap = await getDocs(collection(db, "users", uid, "master_mouzas"));
-            const docs = snap.docs;
+            const docs = snap.docs.filter(d => isDocForMode(d.id, d.data(), clearMode));
             for (let i = 0; i < docs.length; i += 300) {
                 const batch = writeBatch(db);
                 docs.slice(i, i + 300).forEach(d => batch.delete(d.ref));
@@ -1032,7 +1231,7 @@ async function handleClearMasterData() {
         }
     }
     refreshAllUI();
-    alert("ماسٹر ایکسل فہرست صاف کر دی گئی۔ پٹوار سرکلز اور پٹواری ریکارڈ محفوظ ہیں۔");
+    alert(`${modeLabel} ماسٹر ایکسل فہرست صاف کر دی گئی۔ پٹوار سرکلز اور پٹواری ریکارڈ محفوظ ہیں۔`);
 }
 
 // ==========================================================================
@@ -1280,7 +1479,8 @@ async function handleSaveEditedMasterMouza() {
 
     const oldCircle = m.revenueCircle;
     const oldVillage = m.village;
-    const oldDocId = `${oldCircle}_${oldVillage}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
+    const editMode = activeWbMode;
+    const oldDocId = getMasterDocId(m, editMode);
 
     m.district = newDistrict;
     m.tehsil = newTehsil;
@@ -1298,6 +1498,7 @@ async function handleSaveEditedMasterMouza() {
     m.unpaidAmount = newUnpaid;
     m.year = newYear;
     m.season = newSeason;
+    m.recoveryMode = editMode;
 
     // Update linked Patwar Circles & Mappings if village or circle name was edited
     if (oldCircle !== newCircle || oldVillage !== newVillage) {
@@ -1318,7 +1519,7 @@ async function handleSaveEditedMasterMouza() {
         if (circlesChanged) {
             if (activeUid) saveUserCache(activeUid, 'patwar_circles', patwarCircles);
             patwarCircles.filter(c => c.revenueCircle === newCircle || c.revenueCircle === oldCircle)
-                .forEach(c => savePatwarCircleToCloud(c));
+                .forEach(c => savePatwarCircleToCloud(c, editMode));
         }
 
         let mapsChanged = false;
@@ -1332,7 +1533,7 @@ async function handleSaveEditedMasterMouza() {
         if (mapsChanged) {
             if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings);
             patwarMappings.filter(map => map.revenueCircle === newCircle || map.revenueCircle === oldCircle)
-                .forEach(map => savePatwarMappingToCloud(map));
+                .forEach(map => savePatwarMappingToCloud(map, editMode));
         }
     }
 
@@ -1341,16 +1542,17 @@ async function handleSaveEditedMasterMouza() {
     if (currentUser) {
         const uid = currentUser.uid;
         try {
-            const newDocId = `${m.revenueCircle}_${m.village}_${m.year}_${m.season}`.replace(/[\/\s]/g, '_');
+            const newDocId = getMasterDocId(m, editMode);
             if (oldDocId !== newDocId) {
                 await deleteDoc(doc(db, "users", uid, "master_mouzas", oldDocId)).catch(() => {});
             }
             await setDoc(doc(db, "users", uid, "master_mouzas", newDocId), {
                 ...m,
+                recoveryMode: editMode,
                 userId: uid,
                 updatedAt: new Date().toISOString()
             });
-            syncUserBackupToCloud();
+            syncUserBackupToCloud(editMode);
         } catch (err) {
             console.warn("Firestore master mouza update warning:", err);
         }
@@ -1549,7 +1751,8 @@ async function handleSavePatwarCircle(e) {
     }
 
     const newCircleObj = {
-        id: `pcircle_${Date.now()}`,
+        id: `${isAitMode() ? 'ait_pcircle' : 'pcircle'}_${Date.now()}`,
+        recoveryMode: activeWbMode,
         revenueCircle: revCircle,
         circleName: circleNameUrdu,
         centralMouza: centralMouza,
@@ -1724,9 +1927,10 @@ function handleSavePatwariAssignment(e) {
         return alert("منتخب پٹوار سرکل نہیں مل سکا!");
     }
 
-    const mappingId = `map_${Date.now()}`;
+    const mappingId = `${isAitMode() ? 'ait_map' : 'map'}_${Date.now()}`;
     const newMapping = {
         id: mappingId,
+        recoveryMode: activeWbMode,
         circleId: circleObj.id,
         patwariName,
         revenueCircle: revCircle,
@@ -1978,10 +2182,10 @@ function aoaToRowObjectsWithMeta(aoa) {
     const headerKeywords = new Set([
         'revenuecircle name', 'revenuecirclename', 'revenuecircle', 'revenue circle', 'circle name', 'circlename', 'circle', 'qanungoi', 'kanongoi',
         'village', 'village name', 'villagename', 'mouza', 'mouza name', 'mouzaname', 'mauza',
-        'total abiana', 'totalabiana', 'abiana', 'total demand', 'totaldemand', 'demand', 'status', 'payment status', 'paymentstatus', 'bill status', 'billstatus',
+        'total abiana', 'totalabiana', 'abiana', 'total ait', 'totalait', 'ait', 'ait amount', 'ait demand', 'total tax', 'tax', 'total demand', 'totaldemand', 'demand', 'status', 'payment status', 'paymentstatus', 'bill status', 'billstatus',
         'paid amount', 'paidamount', 'unpaid amount', 'unpaidamount', 'division', 'district', 'tehsil',
         'wasilbaki', 'wasil baqi', 'lumberdar', 'paid by', 'paidby', 'year', 'season',
-        'ریونیو سرکل', 'قانونگوئی', 'موضع', 'گاؤں', 'کل ابیانہ', 'اسٹیٹس'
+        'ریونیو سرکل', 'قانونگوئی', 'موضع', 'گاؤں', 'کل ابیانہ', 'کل اے آئی ٹی', 'کل ٹیکس', 'اسٹیٹس'
     ]);
 
     let headerRowIdx = -1;
@@ -2385,7 +2589,7 @@ async function handleUpdateCollectionsExcel() {
                 const paidColRaw = getExcelField(row, ['Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
                 const unpaidColRaw = getExcelField(row, ['Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
                 const statusRaw = getExcelField(row, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
-                const demandRaw = getExcelField(row, ['Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Bill Amount', 'Total', 'کل ابیانہ', 'کل رقم']);
+                const demandRaw = getExcelField(row, ['Total AIT', 'TotalAIT', 'AIT', 'AIT Amount', 'AIT Demand', 'Total Tax', 'Tax', 'Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Bill Amount', 'Total', 'کل اے آئی ٹی', 'کل ٹیکس', 'کل ابیانہ', 'کل رقم']);
 
                 const normCircle = normalizeEngKey(circle);
                 const normVillage = normalizeEngKey(village);
@@ -2456,7 +2660,8 @@ async function handleUpdateCollectionsExcel() {
         const extraInfo = parseErrors.length > 0
             ? `\nخرابی: ${parseErrors.join(' | ')}`
             : (sampleRowKeys.length > 0 ? `\nفائل میں موجود کالمز: ${sampleRowKeys.join(', ')}` : '');
-        return alert(`اپلوڈ کردہ ایکسل فائلز میں درست کالمز (RevenueCircle Name, Village, Total Abiana, Status) نہیں ملے!${extraInfo}`);
+        const expectedAmtCol = isAitMode() ? 'Total AIT' : 'Total Abiana';
+        return alert(`اپلوڈ کردہ ایکسل فائلز میں درست کالمز (RevenueCircle Name, Village, ${expectedAmtCol}, Status) نہیں ملے!${extraInfo}`);
     }
 
     // Resolve all Excel entries to (circle, village, year, season) records, creating fresh annual records if new year/season
@@ -2569,9 +2774,10 @@ async function handleUpdateCollectionsExcel() {
         updatedMouzasForFirestore.push(match);
     });
 
-    if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas);
+    const updateMode = activeWbMode;
+    if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, updateMode);
 
-    // Sync updated annual Demand/Paid/Unpaid data strictly under users/{uid}/master_mouzas
+    // Sync updated annual Demand/Paid/Unpaid data strictly under users/{uid}/master_mouzas (scoped by mode)
     if (currentUser && updatedMouzasForFirestore.length > 0) {
         const uid = currentUser.uid;
         try {
@@ -2580,9 +2786,11 @@ async function handleUpdateCollectionsExcel() {
                 const chunk = updatedMouzasForFirestore.slice(i, i + chunkSize);
                 const batch = writeBatch(db);
                 chunk.forEach(m => {
-                    const docId = `${m.revenueCircle}_${m.village}_${m.year || '2025'}_${m.season || 'Kharif'}`.replace(/[\/\s]/g, '_');
+                    m.recoveryMode = updateMode;
+                    const docId = getMasterDocId(m, updateMode);
                     batch.set(doc(db, "users", uid, "master_mouzas", docId), {
                         ...m,
+                        recoveryMode: updateMode,
                         userId: uid,
                         updatedAt: new Date().toISOString()
                     });
@@ -2643,7 +2851,9 @@ function handleGenerateReport() {
     const urduCircle = toUrduName(circle);
 
     // Header info (pure Urdu)
-    document.getElementById('repHeadingTitle').innerText = `آبیانہ وصولی و بقایا جات رپورٹ برائے سال ${year} فصل ${seasonUrdu}`;
+    document.getElementById('repHeadingTitle').innerText = isAitMode()
+        ? `AIT Recovery وصولی و بقایا جات رپورٹ برائے سال ${year} فصل ${seasonUrdu}`
+        : `ای-آبیانہ وصولی و بقایا جات رپورٹ برائے سال ${year} فصل ${seasonUrdu}`;
     document.getElementById('repCircleName').innerText = urduCircle;
     document.getElementById('repGeneratedDate').innerText = new Date().toLocaleDateString('ur-PK');
 
@@ -2822,7 +3032,8 @@ function handleExportReportExcel() {
     });
 
     const wb = XLSX.utils.table_to_book(clonedTable, { sheet: "RecoveryReport" });
-    XLSX.writeFile(wb, `Abiana_Recovery_Report_${circle}_${year}_${season}.xlsx`);
+    const filePrefix = isAitMode() ? 'AIT_Recovery_Report' : 'e_Abiana_Recovery_Report';
+    XLSX.writeFile(wb, `${filePrefix}_${circle}_${year}_${season}.xlsx`);
 }
 
 // ==========================================================================
@@ -2865,18 +3076,24 @@ function attachUserFirestoreListeners(uid) {
     if (!db || !uid) return;
     unsubscribeAllWbListeners();
 
+    const listenMode = activeWbMode;
     const masterCol = collection(db, "users", uid, "master_mouzas");
     const circlesCol = collection(db, "users", uid, "patwar_circles");
     const assignmentsCol = collection(db, "users", uid, "patwari_assignments");
-    const stateDoc = doc(db, "users", uid, "portal_state", "main");
+    const stateDoc = doc(db, "users", uid, "portal_state", getStateDocIdForMode(listenMode));
 
     const unsubMaster = onSnapshot(masterCol, (snap) => {
-        if (activeUid !== uid) return;
+        if (activeUid !== uid || activeWbMode !== listenMode) return;
         const list = [];
-        snap.forEach(d => list.push(d.data()));
+        snap.forEach(d => {
+            const data = d.data();
+            if (isDocForMode(d.id, data, listenMode)) {
+                list.push(data);
+            }
+        });
         masterMouzas = list;
         syncUrduOverridesFromMouzas(uid);
-        saveUserCache(uid, 'master_mouzas', masterMouzas);
+        saveUserCache(uid, 'master_mouzas', masterMouzas, listenMode);
         setCloudStatus("Cloud Synced 🟢");
         refreshAllUI();
     }, (err) => {
@@ -2884,16 +3101,17 @@ function attachUserFirestoreListeners(uid) {
     });
 
     const unsubCircles = onSnapshot(circlesCol, (snap) => {
-        if (activeUid !== uid) return;
+        if (activeUid !== uid || activeWbMode !== listenMode) return;
         const delSet = new Set(Array.isArray(deletedCircleIds) ? deletedCircleIds : []);
         const list = [];
         snap.forEach(d => {
-            if (!delSet.has(d.id)) {
-                list.push({ id: d.id, ...d.data() });
+            const data = d.data();
+            if (!delSet.has(d.id) && isDocForMode(d.id, data, listenMode)) {
+                list.push({ id: d.id, ...data });
             }
         });
         patwarCircles = list;
-        saveUserCache(uid, 'patwar_circles', patwarCircles);
+        saveUserCache(uid, 'patwar_circles', patwarCircles, listenMode);
         setCloudStatus("Cloud Synced 🟢");
         refreshAllUI();
     }, (err) => {
@@ -2901,16 +3119,17 @@ function attachUserFirestoreListeners(uid) {
     });
 
     const unsubAssignments = onSnapshot(assignmentsCol, (snap) => {
-        if (activeUid !== uid) return;
+        if (activeUid !== uid || activeWbMode !== listenMode) return;
         const delSet = new Set(Array.isArray(deletedMappingIds) ? deletedMappingIds : []);
         const list = [];
         snap.forEach(d => {
-            if (!delSet.has(d.id)) {
-                list.push({ id: d.id, ...d.data() });
+            const data = d.data();
+            if (!delSet.has(d.id) && isDocForMode(d.id, data, listenMode)) {
+                list.push({ id: d.id, ...data });
             }
         });
         patwarMappings = list;
-        saveUserCache(uid, 'patwari_assignments', patwarMappings);
+        saveUserCache(uid, 'patwari_assignments', patwarMappings, listenMode);
         setCloudStatus("Cloud Synced 🟢");
         refreshAllUI();
     }, (err) => {
@@ -2918,7 +3137,7 @@ function attachUserFirestoreListeners(uid) {
     });
 
     const unsubState = onSnapshot(stateDoc, (snap) => {
-        if (activeUid !== uid) return;
+        if (activeUid !== uid || activeWbMode !== listenMode) return;
         const stateData = snap.exists() ? (snap.data() || {}) : {};
         deletedCircleIds = Array.isArray(stateData.deletedCircleIds) ? stateData.deletedCircleIds : [];
         deletedMappingIds = Array.isArray(stateData.deletedMappingIds) ? stateData.deletedMappingIds : [];
@@ -2927,8 +3146,8 @@ function attachUserFirestoreListeners(uid) {
         urduOverrides = (stateData.urduOverrides && typeof stateData.urduOverrides === 'object') ? stateData.urduOverrides : {};
         reportRemissions = (stateData.reportRemissions && typeof stateData.reportRemissions === 'object') ? stateData.reportRemissions : {};
         syncUrduOverridesFromMouzas(uid);
-        saveUserCache(uid, 'urdu_overrides', urduOverrides);
-        saveUserCache(uid, 'report_remissions', reportRemissions);
+        saveUserCache(uid, 'urdu_overrides', urduOverrides, listenMode);
+        saveUserCache(uid, 'report_remissions', reportRemissions, listenMode);
 
         const delCircles = new Set(deletedCircleIds);
         const delMappings = new Set(deletedMappingIds);
