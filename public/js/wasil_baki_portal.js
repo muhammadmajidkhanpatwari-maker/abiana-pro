@@ -2793,19 +2793,49 @@ async function handleSavePatwariAssignment(e) {
     }
 }
 
+function getVisibleMouzasForMapping(map) {
+    if (!map || !Array.isArray(map.mouzas)) return [];
+    const hiddenSet = new Set(
+        Array.isArray(map.hiddenMouzas) ? map.hiddenMouzas.map(v => normalizeEngKey(v)) : []
+    );
+    return map.mouzas.filter(v => !hiddenSet.has(normalizeEngKey(v)));
+}
+
+function isMouzaHiddenInMapping(map, village) {
+    if (!map || !Array.isArray(map.hiddenMouzas)) return false;
+    const nv = normalizeEngKey(village);
+    return map.hiddenMouzas.some(v => normalizeEngKey(v) === nv);
+}
+
 function renderAssignmentsTable(searchTerm = "") {
     const tbody = document.getElementById('assignmentsTableBody');
     if (!tbody) return;
 
-    let list = patwarMappings;
+    // Group multiple Patwar Circles of the same Patwari into a single row
+    const grouped = [];
+    const groupByKey = new Map();
+    patwarMappings.forEach(m => {
+        const key = normalizeEngKey(m.patwariName) || m.id;
+        if (!groupByKey.has(key)) {
+            const grp = { patwariName: m.patwariName, maps: [] };
+            groupByKey.set(key, grp);
+            grouped.push(grp);
+        }
+        groupByKey.get(key).maps.push(m);
+    });
+
+    let list = grouped;
     if (searchTerm) {
         const term = searchTerm.toLowerCase().trim();
-        list = list.filter(m => 
-            m.patwariName.toLowerCase().includes(term) ||
-            m.patwarCircle.toLowerCase().includes(term) ||
-            m.revenueCircle.toLowerCase().includes(term) ||
-            m.mouzas.some(v => v.toLowerCase().includes(term) || toUrduName(v).includes(term))
-        );
+        list = grouped.filter(grp => {
+            if (String(grp.patwariName || '').toLowerCase().includes(term)) return true;
+            return grp.maps.some(m =>
+                String(m.patwarCircle || '').toLowerCase().includes(term) ||
+                String(m.revenueCircle || '').toLowerCase().includes(term) ||
+                toUrduName(m.revenueCircle).toLowerCase().includes(term) ||
+                (m.mouzas || []).some(v => String(v).toLowerCase().includes(term) || toUrduName(v).toLowerCase().includes(term))
+            );
+        });
     }
 
     if (list.length === 0) {
@@ -2813,23 +2843,57 @@ function renderAssignmentsTable(searchTerm = "") {
         return;
     }
 
-    tbody.innerHTML = list.map((m, idx) => {
-        const urduMouzas = m.mouzas.map(v => toUrduName(v)).join('، ');
-        const urduCircle = toUrduName(m.revenueCircle);
+    tbody.innerHTML = list.map((grp, idx) => {
+        const firstMap = grp.maps[0];
+        const safeFirstId = String(firstMap.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+
+        const uniqueRevCircles = [];
+        const seenRev = new Set();
+        grp.maps.forEach(m => {
+            const nk = normalizeEngKey(m.revenueCircle);
+            if (!seenRev.has(nk)) {
+                seenRev.add(nk);
+                uniqueRevCircles.push(toUrduName(m.revenueCircle));
+            }
+        });
+        const urduCirclesHtml = uniqueRevCircles.join('، ');
+
+        const patwarCirclesHtml = grp.maps.map(m =>
+            `<div class="fw-bold ${grp.maps.length > 1 ? 'mb-1' : ''}">${m.patwarCircle}</div>`
+        ).join('');
+
+        const mouzasHtml = grp.maps.map(m => {
+            const vis = getVisibleMouzasForMapping(m);
+            const hiddenCount = Math.max(0, (m.mouzas || []).length - vis.length);
+            const visText = vis.length > 0
+                ? vis.map(v => toUrduName(v)).join('، ')
+                : '<span class="text-danger">(تمام موضع جات مخفی)</span>';
+            const hiddenNote = hiddenCount > 0
+                ? ` <span class="badge bg-warning-subtle text-dark border border-warning" style="font-size:0.68rem;">${hiddenCount} مخفی</span>`
+                : '';
+            if (grp.maps.length > 1) {
+                return `<div class="mb-1"><span class="text-primary fw-bold">${m.patwarCircle}:</span> ${visText}${hiddenNote}</div>`;
+            }
+            return `${visText}${hiddenNote}`;
+        }).join('');
+
+        const multiBadge = grp.maps.length > 1
+            ? `<div class="mt-1"><span class="badge bg-info-subtle text-dark border" style="font-size:0.68rem;">${grp.maps.length} سرکلز</span></div>`
+            : '';
 
         return `
             <tr>
                 <td>${idx + 1}</td>
-                <td class="fw-bold text-dark fs-6">${m.patwariName}</td>
-                <td class="fw-bold text-primary">${urduCircle}</td>
-                <td class="fw-bold">${m.patwarCircle}</td>
-                <td class="text-start">${urduMouzas}</td>
+                <td class="fw-bold text-dark fs-6">${grp.patwariName}${multiBadge}</td>
+                <td class="fw-bold text-primary">${urduCirclesHtml}</td>
+                <td>${patwarCirclesHtml}</td>
+                <td class="text-start">${mouzasHtml}</td>
                 <td>
                     <div class="btn-group btn-group-sm">
-                        <button type="button" class="btn btn-outline-primary py-0 px-2 fw-bold" onclick="window.openEditMappingModal('${m.id}')" title="ترمیم">
+                        <button type="button" class="btn btn-outline-primary py-0 px-2 fw-bold" onclick="window.openEditMappingModal('${safeFirstId}')" title="ترمیم">
                             ✏️ ترمیم
                         </button>
-                        <button type="button" class="btn btn-outline-danger py-0 px-2 fw-bold" onclick="window.deleteMapping('${m.id}')" title="حذف">
+                        <button type="button" class="btn btn-outline-danger py-0 px-2 fw-bold" onclick="window.deletePatwariGroup('${safeFirstId}')" title="حذف">
                             🗑️
                         </button>
                     </div>
@@ -2887,26 +2951,74 @@ function renderEditModalCurrentCircles() {
     }
 
     container.innerHTML = currentMaps.map(m => {
-        const urduMouzas = (m.mouzas || []).map(v => toUrduName(v)).join('، ');
         const urduRev = toUrduName(m.revenueCircle);
-        const safeId = String(m.id || '').replace(/'/g, "\\'");
+        const safeId = String(m.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+        const allMouzas = Array.isArray(m.mouzas) ? m.mouzas : [];
+        const visibleCount = getVisibleMouzasForMapping(m).length;
+
+        const mouzaCheckboxesHtml = allMouzas.map((v, mIdx) => {
+            const isChecked = !isMouzaHiddenInMapping(m, v);
+            const urduV = toUrduName(v);
+            const safeV = String(v || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+            const chkId = `chk_edit_vis_${String(m.id || 'm').replace(/[^a-zA-Z0-9_-]/g, '_')}_${mIdx}`;
+            return `
+                <div class="form-check form-check-inline mb-1 me-2 ${isChecked ? '' : 'opacity-75'}">
+                    <input class="form-check-input" type="checkbox" id="${chkId}" ${isChecked ? 'checked' : ''} onchange="window.editModalToggleMouzaVisibility('${safeId}', '${safeV}', this.checked)">
+                    <label class="form-check-label small fw-semibold ${isChecked ? 'text-dark' : 'text-decoration-line-through text-danger'}" for="${chkId}">
+                        ${urduV}
+                    </label>
+                </div>
+            `;
+        }).join('');
+
         return `
-            <div class="d-flex justify-content-between align-items-center gap-2 p-2 bg-white border border-primary-subtle rounded shadow-sm">
-                <div class="small">
-                    <div class="fw-bold text-dark">
+            <div class="p-2 bg-white border border-primary-subtle rounded shadow-sm">
+                <div class="d-flex justify-content-between align-items-center gap-2 pb-1 mb-1 border-bottom">
+                    <div class="small fw-bold text-dark">
                         ${m.patwarCircle}
                         <span class="badge bg-primary-subtle text-primary border ms-1">${urduRev}</span>
-                        <span class="badge bg-secondary-subtle text-dark border ms-1">${(m.mouzas || []).length} موضع</span>
+                        <span class="badge ${visibleCount === allMouzas.length ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-dark'} border ms-1">${visibleCount}/${allMouzas.length} موضع</span>
                     </div>
-                    <div class="text-muted" style="font-size: 0.76rem;">موضع جات: ${urduMouzas}</div>
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold text-nowrap" onclick="window.editModalUnassignCircle('${safeId}')" title="اس پٹواری سے ہٹائیں">
+                        🗑️ ہٹائیں
+                    </button>
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2 fw-bold text-nowrap" onclick="window.editModalUnassignCircle('${safeId}')" title="اس پٹواری سے ہٹائیں">
-                    🗑️ ہٹائیں
-                </button>
+                <div class="pt-1">
+                    <div class="text-muted mb-1" style="font-size: 0.72rem;">☑️ جن موضع جات پر ٹک لگا ہے وہ رپورٹ میں آئیں گے — خشک/بند موضع کا ٹک ہٹا کر ہائیڈ کریں:</div>
+                    <div class="d-flex flex-wrap">${mouzaCheckboxesHtml}</div>
+                </div>
             </div>
         `;
     }).join('');
 }
+
+window.editModalToggleMouzaVisibility = async (mappingId, villageName, isVisible) => {
+    const map = patwarMappings.find(m => m.id === mappingId);
+    if (!map) return;
+
+    const mode = activeWbMode;
+    const normTarget = normalizeEngKey(villageName);
+    const hiddenList = Array.isArray(map.hiddenMouzas) ? [...map.hiddenMouzas] : [];
+
+    if (isVisible) {
+        map.hiddenMouzas = hiddenList.filter(v => normalizeEngKey(v) !== normTarget);
+    } else {
+        if (!hiddenList.some(v => normalizeEngKey(v) === normTarget)) {
+            hiddenList.push(villageName);
+        }
+        map.hiddenMouzas = hiddenList;
+    }
+    map.updatedAt = new Date().toISOString();
+
+    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, mode);
+    renderEditModalCurrentCircles();
+    renderAssignmentsTable();
+
+    const repCircleVal = document.getElementById('reportCircleSelect')?.value;
+    if (repCircleVal) handleGenerateReport();
+
+    await savePatwarMappingToCloud(map, mode);
+};
 
 function renderEditTransferChoicePanel() {
     const panel = document.getElementById('editTransferChoicePanel');
@@ -3404,6 +3516,36 @@ async function handleSaveEditedMapping() {
     renderAssignmentsTable();
     renderMasterMouzasTable();
 }
+
+window.deletePatwariGroup = async (firstMappingId) => {
+    const firstMap = patwarMappings.find(m => m.id === firstMappingId);
+    if (!firstMap) return;
+
+    const pKey = normalizeEngKey(firstMap.patwariName);
+    const matchingMaps = patwarMappings.filter(m =>
+        pKey ? normalizeEngKey(m.patwariName) === pKey : m.id === firstMappingId
+    );
+    const delMode = activeWbMode;
+
+    const confirmMsg = matchingMaps.length > 1
+        ? `کیا آپ واقعی پٹواری "${firstMap.patwariName}" کے تمام ${matchingMaps.length} پٹوار سرکلز حذف کرنا چاہتے ہیں؟ یہ سب سرکلز دوبارہ دستیاب ہو جائیں گے۔`
+        : `کیا آپ واقعی پٹواری "${firstMap.patwariName}" کی تقرری حذف کرنا چاہتے ہیں؟ پٹوار سرکل دوبارہ دستیاب ہو جائے گا۔`;
+
+    if (!confirm(confirmMsg)) return;
+
+    const removeIds = new Set(matchingMaps.map(m => m.id));
+    patwarMappings = patwarMappings.filter(m => !removeIds.has(m.id));
+    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, delMode);
+
+    for (const rm of matchingMaps) {
+        await deletePatwarMappingFromCloud(rm.id, delMode);
+    }
+
+    onAssignRevenueCircleChange();
+    renderCreatedCirclesList();
+    renderAssignmentsTable();
+    renderMasterMouzasTable();
+};
 
 window.deleteMapping = async (id) => {
     const map = patwarMappings.find(m => m.id === id);
@@ -4215,31 +4357,61 @@ function handleGenerateReport() {
         return;
     }
 
+    // Group all Patwar Circles of the same Patwari within this Revenue Circle into ONE combined row
+    const groupedPatwaris = [];
+    const groupMap = new Map();
+    circleMappings.forEach(map => {
+        const pKey = normalizeEngKey(map.patwariName) || map.id;
+        if (!groupMap.has(pKey)) {
+            const grp = { patwariName: map.patwariName, mappings: [] };
+            groupMap.set(pKey, grp);
+            groupedPatwaris.push(grp);
+        }
+        groupMap.get(pKey).mappings.push(map);
+    });
+
     let grandDemand = 0, grandPaid = 0, grandUnpaid = 0, grandRemission = 0;
 
-    tbody.innerHTML = circleMappings.map((map, idx) => {
+    tbody.innerHTML = groupedPatwaris.map((grp, idx) => {
         let mDemand = 0, mPaid = 0, mUnpaid = 0;
+        const countedMouzaKeys = new Set();
+        const normC = normalizeEngKey(circle);
+        const normSeason = normalizeEngKey(season);
 
-        map.mouzas.forEach(v => {
-            const normC = normalizeEngKey(circle);
-            const normV = normalizeEngKey(v);
-            const strippedV = stripMouzaPrefix(v);
-            const normSeason = normalizeEngKey(season);
-            const m = masterMouzas.find(x =>
-                normalizeEngKey(x.revenueCircle) === normC &&
-                (normalizeEngKey(x.village) === normV || stripMouzaPrefix(x.village) === strippedV) &&
-                String(x.year || '2025').trim() === year &&
-                normalizeEngKey(normalizeSeasonValue(x.season, 'Kharif')) === normSeason
-            );
-            if (m) {
-                mDemand += (m.totalDemand || 0);
-                mPaid += (m.paidAmount || 0);
-                mUnpaid += (m.unpaidAmount || 0);
-            }
-        });
+        const circlesDisplayHtml = grp.mappings.map(map => {
+            const visibleMouzas = getVisibleMouzasForMapping(map);
 
-        const remKey = `${normalizeEngKey(circle)}___${year}___${normalizeEngKey(season)}___${map.id}`;
-        const remission = showRemission ? Math.max(0, Number(reportRemissions[remKey]) || 0) : 0;
+            visibleMouzas.forEach(v => {
+                const normV = normalizeEngKey(v);
+                const strippedV = stripMouzaPrefix(v);
+                if (countedMouzaKeys.has(normV)) return;
+                countedMouzaKeys.add(normV);
+
+                const m = masterMouzas.find(x =>
+                    normalizeEngKey(x.revenueCircle) === normC &&
+                    (normalizeEngKey(x.village) === normV || stripMouzaPrefix(x.village) === strippedV) &&
+                    String(x.year || '2025').trim() === year &&
+                    normalizeEngKey(normalizeSeasonValue(x.season, 'Kharif')) === normSeason
+                );
+                if (m) {
+                    mDemand += (m.totalDemand || 0);
+                    mPaid += (m.paidAmount || 0);
+                    mUnpaid += (m.unpaidAmount || 0);
+                }
+            });
+
+            const urduMouzas = visibleMouzas.length > 0
+                ? visibleMouzas.map(v => toUrduName(v)).join('، ')
+                : '<span class="text-danger">(کوئی موضع شامل نہیں)</span>';
+            return `<div class="${grp.mappings.length > 1 ? 'mb-1' : ''}"><span class="fw-bold text-primary">${map.patwarCircle}:</span> <span class="text-muted">${urduMouzas}</span></div>`;
+        }).join('');
+
+        const remKey = `${normC}___${year}___${normSeason}___patwari___${normalizeEngKey(grp.patwariName)}`;
+        const legacyRemKey = `${normC}___${year}___${normSeason}___${grp.mappings[0].id}`;
+        const rawRemVal = reportRemissions[remKey] !== undefined
+            ? reportRemissions[remKey]
+            : (grp.mappings.length === 1 ? reportRemissions[legacyRemKey] : 0);
+        const remission = showRemission ? Math.max(0, Number(rawRemVal) || 0) : 0;
         const netUnpaid = Math.max(0, mDemand - mPaid - remission);
         const recoveryPct = mDemand > 0 ? Math.round((mPaid / mDemand) * 100) : 0;
 
@@ -4248,16 +4420,11 @@ function handleGenerateReport() {
         grandUnpaid += netUnpaid;
         grandRemission += remission;
 
-        const urduMouzas = map.mouzas.map(v => toUrduName(v)).join('، ');
-
         return `
             <tr>
                 <td class="col-sr fw-bold">${idx + 1}</td>
-                <td class="col-patwari fw-bold text-dark">${map.patwariName}</td>
-                <td class="col-circle text-start">
-                    <span class="fw-bold text-primary">${map.patwarCircle}:</span> 
-                    <span class="text-muted">${urduMouzas}</span>
-                </td>
+                <td class="col-patwari fw-bold text-dark">${grp.patwariName}</td>
+                <td class="col-circle text-start">${circlesDisplayHtml}</td>
                 <td class="col-amount fw-bold">${mDemand.toLocaleString()}</td>
                 <td class="col-amount text-success fw-bold">${mPaid.toLocaleString()}</td>
                 ${showRemission ? `
