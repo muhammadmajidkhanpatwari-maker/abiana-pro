@@ -495,8 +495,50 @@ function applyWbPortalModeUI(mode = activeWbMode) {
         const curSeason = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
         const seasonUrdu = (curSeason === 'Kharif') ? 'خریف' : 'ربیع';
         repHeading.innerText = isAit
-            ? `AIT Recovery وصولی و بقایا جات رپورٹ برائے سال ${curYear} فصل ${seasonUrdu}`
+            ? `AIT Recovery وصولی و بقایا جات رپورٹ برائے سال ${curYear}`
             : `ای-آبیانہ وصولی و بقایا جات رپورٹ برائے سال ${curYear} فصل ${seasonUrdu}`;
+    }
+
+    // In AIT mode: hide Crop Season & Remission controls, and use PSID Paid/Unpaid check wording
+    const updateLabel = document.getElementById('reportUpdateExcelLabel');
+    if (updateLabel) {
+        updateLabel.innerText = isAit
+            ? '📥 AIT وصولی / PSID پیڈ یا ان پیڈ (Paid / Unpaid) ایکسل اپلوڈ کریں - PSID سے خودکار چیک ہو گا:'
+            : '📥 نئی سالانہ / وصولی کی ایکسل شیٹ اپلوڈ کریں (2 یا زائد فائلیں) - کل طلب اور وصولی رقم اپڈیٹ ہو گی:';
+    }
+
+    const updateBtn = document.getElementById('btnUpdateReportExcel');
+    if (updateBtn) {
+        updateBtn.innerText = isAit
+            ? '🔄 PSID سے Paid / Unpaid چیک اور ڈیمانڈ اپڈیٹ کریں'
+            : '🔄 سالانہ ڈیمانڈ اور وصولی اپڈیٹ کریں (Update Demand & Paid/Unpaid)';
+    }
+
+    const seasonCol = document.getElementById('reportSeasonCol');
+    if (seasonCol) seasonCol.classList.toggle('d-none', isAit);
+
+    const remissionCol = document.getElementById('reportRemissionCol');
+    if (remissionCol) remissionCol.classList.toggle('d-none', isAit);
+
+    const circleCol = document.getElementById('reportCircleCol');
+    if (circleCol) {
+        circleCol.classList.toggle('col-md-4', !isAit);
+        circleCol.classList.toggle('col-md-6', isAit);
+    }
+    const yearCol = document.getElementById('reportYearCol');
+    if (yearCol) {
+        yearCol.classList.toggle('col-md-2', !isAit);
+        yearCol.classList.toggle('col-md-3', isAit);
+    }
+    const genBtnCol = document.getElementById('reportGenBtnCol');
+    if (genBtnCol) {
+        genBtnCol.classList.toggle('col-md-2', !isAit);
+        genBtnCol.classList.toggle('col-md-3', isAit);
+    }
+
+    if (isAit) {
+        document.getElementById('thRemissionCol')?.classList.add('d-none');
+        document.getElementById('repRemissionBox')?.classList.add('d-none');
     }
 }
 
@@ -579,6 +621,8 @@ function resetPortalStateAndDOM() {
     if (aitCircleFilter) aitCircleFilter.value = 'all';
     const aitMouzaFilter = document.getElementById('aitListMouzaFilter');
     if (aitMouzaFilter) aitMouzaFilter.value = 'all';
+    const aitStatusFilter = document.getElementById('aitListStatusFilter');
+    if (aitStatusFilter) aitStatusFilter.value = 'all';
 
     const reportBody = document.getElementById('reportTableBody');
     if (reportBody) {
@@ -1197,6 +1241,10 @@ function setupWbEventListeners() {
         aitListPage = 1;
         renderAitTaxpayersListContent();
     });
+    document.getElementById('aitListStatusFilter')?.addEventListener('change', () => {
+        aitListPage = 1;
+        renderAitTaxpayersListContent();
+    });
     document.getElementById('aitListSearchInput')?.addEventListener('input', () => {
         aitListPage = 1;
         renderAitTaxpayersListContent();
@@ -1204,9 +1252,11 @@ function setupWbEventListeners() {
     document.getElementById('btnAitResetFilters')?.addEventListener('click', () => {
         const cEl = document.getElementById('aitListCircleFilter');
         const mEl = document.getElementById('aitListMouzaFilter');
+        const stEl = document.getElementById('aitListStatusFilter');
         const sEl = document.getElementById('aitListSearchInput');
         if (cEl) cEl.value = 'all';
         if (mEl) mEl.value = 'all';
+        if (stEl) stEl.value = 'all';
         if (sEl) sEl.value = '';
         aitListPage = 1;
         populateAitListFilterDropdowns();
@@ -4114,6 +4164,15 @@ async function handleUpdateCollectionsExcel() {
     const selectedReportYear = (document.getElementById('reportYearSelect')?.value || '2025').trim();
     const selectedReportSeason = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
 
+    // In AIT Recovery mode: check first if uploaded files are PSID Paid / Unpaid check sheets
+    if (isAitMode()) {
+        const psidCheckResult = await tryHandleAitPsidUpdateExcel(files, selectedReportYear);
+        if (psidCheckResult.handled) {
+            if (input) input.value = '';
+            return;
+        }
+    }
+
     const aggMap = new Map();
     let totalRowsRead = 0;
     let batchHasPaid = false;
@@ -4416,7 +4475,8 @@ function handleGenerateReport() {
     const circle = document.getElementById('reportCircleSelect')?.value;
     const year = (document.getElementById('reportYearSelect')?.value || "2025").trim();
     const season = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || "Kharif", "Kharif");
-    const showRemission = document.getElementById('reportRemissionToggle')?.checked || false;
+    const aitActive = isAitMode();
+    const showRemission = !aitActive && (document.getElementById('reportRemissionToggle')?.checked || false);
 
     if (!circle) {
         return alert("براہ کرم قانونگوئی / ریونیو سرکل منتخب کریں!");
@@ -4426,8 +4486,8 @@ function handleGenerateReport() {
     const urduCircle = toUrduName(circle);
 
     // Header info (pure Urdu)
-    document.getElementById('repHeadingTitle').innerText = isAitMode()
-        ? `AIT Recovery وصولی و بقایا جات رپورٹ برائے سال ${year} فصل ${seasonUrdu}`
+    document.getElementById('repHeadingTitle').innerText = aitActive
+        ? `AIT Recovery وصولی و بقایا جات رپورٹ برائے سال ${year}`
         : `ای-آبیانہ وصولی و بقایا جات رپورٹ برائے سال ${year} فصل ${seasonUrdu}`;
     document.getElementById('repCircleName').innerText = urduCircle;
     document.getElementById('repGeneratedDate').innerText = new Date().toLocaleDateString('ur-PK');
@@ -4494,12 +4554,24 @@ function handleGenerateReport() {
                 if (countedMouzaKeys.has(normV)) return;
                 countedMouzaKeys.add(normV);
 
-                const m = masterMouzas.find(x =>
-                    normalizeEngKey(x.revenueCircle) === normC &&
-                    (normalizeEngKey(x.village) === normV || stripMouzaPrefix(x.village) === strippedV) &&
-                    String(x.year || '2025').trim() === year &&
-                    normalizeEngKey(normalizeSeasonValue(x.season, 'Kharif')) === normSeason
-                );
+                let m = null;
+                if (aitActive) {
+                    const yearMatches = masterMouzas.filter(x =>
+                        normalizeEngKey(x.revenueCircle) === normC &&
+                        (normalizeEngKey(x.village) === normV || stripMouzaPrefix(x.village) === strippedV) &&
+                        String(x.year || '2025').trim() === year
+                    );
+                    if (yearMatches.length > 0) {
+                        m = yearMatches.find(x => normalizeEngKey(normalizeSeasonValue(x.season, 'Kharif')) === normSeason) || yearMatches[0];
+                    }
+                } else {
+                    m = masterMouzas.find(x =>
+                        normalizeEngKey(x.revenueCircle) === normC &&
+                        (normalizeEngKey(x.village) === normV || stripMouzaPrefix(x.village) === strippedV) &&
+                        String(x.year || '2025').trim() === year &&
+                        normalizeEngKey(normalizeSeasonValue(x.season, 'Kharif')) === normSeason
+                    );
+                }
                 if (m) {
                     mDemand += (m.totalDemand || 0);
                     mPaid += (m.paidAmount || 0);
@@ -4652,8 +4724,11 @@ function handleExportReportExcel() {
     });
 
     const wb = XLSX.utils.table_to_book(clonedTable, { sheet: "RecoveryReport" });
-    const filePrefix = isAitMode() ? 'AIT_Recovery_Report' : 'e_Abiana_Recovery_Report';
-    XLSX.writeFile(wb, `${filePrefix}_${circle}_${year}_${season}.xlsx`);
+    if (isAitMode()) {
+        XLSX.writeFile(wb, `AIT_Recovery_Report_${circle}_${year}.xlsx`);
+    } else {
+        XLSX.writeFile(wb, `e_Abiana_Recovery_Report_${circle}_${year}_${season}.xlsx`);
+    }
 }
 
 // ==========================================================================
@@ -4957,7 +5032,8 @@ function scoreAitHeaderRow(rowArr) {
     if (!Array.isArray(rowArr)) return 0;
     const aitTokens = new Set([
         'name', 'نام', 'father name', 'fathername', 'fathers name', "father's name", 'ولدیت',
-        'cnic', 'شناختی کارڈ', 'psid', 'amount', 'رقم', 'total ait', 'ait', 'tax',
+        'cnic', 'شناختی کارڈ', 'psid', 'psid no', 'پی ایس آئی ڈی', 'amount', 'رقم', 'total ait', 'ait', 'tax',
+        'status', 'payment status', 'bill status', 'اسٹیٹس', 'paid amount', 'unpaid amount',
         'موضع', 'mouza', 'mouza name', 'village', 'village name',
         'قانون گوئی', 'قانونگوئی', 'kanongoi', 'qanungoi', 'circle', 'revenue circle', 'revenuecircle',
         'رقبہ', 'رقبہ (k m f)', 'area', 'قوم', 'caste', 'remarks', 'ریمارکس', 'type', 'قسم'
@@ -4973,7 +5049,7 @@ function scoreAitHeaderRow(rowArr) {
     return score;
 }
 
-async function parseAitTaxpayerSpreadsheetFile(file) {
+async function parseAitTaxpayerSpreadsheetFile(file, minHeaderScore = 3) {
     const buf = await file.arrayBuffer();
     const bytes = new Uint8Array(buf);
     const extractedRecords = [];
@@ -5002,7 +5078,7 @@ async function parseAitTaxpayerSpreadsheetFile(file) {
             }
         }
 
-        if (bestRowIdx === -1 || bestScore < 3) return [];
+        if (bestRowIdx === -1 || bestScore < minHeaderScore) return [];
 
         const headers = (aoa[bestRowIdx] || []).map((h, idx) => {
             const cleaned = String(h ?? '').replace(/[\u200B-\u200D\uFEFF]/g, '').replace(/\u00A0/g, ' ').trim();
@@ -5135,6 +5211,8 @@ async function handleUploadAitTaxpayers() {
             const remarks = getAitField(obj, ['Remarks', 'Remark', 'ریمارکس']);
             const srNo = getAitField(obj, ['Sr.#', 'Sr#', 'Sr.No', 'Sr No', 'Sr', 'نمبر شمار'], [k => k.startsWith('sr')]);
             const tehsil = getAitField(obj, ['Tehsil', 'تحصیل']) || detectedTehsil || '';
+            const statusRaw = getAitField(obj, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
+            const rowStatus = statusRaw ? classifyPaymentStatus(statusRaw) : '';
 
             if (/^-+do-+$/i.test(mouza) || mouza === '"' || mouza === '〃') mouza = prevMouza;
             if (/^-+do-+$/i.test(circle) || circle === '"' || circle === '〃') circle = prevCircle;
@@ -5173,7 +5251,8 @@ async function handleUploadAitTaxpayers() {
                     tehsil: tehsil || existing.tehsil || '',
                     area: area || existing.area || '',
                     caste: caste || existing.caste || '',
-                    remarks: remarks || existing.remarks || ''
+                    remarks: remarks || existing.remarks || '',
+                    paymentStatus: rowStatus || existing.paymentStatus || 'UNPAID'
                 };
                 updatedCount++;
             } else {
@@ -5191,7 +5270,8 @@ async function handleUploadAitTaxpayers() {
                     tehsil,
                     area,
                     caste,
-                    remarks
+                    remarks,
+                    paymentStatus: rowStatus || 'UNPAID'
                 };
                 const newIdx = aitTaxpayers.length;
                 aitTaxpayers.push(newRec);
@@ -5209,10 +5289,11 @@ async function handleUploadAitTaxpayers() {
 
     if (input) input.value = '';
     await saveAitTaxpayersToStorageAndCloud();
+    const syncInfo = await syncAitMouzaTotalsToMaster();
     renderAitModalIfOpen();
 
     const uniqueMouzas = new Set(aitTaxpayers.map(p => `${normalizeEngKey(p.circle)}___${normalizeEngKey(p.mouza)}`)).size;
-    alert(`✅ AIT افراد کی ایکسل شیٹ کامیابی سے اپلوڈ ہو گئی!\nپڑھے گئے ریکارڈز: ${totalRead}\nنئے شامل: ${addedCount} | اپڈیٹ شدہ: ${updatedCount}\nکل افراد: ${aitTaxpayers.length} | کل موضع جات: ${uniqueMouzas}`);
+    alert(`✅ AIT افراد کی ایکسل شیٹ کامیابی سے اپلوڈ ہو گئی!\nپڑھے گئے ریکارڈز: ${totalRead}\nنئے شامل: ${addedCount} | اپڈیٹ شدہ: ${updatedCount}\nکل افراد: ${aitTaxpayers.length} | کل موضع جات: ${uniqueMouzas}${syncInfo.updatedCount > 0 ? `\nماسٹر و رپورٹ ڈیمانڈ اپڈیٹ: ${syncInfo.updatedCount} موضع جات` : ''}`);
 }
 
 async function handleClearAitTaxpayers() {
@@ -5233,15 +5314,18 @@ async function handleClearAitTaxpayers() {
 function getFilteredAitTaxpayers(ignoreMouza = false, ignoreCircle = false) {
     const circleFilter = ignoreCircle ? 'all' : (document.getElementById('aitListCircleFilter')?.value || 'all');
     const mouzaFilter = ignoreMouza ? 'all' : (document.getElementById('aitListMouzaFilter')?.value || 'all');
+    const statusFilter = document.getElementById('aitListStatusFilter')?.value || 'all';
     const search = (document.getElementById('aitListSearchInput')?.value || '').trim().toLowerCase();
 
     return aitTaxpayers.filter(p => {
         if (circleFilter !== 'all' && normalizeEngKey(p.circle) !== normalizeEngKey(circleFilter)) return false;
         if (mouzaFilter !== 'all' && normalizeEngKey(p.mouza) !== normalizeEngKey(mouzaFilter)) return false;
+        const pStatus = (p.paymentStatus === 'PAID') ? 'PAID' : 'UNPAID';
+        if (statusFilter !== 'all' && pStatus !== statusFilter) return false;
         if (search) {
             const hay = [
                 p.name, p.fatherName, p.cnic, p.psid, p.type,
-                p.mouza, p.circle, p.tehsil, p.area, p.caste, p.remarks
+                p.mouza, p.circle, p.tehsil, p.area, p.caste, p.remarks, pStatus
             ].join(' ').toLowerCase();
             if (!hay.includes(search)) return false;
         }
@@ -5326,19 +5410,26 @@ function renderAitTaxpayersListContent() {
 
     const circleFilter = document.getElementById('aitListCircleFilter')?.value || 'all';
     const mouzaFilter = document.getElementById('aitListMouzaFilter')?.value || 'all';
+    const statusFilter = document.getElementById('aitListStatusFilter')?.value || 'all';
     const searchVal = (document.getElementById('aitListSearchInput')?.value || '').trim();
 
     if (resetBtn) {
-        resetBtn.classList.toggle('d-none', circleFilter === 'all' && mouzaFilter === 'all' && !searchVal);
+        resetBtn.classList.toggle('d-none', circleFilter === 'all' && mouzaFilter === 'all' && statusFilter === 'all' && !searchVal);
     }
 
     const filtered = getFilteredAitTaxpayers();
-    const totalAmount = filtered.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+    let totalAmount = 0, totalPaidAmt = 0, totalUnpaidAmt = 0;
+    filtered.forEach(p => {
+        const amt = Number(p.amount) || 0;
+        totalAmount += amt;
+        if (p.paymentStatus === 'PAID') totalPaidAmt += amt;
+        else totalUnpaidAmt += amt;
+    });
     const uniqueMouzas = new Set(filtered.map(p => `${normalizeEngKey(p.circle)}___${normalizeEngKey(p.mouza)}`)).size;
     const uniqueCircles = new Set(filtered.map(p => normalizeEngKey(p.circle))).size;
 
     if (summaryText) {
-        summaryText.innerText = `سرکلز / قانون گوئیاں: ${uniqueCircles} | موضع جات: ${uniqueMouzas} | کل افراد: ${filtered.length.toLocaleString()} | کل رقم: ${Math.round(totalAmount).toLocaleString()}`;
+        summaryText.innerText = `سرکلز: ${uniqueCircles} | موضع جات: ${uniqueMouzas} | کل افراد: ${filtered.length.toLocaleString()} | کل رقم: ${Math.round(totalAmount).toLocaleString()} | وصول شدہ: ${Math.round(totalPaidAmt).toLocaleString()} | بقایا: ${Math.round(totalUnpaidAmt).toLocaleString()}`;
     }
 
     if (filtered.length === 0) {
@@ -5357,13 +5448,18 @@ function renderAitTaxpayersListContent() {
                     circle: p.circle || 'غیر متعین سرکل',
                     mouzas: new Set(),
                     count: 0,
-                    amount: 0
+                    amount: 0,
+                    paidAmt: 0,
+                    unpaidAmt: 0
                 });
             }
             const g = circleMap.get(cKey);
+            const amt = Number(p.amount) || 0;
             g.mouzas.add(normalizeEngKey(p.mouza));
             g.count++;
-            g.amount += (Number(p.amount) || 0);
+            g.amount += amt;
+            if (p.paymentStatus === 'PAID') g.paidAmt += amt;
+            else g.unpaidAmt += amt;
         });
 
         const circlesArr = Array.from(circleMap.values()).sort((a, b) => a.circle.localeCompare(b.circle));
@@ -5376,8 +5472,10 @@ function renderAitTaxpayersListContent() {
                             <th>قانون گوئی / سرکل</th>
                             <th>کل موضع جات</th>
                             <th>کل افراد</th>
-                            <th>کل رقم (Amount)</th>
-                            <th style="width:270px;">ایکشنز</th>
+                            <th>کل رقم (Demand)</th>
+                            <th>وصول شدہ (Paid)</th>
+                            <th>بقایا (Unpaid)</th>
+                            <th style="width:260px;">ایکشنز</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -5387,7 +5485,9 @@ function renderAitTaxpayersListContent() {
                                 <td class="fw-bold text-primary fs-6">${escHtml(c.circle)}</td>
                                 <td><span class="badge bg-info-subtle text-dark border">${c.mouzas.size} موضع</span></td>
                                 <td class="fw-bold">${c.count.toLocaleString()} افراد</td>
-                                <td class="fw-bold text-success">${Math.round(c.amount).toLocaleString()}</td>
+                                <td class="fw-bold text-dark">${Math.round(c.amount).toLocaleString()}</td>
+                                <td class="fw-bold text-success">${Math.round(c.paidAmt).toLocaleString()}</td>
+                                <td class="fw-bold text-danger">${Math.round(c.unpaidAmt).toLocaleString()}</td>
                                 <td>
                                     <div class="d-inline-flex gap-1">
                                         <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" onclick="window.drillAitCircle('${encodeAttrArg(c.circle)}', 'mouza')">
@@ -5419,12 +5519,17 @@ function renderAitTaxpayersListContent() {
                     circle: cName,
                     mouza: mName,
                     count: 0,
-                    amount: 0
+                    amount: 0,
+                    paidAmt: 0,
+                    unpaidAmt: 0
                 });
             }
             const g = mouzaMap.get(key);
+            const amt = Number(p.amount) || 0;
             g.count++;
-            g.amount += (Number(p.amount) || 0);
+            g.amount += amt;
+            if (p.paymentStatus === 'PAID') g.paidAmt += amt;
+            else g.unpaidAmt += amt;
         });
 
         const mouzasArr = Array.from(mouzaMap.values()).sort((a, b) =>
@@ -5440,8 +5545,10 @@ function renderAitTaxpayersListContent() {
                             <th>قانون گوئی / سرکل</th>
                             <th>نام موضع (Mouza)</th>
                             <th>کل افراد</th>
-                            <th>کل رقم (Amount)</th>
-                            <th style="width:270px;">ایکشنز</th>
+                            <th>کل رقم (Demand)</th>
+                            <th>وصول شدہ (Paid)</th>
+                            <th>بقایا (Unpaid)</th>
+                            <th style="width:260px;">ایکشنز</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -5451,7 +5558,9 @@ function renderAitTaxpayersListContent() {
                                 <td class="fw-bold text-primary">${escHtml(m.circle)}</td>
                                 <td class="fw-bold text-dark fs-6">${escHtml(m.mouza)}</td>
                                 <td class="fw-bold">${m.count.toLocaleString()} افراد</td>
-                                <td class="fw-bold text-success">${Math.round(m.amount).toLocaleString()}</td>
+                                <td class="fw-bold text-dark">${Math.round(m.amount).toLocaleString()}</td>
+                                <td class="fw-bold text-success">${Math.round(m.paidAmt).toLocaleString()}</td>
+                                <td class="fw-bold text-danger">${Math.round(m.unpaidAmt).toLocaleString()}</td>
                                 <td>
                                     <div class="d-inline-flex gap-1">
                                         <button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-bold" onclick="window.drillAitMouza('${encodeAttrArg(m.circle)}', '${encodeAttrArg(m.mouza)}')">
@@ -5471,7 +5580,7 @@ function renderAitTaxpayersListContent() {
         return;
     }
 
-    // View 3: Total List (Persons Table with Pagination & Per-Person Edit/Delete)
+    // View 3: Total List (Persons Table with Pagination, Status Badge & Per-Person Edit/Delete)
     const totalPages = Math.max(1, Math.ceil(filtered.length / AIT_LIST_PAGE_SIZE));
     if (aitListPage > totalPages) aitListPage = totalPages;
     if (aitListPage < 1) aitListPage = 1;
@@ -5501,6 +5610,7 @@ function renderAitTaxpayersListContent() {
                         <th>Type</th>
                         <th>Amount</th>
                         <th>PSID</th>
+                        <th>اسٹیٹس</th>
                         <th>موضع</th>
                         <th>قانون گوئی</th>
                         <th>رقبہ (K-M-F)</th>
@@ -5510,15 +5620,22 @@ function renderAitTaxpayersListContent() {
                     </tr>
                 </thead>
                 <tbody>
-                    ${pageRows.map((p, i) => `
+                    ${pageRows.map((p, i) => {
+                        const isPaid = p.paymentStatus === 'PAID';
+                        return `
                         <tr>
                             <td class="fw-bold">${startIdx + i + 1}</td>
                             <td class="fw-bold text-dark">${escHtml(p.name || '-')}</td>
                             <td>${escHtml(p.fatherName || '-')}</td>
                             <td dir="ltr">${escHtml(p.cnic || '-')}</td>
                             <td>${escHtml(p.type || '-')}</td>
-                            <td class="fw-bold text-success">${(Number(p.amount) || 0).toLocaleString()}</td>
+                            <td class="fw-bold text-dark">${(Number(p.amount) || 0).toLocaleString()}</td>
                             <td dir="ltr">${escHtml(p.psid || '-')}</td>
+                            <td>
+                                <span class="badge ${isPaid ? 'bg-success' : 'bg-danger-subtle text-danger border border-danger'}">
+                                    ${isPaid ? 'PAID' : 'UNPAID'}
+                                </span>
+                            </td>
                             <td class="fw-bold">${escHtml(p.mouza || '-')}</td>
                             <td class="text-primary fw-bold">${escHtml(p.circle || '-')}</td>
                             <td dir="ltr">${escHtml(p.area || '-')}</td>
@@ -5535,7 +5652,7 @@ function renderAitTaxpayersListContent() {
                                 </div>
                             </td>
                         </tr>
-                    `).join('')}
+                    `;}).join('')}
                 </tbody>
             </table>
         </div>
@@ -5583,6 +5700,7 @@ window.deleteAitMouza = async (encodedCircle, encodedMouza) => {
         !(normalizeEngKey(p.circle) === normC && normalizeEngKey(p.mouza) === normM)
     );
     await saveAitTaxpayersToStorageAndCloud();
+    await syncAitMouzaTotalsToMaster([{ circle: circleName, mouza: mouzaName }]);
     populateAitListFilterDropdowns();
     renderAitTaxpayersListContent();
 };
@@ -5598,6 +5716,7 @@ window.deleteAitPerson = async (encodedId) => {
 
     aitTaxpayers = aitTaxpayers.filter(p => p.id !== personId);
     await saveAitTaxpayersToStorageAndCloud();
+    await syncAitMouzaTotalsToMaster([{ circle: person.circle, mouza: person.mouza }]);
     populateAitListFilterDropdowns();
     renderAitTaxpayersListContent();
 };
@@ -5649,6 +5768,8 @@ function openAddAitPersonModal() {
     document.getElementById('aitPersonPsid').value = '';
     document.getElementById('aitPersonArea').value = '';
     document.getElementById('aitPersonCaste').value = '';
+    const statusSel = document.getElementById('aitPersonStatus');
+    if (statusSel) statusSel.value = 'UNPAID';
     document.getElementById('aitPersonRemarks').value = '';
 
     const modalEl = document.getElementById('aitPersonModal');
@@ -5682,6 +5803,8 @@ window.openEditAitPersonModal = (encodedId) => {
     document.getElementById('aitPersonPsid').value = person.psid || '';
     document.getElementById('aitPersonArea').value = person.area || '';
     document.getElementById('aitPersonCaste').value = person.caste || '';
+    const statusSel = document.getElementById('aitPersonStatus');
+    if (statusSel) statusSel.value = person.paymentStatus === 'PAID' ? 'PAID' : 'UNPAID';
     document.getElementById('aitPersonRemarks').value = person.remarks || '';
 
     const modalEl = document.getElementById('aitPersonModal');
@@ -5704,6 +5827,7 @@ async function handleSaveAitPerson(keepOpen = false) {
     const psid = cleanAitDigitIdText(document.getElementById('aitPersonPsid')?.value || '');
     const area = (document.getElementById('aitPersonArea')?.value || '').trim();
     const caste = (document.getElementById('aitPersonCaste')?.value || '').trim();
+    const paymentStatus = document.getElementById('aitPersonStatus')?.value === 'PAID' ? 'PAID' : 'UNPAID';
     const remarks = (document.getElementById('aitPersonRemarks')?.value || '').trim();
 
     if (!circle || !mouza || !name) {
@@ -5715,18 +5839,19 @@ async function handleSaveAitPerson(keepOpen = false) {
         if (idx >= 0) {
             aitTaxpayers[idx] = {
                 ...aitTaxpayers[idx],
-                circle, mouza, tehsil, name, fatherName, cnic, type, amount, psid, area, caste, remarks
+                circle, mouza, tehsil, name, fatherName, cnic, type, amount, psid, area, caste, paymentStatus, remarks
             };
         }
     } else {
         aitTaxpayers.push({
             id: `aitp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
             srNo: '',
-            circle, mouza, tehsil, name, fatherName, cnic, type, amount, psid, area, caste, remarks
+            circle, mouza, tehsil, name, fatherName, cnic, type, amount, psid, area, caste, paymentStatus, remarks
         });
     }
 
     await saveAitTaxpayersToStorageAndCloud();
+    await syncAitMouzaTotalsToMaster([{ circle, mouza }]);
     renderAitModalIfOpen();
 
     if (keepOpen && !editId) {
@@ -5752,6 +5877,258 @@ async function handleSaveAitPerson(keepOpen = false) {
     }
 }
 
+function normalizeUrduMatchKey(str) {
+    return String(str || '')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/ہ|ھ|ة|ه/g, 'ہ')
+        .replace(/پتی|پٹی/g, 'پتی')
+        .replace(/^(موضع|mouza|mauza|moza)\s+/i, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+function findMasterRecordForAitMouza(aitCircle, aitMouza, targetYear) {
+    const normAitC = normalizeEngKey(aitCircle);
+    const normAitM = normalizeEngKey(aitMouza);
+    const urduAitC = normalizeUrduMatchKey(aitCircle);
+    const urduAitM = normalizeUrduMatchKey(aitMouza);
+    const yearStr = String(targetYear || '2025').trim();
+
+    const sameYearRecords = masterMouzas.filter(m => String(m.year || '2025').trim() === yearStr);
+    const matchCircle = (m) => {
+        const mc = normalizeEngKey(m.revenueCircle);
+        if (mc === normAitC) return true;
+        return normalizeUrduMatchKey(toUrduName(m.revenueCircle)) === urduAitC;
+    };
+    const matchMouza = (m) => {
+        const mv = normalizeEngKey(m.village);
+        if (mv === normAitM || stripMouzaPrefix(m.village) === stripMouzaPrefix(aitMouza)) return true;
+        return normalizeUrduMatchKey(getMouzaUrduName(m)) === urduAitM;
+    };
+
+    let found = sameYearRecords.find(m => matchCircle(m) && matchMouza(m));
+    if (found) return found;
+
+    // Fallback: clone base mouza from another year if it exists
+    const base = masterMouzas.find(m => matchCircle(m) && matchMouza(m));
+    if (base) {
+        const cloned = {
+            division: base.division || "Kotadu",
+            district: base.district || "Muzaffargarh",
+            tehsil: base.tehsil || "Kot Adu",
+            wasilBaki: base.wasilBaki || "wbnkotaddu",
+            revenueCircle: base.revenueCircle,
+            village: base.village,
+            ...(base.urduName ? { urduName: base.urduName } : {}),
+            ...(base.revenueCircleUrdu ? { revenueCircleUrdu: base.revenueCircleUrdu } : {}),
+            totalDemand: 0,
+            paidAmount: 0,
+            unpaidAmount: 0,
+            year: yearStr,
+            season: base.season || "Kharif",
+            recoveryMode: 'ait'
+        };
+        masterMouzas.push(cloned);
+        return cloned;
+    }
+
+    return null;
+}
+
+async function syncAitMouzaTotalsToMaster(zeroTouchMouzas = []) {
+    if (!isAitMode()) return { updatedCount: 0, matchedCircles: new Set() };
+
+    const targetYear = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+    const agg = new Map();
+
+    zeroTouchMouzas.forEach(item => {
+        if (!item || !item.mouza) return;
+        const k = `${normalizeUrduMatchKey(item.circle)}___${normalizeUrduMatchKey(item.mouza)}`;
+        if (!agg.has(k)) {
+            agg.set(k, { circle: item.circle, mouza: item.mouza, demand: 0, paid: 0, unpaid: 0 });
+        }
+    });
+
+    aitTaxpayers.forEach(p => {
+        if (!p.mouza) return;
+        const k = `${normalizeUrduMatchKey(p.circle)}___${normalizeUrduMatchKey(p.mouza)}`;
+        if (!agg.has(k)) {
+            agg.set(k, { circle: p.circle, mouza: p.mouza, demand: 0, paid: 0, unpaid: 0 });
+        }
+        const entry = agg.get(k);
+        const amt = Number(p.amount) || 0;
+        entry.demand += amt;
+        if (p.paymentStatus === 'PAID') {
+            entry.paid += amt;
+        } else {
+            entry.unpaid += amt;
+        }
+    });
+
+    const updatedMouzas = [];
+    const matchedCircles = new Set();
+
+    agg.forEach(entry => {
+        const match = findMasterRecordForAitMouza(entry.circle, entry.mouza, targetYear);
+        if (match) {
+            match.totalDemand = entry.demand;
+            match.paidAmount = entry.paid;
+            match.unpaidAmount = entry.unpaid;
+            match.recoveryMode = 'ait';
+            updatedMouzas.push(match);
+            if (match.revenueCircle) matchedCircles.add(match.revenueCircle);
+        }
+    });
+
+    if (updatedMouzas.length > 0) {
+        if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, 'ait');
+        if (currentUser) {
+            const uid = currentUser.uid;
+            try {
+                for (let i = 0; i < updatedMouzas.length; i += 300) {
+                    const chunk = updatedMouzas.slice(i, i + 300);
+                    const batch = writeBatch(db);
+                    chunk.forEach(m => {
+                        const docId = getMasterDocId(m, 'ait');
+                        batch.set(doc(db, "users", uid, "master_mouzas", docId), {
+                            ...m,
+                            recoveryMode: 'ait',
+                            userId: uid,
+                            updatedAt: new Date().toISOString()
+                        });
+                    });
+                    await batch.commit();
+                }
+            } catch (e) {
+                console.warn("AIT Master totals sync warning:", e);
+            }
+        }
+        refreshAllUI();
+        const repCircleSel = document.getElementById('reportCircleSelect');
+        if (repCircleSel && repCircleSel.value) {
+            handleGenerateReport();
+        }
+    }
+
+    return { updatedCount: updatedMouzas.length, matchedCircles };
+}
+
+async function tryHandleAitPsidUpdateExcel(files, selectedReportYear) {
+    const parsedRows = [];
+    let hasPsidColumn = false;
+
+    for (let f = 0; f < files.length; f++) {
+        const file = files[f];
+        const fileNameLower = String(file.name || '').toLowerCase();
+        const fileStatusHint = (/\bunpaid\b|un-paid|بقایا/.test(fileNameLower))
+            ? 'UNPAID'
+            : ((/\bpaid\b|وصول|ادا/.test(fileNameLower)) ? 'PAID' : '');
+
+        const { records } = await parseAitTaxpayerSpreadsheetFile(file, 1);
+        let rowsToScan = records.map(r => r.obj);
+        if (rowsToScan.length === 0) {
+            const generic = await parseUploadedSpreadsheetFile(file);
+            if (generic && Array.isArray(generic.rows)) {
+                rowsToScan = generic.rows;
+            }
+        }
+
+        rowsToScan.forEach(obj => {
+            const keys = Object.keys(obj || {});
+            if (keys.some(k => {
+                const tok = cleanHeaderToken(k);
+                return tok === 'psid' || tok === 'psid no' || tok === 'پی ایس آئی ڈی';
+            })) {
+                hasPsidColumn = true;
+            }
+            const psid = cleanAitDigitIdText(getAitField(obj, ['PSID', 'PSID No', 'Challan', 'پی ایس آئی ڈی']));
+            if (!psid) return;
+            parsedRows.push({ obj, psid, fileStatusHint });
+        });
+    }
+
+    if (!hasPsidColumn || parsedRows.length === 0) {
+        return { handled: false };
+    }
+
+    if (aitTaxpayers.length === 0) {
+        alert("⚠️ پہلے اوپر دیے گئے سیکشن سے موضع وائز AIT افراد (PSID لسٹ) اپلوڈ کریں، تاکہ PSID سے Paid / Unpaid چیک کیا جا سکے!");
+        return { handled: true };
+    }
+
+    const psidLookup = new Map();
+    aitTaxpayers.forEach((p, idx) => {
+        const k = cleanAitDigitIdText(p.psid);
+        if (k) psidLookup.set(k, idx);
+    });
+
+    let matchedPaidCount = 0;
+    let matchedUnpaidCount = 0;
+    let unmatchedPsidCount = 0;
+    let matchedPaidAmount = 0;
+    let matchedUnpaidAmount = 0;
+
+    parsedRows.forEach(({ obj, psid, fileStatusHint }) => {
+        const statusRaw = getAitField(obj, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
+        const paidRaw = getAitField(obj, ['Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
+        const unpaidRaw = getAitField(obj, ['Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
+        const rowAmount = parseExcelAmount(getAitField(obj, ['Amount', 'Total AIT', 'AIT Amount', 'AIT', 'Tax', 'Total', 'رقم']) || 0);
+
+        let rowStatus = '';
+        if (statusRaw !== '') {
+            rowStatus = classifyPaymentStatus(statusRaw);
+        } else if (paidRaw !== '' || unpaidRaw !== '') {
+            const pVal = parseExcelAmount(paidRaw);
+            const uVal = parseExcelAmount(unpaidRaw);
+            rowStatus = (pVal > 0 && uVal <= 0) ? 'PAID' : 'UNPAID';
+        } else if (fileStatusHint) {
+            rowStatus = fileStatusHint;
+        } else {
+            rowStatus = 'PAID';
+        }
+
+        const idx = psidLookup.get(psid);
+        if (idx === undefined) {
+            unmatchedPsidCount++;
+            return;
+        }
+
+        const person = aitTaxpayers[idx];
+        person.paymentStatus = rowStatus;
+        if (rowAmount > 0 && (!person.amount || person.amount <= 0)) {
+            person.amount = rowAmount;
+        }
+        const effectiveAmt = Number(person.amount) || rowAmount || 0;
+        if (rowStatus === 'PAID') {
+            matchedPaidCount++;
+            matchedPaidAmount += effectiveAmt;
+        } else {
+            matchedUnpaidCount++;
+            matchedUnpaidAmount += effectiveAmt;
+        }
+    });
+
+    await saveAitTaxpayersToStorageAndCloud();
+    const syncInfo = await syncAitMouzaTotalsToMaster();
+    renderAitModalIfOpen();
+
+    const repCircleSel = document.getElementById('reportCircleSelect');
+    if (repCircleSel) {
+        if ((!repCircleSel.value || !syncInfo.matchedCircles.has(repCircleSel.value)) && syncInfo.matchedCircles.size > 0) {
+            repCircleSel.value = Array.from(syncInfo.matchedCircles)[0];
+        }
+        if (repCircleSel.value) {
+            handleGenerateReport();
+        }
+    }
+
+    alert(`✅ PSID سے AIT Paid / Unpaid چیک مکمل ہو گیا (سال ${selectedReportYear})!\nپڑھے گئے PSIDs: ${parsedRows.length}\nوصول شدہ (PAID): ${matchedPaidCount} افراد (رقم: ${Math.round(matchedPaidAmount).toLocaleString()})\nبقایا (UNPAID): ${matchedUnpaidCount} افراد (رقم: ${Math.round(matchedUnpaidAmount).toLocaleString()})${unmatchedPsidCount > 0 ? `\nغیر میچ شدہ PSIDs: ${unmatchedPsidCount}` : ''}\nاپڈیٹ شدہ موضع جات: ${syncInfo.updatedCount}`);
+    return { handled: true };
+}
+
 function handleExportAitListExcel() {
     const filtered = getFilteredAitTaxpayers();
     if (filtered.length === 0) {
@@ -5766,6 +6143,7 @@ function handleExportAitListExcel() {
         'Type': p.type || '',
         'Amount': Number(p.amount) || 0,
         'PSID': p.psid || '',
+        'Status': p.paymentStatus === 'PAID' ? 'PAID' : 'UNPAID',
         'موضع': p.mouza || '',
         'قانون گوئی': p.circle || '',
         'رقبہ (K-M-F)': p.area || '',
@@ -5778,5 +6156,6 @@ function handleExportAitListExcel() {
     XLSX.utils.book_append_sheet(wb, ws, 'Filled_Tax_Data');
     XLSX.writeFile(wb, `AIT_Taxpayers_List_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+
 
 

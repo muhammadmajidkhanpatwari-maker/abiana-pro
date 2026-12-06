@@ -550,11 +550,11 @@
                     </div>
                 </div>
 
-                <!-- Update Latest Excel Collections (Optional multi-excel refresh) -->
+                <!-- Update Latest Excel Collections (Optional multi-excel refresh / AIT PSID Paid-Unpaid Check) -->
                 <div class="p-2 mb-3 bg-light rounded border">
                     <div class="row g-2 align-items-center">
                         <div class="col-md-8">
-                            <label class="form-label small fw-bold mb-1">
+                            <label id="reportUpdateExcelLabel" class="form-label small fw-bold mb-1">
                                 📥 نئی سالانہ / وصولی کی ایکسل شیٹ اپلوڈ کریں (2 یا زائد فائلیں) - کل طلب اور وصولی رقم اپڈیٹ ہو گی:
                             </label>
                             <input type="file" id="reportUpdateExcel" class="form-control form-control-sm" multiple accept=".xlsx, .xls, .csv">
@@ -568,13 +568,13 @@
                 </div>
 
                 <div class="row g-3 align-items-center">
-                    <div class="col-md-4">
+                    <div class="col-md-4" id="reportCircleCol">
                         <label class="form-label small fw-bold">1. قانونگوئی / ریونیو سرکل منتخب کریں:</label>
                         <select class="form-select fw-bold border-info" id="reportCircleSelect">
                             <option value="">-- ریونیو سرکل منتخب کریں --</option>
                         </select>
                     </div>
-                    <div class="col-md-2">
+                    <div class="col-md-2" id="reportYearCol">
                         <label class="form-label small fw-bold">2. سال (Year):</label>
                         <select class="form-select fw-bold" id="reportYearSelect">
                             <option value="2025" selected>2025</option>
@@ -583,14 +583,14 @@
                             <option value="2027">2027</option>
                         </select>
                     </div>
-                    <div class="col-md-2">
+                    <div class="col-md-2" id="reportSeasonCol">
                         <label class="form-label small fw-bold">3. فصل (Crop Season):</label>
                         <select class="form-select fw-bold" id="reportSeasonSelect">
                             <option value="Kharif" selected>خریف (Kharif)</option>
                             <option value="Rabi">ربیع (Rabi)</option>
                         </select>
                     </div>
-                    <div class="col-md-2 d-flex flex-column justify-content-center pt-3">
+                    <div class="col-md-2 d-flex flex-column justify-content-center pt-3" id="reportRemissionCol">
                         <!-- Optional Remission Toggle Button -->
                         <div class="form-check form-switch">
                             <input class="form-check-input" type="checkbox" id="reportRemissionToggle">
@@ -600,7 +600,7 @@
                         </div>
                         <small class="text-muted" style="font-size: 0.72rem;">آن کرنے پر چھوٹ کا کالم آئے گا</small>
                     </div>
-                    <div class="col-md-2 d-flex align-items-end pt-2">
+                    <div class="col-md-2 d-flex align-items-end pt-2" id="reportGenBtnCol">
                         <button type="button" class="btn btn-primary w-100 fw-bold py-2 shadow-sm" id="btnGenerateReport">
                             🚀 رپورٹ تیار کریں
                         </button>
@@ -957,9 +957,17 @@
                             <option value="all">تمام موضع جات</option>
                         </select>
                     </div>
-                    <div class="col-md-6">
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold mb-1">اسٹیٹس فلٹر:</label>
+                        <select class="form-select form-select-sm fw-bold border-success" id="aitListStatusFilter">
+                            <option value="all">تمام (All)</option>
+                            <option value="PAID">وصول شدہ (PAID)</option>
+                            <option value="UNPAID">بقایا (UNPAID)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
                         <label class="form-label small fw-bold mb-1">تلاش کریں:</label>
-                        <input type="text" class="form-control form-control-sm" id="aitListSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC، PSID، موضع، قانون گوئی یا قوم تلاش کریں...">
+                        <input type="text" class="form-control form-control-sm" id="aitListSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC، PSID، موضع، قانون گوئی یا قوم...">
                     </div>
                 </div>
 
@@ -1050,6 +1058,13 @@
                             <input type="text" class="form-control form-control-sm" id="aitPersonCaste" placeholder="جٹ">
                         </div>
                         <div class="col-md-3">
+                            <label class="form-label small fw-bold">اسٹیٹس (Status):</label>
+                            <select class="form-select form-select-sm fw-bold" id="aitPersonStatus">
+                                <option value="UNPAID">بقایا (UNPAID)</option>
+                                <option value="PAID">وصول شدہ (PAID)</option>
+                            </select>
+                        </div>
+                        <div class="col-12">
                             <label class="form-label small fw-bold">Remarks:</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonRemarks">
                         </div>
@@ -1072,7 +1087,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.5"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.6"></script>
 
 </body>
 </html>
