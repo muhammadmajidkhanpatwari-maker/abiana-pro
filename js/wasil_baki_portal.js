@@ -4801,6 +4801,27 @@ function handleGenerateReport() {
                             (normalizeEngKey(x.village) === normV || stripMouzaPrefix(x.village) === strippedV)
                         ) || null;
                     }
+                    if (!m) {
+                        let bestMaster = null;
+                        let bestMasterScore = Infinity;
+                        const vUrdu = toUrduName(v);
+                        masterMouzas.forEach(x => {
+                            if (normalizeEngKey(x.revenueCircle) !== normC) return;
+                            const sc = Math.min(
+                                scoreUrduMouzaSimilarity(v, x.village),
+                                scoreUrduMouzaSimilarity(v, getMouzaUrduName(x)),
+                                scoreUrduMouzaSimilarity(vUrdu, getMouzaUrduName(x))
+                            );
+                            if (Number.isFinite(sc)) {
+                                const adjScore = sc + (String(x.year || '2025').trim() === year ? 0 : 0.05);
+                                if (adjScore < bestMasterScore) {
+                                    bestMasterScore = adjScore;
+                                    bestMaster = x;
+                                }
+                            }
+                        });
+                        if (bestMaster) m = bestMaster;
+                    }
                     if (m) mouzaMasterObjMap.set(normV, m);
                 } else {
                     m = masterMouzas.find(x =>
@@ -6364,10 +6385,14 @@ async function handleSaveAitPerson(keepOpen = false) {
 
 function normalizeUrduMatchKey(str) {
     return String(str || '')
-        .replace(/[\u200B-\u200D\uFEFF]/g, '')
-        .replace(/ي/g, 'ی')
-        .replace(/ك/g, 'ک')
-        .replace(/ہ|ھ|ة|ه/g, 'ہ')
+        .replace(/[\u200B-\u200F\u202A-\u202E\uFEFF]/g, '')
+        .replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '')
+        .replace(/\u0640/g, '')
+        .replace(/[آأإٱٲٳ]/g, 'ا')
+        .replace(/[يئى]/g, 'ی')
+        .replace(/[ك]/g, 'ک')
+        .replace(/ہ|ھ|ة|ه|ۂ/g, 'ہ')
+        .replace(/ؤ/g, 'و')
         .replace(/پتی|پٹی/g, 'پتی')
         .replace(/^(موضع|mouza|mauza|moza)\s+/i, '')
         .replace(/\s+/g, ' ')
@@ -6375,35 +6400,208 @@ function normalizeUrduMatchKey(str) {
         .toLowerCase();
 }
 
+function normalizeUrduPhoneticKey(str, stripAspirationHeh = false) {
+    let s = normalizeUrduMatchKey(str)
+        .replace(/[ٹتط]/g, 'ت')
+        .replace(/[ڑر]/g, 'ر')
+        .replace(/[ذزضظ]/g, 'ز')
+        .replace(/[ثسص]/g, 'س')
+        .replace(/[قک]/g, 'ک')
+        .replace(/[ےی]/g, 'ی')
+        .replace(/ع/g, 'ا')
+        .replace(/(\S)ہ(?=\s|$)/g, '$1ا');
+    if (stripAspirationHeh) {
+        s = s.replace(/(\S)ہ+/g, '$1');
+    }
+    return s.replace(/\s+/g, ' ').trim();
+}
+
+function extractMouzaModifiers(normStr) {
+    const tokens = normalizeUrduPhoneticKey(normStr)
+        .replace(/[()،,;.\-_]/g, ' ')
+        .split(/\s+/)
+        .filter(Boolean);
+    const mods = [];
+    for (let i = 0; i < tokens.length; i++) {
+        const t = tokens[i];
+        const next = tokens[i + 1] || '';
+        if ((t === 'غیر' || t === 'ghair' || t === 'gair') && (next === 'مستکل' || next === 'mustaqil' || next === 'mustakil')) {
+            mods.push('غیرمستقل');
+            i++;
+            continue;
+        }
+        if (t === 'مستکل' || t === 'mustaqil' || t === 'mustakil') { mods.push('مستقل'); continue; }
+        if (t === 'رکہ' || t === 'رک' || t === 'rakh') { mods.push('رکھ'); continue; }
+        if (t === 'شرکی' || t === 'مشرکی' || t === 'sharqi' || t === 'sharki') { mods.push('شرقی'); continue; }
+        if (t === 'غربی' || t === 'مغربی' || t === 'gharbi' || t === 'garbi') { mods.push('غربی'); continue; }
+        if (t === 'شمالی' || t === 'shumali') { mods.push('شمالی'); continue; }
+        if (t === 'جنوبی' || t === 'janobi' || t === 'janubi') { mods.push('جنوبی'); continue; }
+        if (t === 'درمیانی' || t === 'darmiyani') { mods.push('درمیانی'); continue; }
+        if (t === 'اول' || t === 'awwal' || t === 'awal' || t === '1' || t === 'i') { mods.push('اول'); continue; }
+        if (t === 'دویم' || t === 'دوم' || t === 'doem' || t === 'doam' || t === 'dom' || t === '2' || t === 'ii') { mods.push('دوئم'); continue; }
+        if (t === 'سویم' || t === 'سوم' || t === 'soem' || t === '3' || t === 'iii') { mods.push('سوئم'); continue; }
+        if (t === 'چہارم' || t === '4' || t === 'iv') { mods.push('چہارم'); continue; }
+        if (t === 'کلان' || t === 'کلاں' || t === 'kalan') { mods.push('کلاں'); continue; }
+        if (t === 'خورد' || t === 'khurd') { mods.push('خورد'); continue; }
+        if (t === 'چک' || t === 'chak') { mods.push('چک'); continue; }
+    }
+    return mods.sort().join('|');
+}
+
+function urduLevenshteinDistance(a, b) {
+    const la = a.length;
+    const lb = b.length;
+    if (la === 0) return lb;
+    if (lb === 0) return la;
+    const prev = new Array(lb + 1);
+    const curr = new Array(lb + 1);
+    for (let j = 0; j <= lb; j++) prev[j] = j;
+    for (let i = 1; i <= la; i++) {
+        curr[0] = i;
+        const ca = a.charCodeAt(i - 1);
+        for (let j = 1; j <= lb; j++) {
+            const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+            curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+        }
+        for (let j = 0; j <= lb; j++) prev[j] = curr[j];
+    }
+    return prev[lb];
+}
+
+function getSingleInsertedChar(longer, shorter) {
+    if (longer.length !== shorter.length + 1) return null;
+    let i = 0, j = 0, skipped = null;
+    while (i < longer.length && j < shorter.length) {
+        if (longer.charCodeAt(i) === shorter.charCodeAt(j)) {
+            i++;
+            j++;
+        } else if (skipped === null) {
+            skipped = longer[i];
+            i++;
+        } else {
+            return null;
+        }
+    }
+    if (skipped === null && i < longer.length) skipped = longer[i];
+    return skipped;
+}
+
+const URDU_SOFT_NASAL_CHARS = new Set(['ن', 'ں', 'ا', 'و', 'ی', 'ہ']);
+
+function scoreUrduMouzaSimilarity(candA, candB) {
+    if (!candA || !candB) return Infinity;
+    const engA = normalizeEngKey(candA);
+    const engB = normalizeEngKey(candB);
+    if (!engA || !engB) return Infinity;
+    if (engA === engB || stripMouzaPrefix(candA) === stripMouzaPrefix(candB)) return 0;
+
+    const uA = normalizeUrduMatchKey(candA);
+    const uB = normalizeUrduMatchKey(candB);
+    if (!uA || !uB) return Infinity;
+    if (uA === uB) return 1;
+
+    // Require distinguishing modifiers (رکھ, مستقل/غیر مستقل, شرقی/غربی, اول/دوئم, etc.) to match
+    if (extractMouzaModifiers(uA) !== extractMouzaModifiers(uB)) return Infinity;
+
+    const pa = normalizeUrduPhoneticKey(uA, false);
+    const pb = normalizeUrduPhoneticKey(uB, false);
+    const paNoSpace = pa.replace(/\s+/g, '');
+    const pbNoSpace = pb.replace(/\s+/g, '');
+    if (pa === pb || paNoSpace === pbNoSpace) return 2;
+
+    const paH = normalizeUrduPhoneticKey(uA, true);
+    const pbH = normalizeUrduPhoneticKey(uB, true);
+    const paHNoSpace = paH.replace(/\s+/g, '');
+    const pbHNoSpace = pbH.replace(/\s+/g, '');
+    if (Math.min(paHNoSpace.length, pbHNoSpace.length) >= 4 && (paH === pbH || paHNoSpace === pbHNoSpace)) {
+        return 2.5;
+    }
+
+    const minLen = Math.min(paNoSpace.length, pbNoSpace.length);
+    const maxLen = Math.max(paNoSpace.length, pbNoSpace.length);
+    if (minLen >= 5 && maxLen - minLen === 1) {
+        const longer = paNoSpace.length > pbNoSpace.length ? paNoSpace : pbNoSpace;
+        const shorter = paNoSpace.length > pbNoSpace.length ? pbNoSpace : paNoSpace;
+        const diffChar = getSingleInsertedChar(longer, shorter);
+        if (diffChar !== null && (URDU_SOFT_NASAL_CHARS.has(diffChar) || minLen >= 7)) {
+            return 3;
+        }
+    }
+
+    if (minLen >= 6 && maxLen - minLen <= 2) {
+        const dist = urduLevenshteinDistance(paNoSpace, pbNoSpace);
+        if (dist === 1) return 3.5;
+        if (dist === 2 && minLen >= 10) return 4;
+    }
+
+    return Infinity;
+}
+
+function getBestCircleMouzaScoreInCircle(circleName, personMouza) {
+    const normC = normalizeEngKey(circleName);
+    let best = Infinity;
+    const consider = (candidates) => {
+        for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            if (!c) continue;
+            const sc = scoreUrduMouzaSimilarity(personMouza, c);
+            if (sc < best) best = sc;
+        }
+    };
+    masterMouzas.forEach(m => {
+        if (normalizeEngKey(m.revenueCircle) !== normC) return;
+        consider([m.village, toUrduName(m.village), m.urduName]);
+    });
+    patwarMappings.forEach(map => {
+        if (normalizeEngKey(map.revenueCircle) !== normC) return;
+        (map.mouzas || []).forEach(v => {
+            consider([v, toUrduName(v)]);
+        });
+    });
+    return best;
+}
+
 function findMasterRecordForAitMouza(aitCircle, aitMouza, targetYear) {
     const normAitC = normalizeEngKey(aitCircle);
-    const normAitM = normalizeEngKey(aitMouza);
-    const urduAitC = normalizeUrduMatchKey(aitCircle);
-    const urduAitM = normalizeUrduMatchKey(aitMouza);
     const yearStr = String(targetYear || '2025').trim();
 
     const sameYearRecords = masterMouzas.filter(m => String(m.year || '2025').trim() === yearStr);
-    const matchCircle = (m) => {
+    const matchCircleExact = (m) => {
         if (!aitCircle || aitCircle === 'غیر متعین سرکل') return true;
         const mc = normalizeEngKey(m.revenueCircle);
         if (mc === normAitC) return true;
-        if (normalizeUrduMatchKey(toUrduName(m.revenueCircle)) === urduAitC) return true;
-        if (m.revenueCircleUrdu && normalizeUrduMatchKey(m.revenueCircleUrdu) === urduAitC) return true;
-        return false;
+        return Math.min(
+            scoreUrduMouzaSimilarity(aitCircle, toUrduName(m.revenueCircle)),
+            m.revenueCircleUrdu ? scoreUrduMouzaSimilarity(aitCircle, m.revenueCircleUrdu) : Infinity
+        ) <= 2.5;
     };
-    const matchMouza = (m) => {
-        const mv = normalizeEngKey(m.village);
-        if (mv === normAitM || stripMouzaPrefix(m.village) === stripMouzaPrefix(aitMouza)) return true;
-        return normalizeUrduMatchKey(getMouzaUrduName(m)) === urduAitM;
+    const scoreMouza = (m) => Math.min(
+        scoreUrduMouzaSimilarity(aitMouza, m.village),
+        scoreUrduMouzaSimilarity(aitMouza, getMouzaUrduName(m))
+    );
+
+    const pickBest = (records, maxAllowedScore) => {
+        let bestRec = null;
+        let bestScore = Infinity;
+        records.forEach(m => {
+            const sc = scoreMouza(m);
+            if (sc <= maxAllowedScore && sc < bestScore) {
+                bestScore = sc;
+                bestRec = m;
+            }
+        });
+        return bestRec;
     };
 
-    let found = sameYearRecords.find(m => matchCircle(m) && matchMouza(m));
+    const sameYearCircleRecords = sameYearRecords.filter(matchCircleExact);
+    let found = pickBest(sameYearCircleRecords, 1) || pickBest(sameYearCircleRecords, 4);
     if (found) return found;
 
     // Fallback: clone base mouza from another year if it exists
-    let base = masterMouzas.find(m => matchCircle(m) && matchMouza(m));
+    const allCircleRecords = masterMouzas.filter(matchCircleExact);
+    let base = pickBest(allCircleRecords, 1) || pickBest(allCircleRecords, 4);
     if (!base && aitCircle && aitCircle !== 'غیر متعین سرکل') {
-        const mouzaCandidates = masterMouzas.filter(m => matchMouza(m));
+        const mouzaCandidates = masterMouzas.filter(m => scoreMouza(m) <= 1);
         const uniqueCircleKeys = new Set(mouzaCandidates.map(m => normalizeEngKey(m.revenueCircle)));
         if (uniqueCircleKeys.size === 1) {
             base = mouzaCandidates[0];
@@ -6468,19 +6666,30 @@ async function syncAitMouzaTotalsToMaster(zeroTouchMouzas = []) {
         }
     });
 
-    const updatedMouzas = [];
+    const masterMatchTotals = new Map();
     const matchedCircles = new Set();
 
     agg.forEach(entry => {
         const match = findMasterRecordForAitMouza(entry.circle, entry.mouza, targetYear);
         if (match) {
-            match.totalDemand = entry.demand;
-            match.paidAmount = entry.paid;
-            match.unpaidAmount = entry.unpaid;
-            match.recoveryMode = 'ait';
-            updatedMouzas.push(match);
-            if (match.revenueCircle) matchedCircles.add(match.revenueCircle);
+            if (!masterMatchTotals.has(match)) {
+                masterMatchTotals.set(match, { demand: 0, paid: 0, unpaid: 0 });
+            }
+            const acc = masterMatchTotals.get(match);
+            acc.demand += entry.demand;
+            acc.paid += entry.paid;
+            acc.unpaid += entry.unpaid;
         }
+    });
+
+    const updatedMouzas = [];
+    masterMatchTotals.forEach((acc, match) => {
+        match.totalDemand = acc.demand;
+        match.paidAmount = acc.paid;
+        match.unpaidAmount = acc.unpaid;
+        match.recoveryMode = 'ait';
+        updatedMouzas.push(match);
+        if (match.revenueCircle) matchedCircles.add(match.revenueCircle);
     });
 
     if (updatedMouzas.length > 0) {
@@ -6603,25 +6812,33 @@ async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
 
         let targetIndices = candidateIndices;
         if (rowMouza && candidateIndices.length > 1) {
-            const normRowM = normalizeUrduMatchKey(rowMouza);
-            const normRowMEng = normalizeEngKey(rowMouza);
-            const mouzaMatched = candidateIndices.filter(idx => {
-                const p = aitTaxpayers[idx];
-                return normalizeUrduMatchKey(p.mouza) === normRowM || normalizeEngKey(p.mouza) === normRowMEng;
+            let bestScore = Infinity;
+            const scored = candidateIndices.map(idx => {
+                const sc = scoreUrduMouzaSimilarity(aitTaxpayers[idx].mouza, rowMouza);
+                if (sc < bestScore) bestScore = sc;
+                return { idx, sc };
             });
-            if (mouzaMatched.length > 0) {
-                targetIndices = mouzaMatched;
+            if (Number.isFinite(bestScore)) {
+                const cutoff = bestScore <= 1 ? 1 : bestScore;
+                const mouzaMatched = scored.filter(s => s.sc <= cutoff).map(s => s.idx);
+                if (mouzaMatched.length > 0) {
+                    targetIndices = mouzaMatched;
+                }
             }
         }
         if (rowCircle && targetIndices.length > 1) {
-            const normRowC = normalizeUrduMatchKey(rowCircle);
-            const normRowCEng = normalizeEngKey(rowCircle);
-            const circleMatched = targetIndices.filter(idx => {
-                const p = aitTaxpayers[idx];
-                return normalizeUrduMatchKey(p.circle) === normRowC || normalizeEngKey(p.circle) === normRowCEng;
+            let bestCScore = Infinity;
+            const scoredC = targetIndices.map(idx => {
+                const sc = scoreUrduMouzaSimilarity(aitTaxpayers[idx].circle, rowCircle);
+                if (sc < bestCScore) bestCScore = sc;
+                return { idx, sc };
             });
-            if (circleMatched.length > 0) {
-                targetIndices = circleMatched;
+            if (Number.isFinite(bestCScore) && bestCScore <= 2.5) {
+                const cutoff = bestCScore <= 1 ? 1 : bestCScore;
+                const circleMatched = scoredC.filter(s => s.sc <= cutoff).map(s => s.idx);
+                if (circleMatched.length > 0) {
+                    targetIndices = circleMatched;
+                }
             }
         }
 
@@ -6688,37 +6905,37 @@ function handleExportAitListExcel() {
 function doesAitPersonMatchReportMouza(person, revenueCircle, mouzaEng, masterMouzaObj) {
     if (!person || !person.mouza) return false;
 
-    const pMouzaNorm = normalizeEngKey(person.mouza);
-    const pMouzaStrip = stripMouzaPrefix(person.mouza);
-    const pMouzaUrdu = normalizeUrduMatchKey(person.mouza);
-
-    const targetMouzaCandidates = [mouzaEng, toUrduName(mouzaEng), masterMouzaObj?.urduName].filter(Boolean);
-    const mouzaMatched = targetMouzaCandidates.some(cand =>
-        normalizeEngKey(cand) === pMouzaNorm ||
-        stripMouzaPrefix(cand) === pMouzaStrip ||
-        normalizeUrduMatchKey(cand) === pMouzaUrdu
-    );
-    if (!mouzaMatched) return false;
-
+    // 1. Check circle first (fast rejection of other circles)
     const pCircle = String(person.circle || '').trim();
-    if (!pCircle || pCircle === 'غیر متعین سرکل') return true;
-
-    const pCircleNorm = normalizeEngKey(pCircle);
-    const pCircleUrdu = normalizeUrduMatchKey(pCircle);
-    const targetCircleCandidates = [revenueCircle, toUrduName(revenueCircle), masterMouzaObj?.revenueCircleUrdu].filter(Boolean);
-
-    if (targetCircleCandidates.some(cand => normalizeEngKey(cand) === pCircleNorm || normalizeUrduMatchKey(cand) === pCircleUrdu)) {
-        return true;
+    if (pCircle && pCircle !== 'غیر متعین سرکل') {
+        const targetCircleCandidates = [revenueCircle, toUrduName(revenueCircle), masterMouzaObj?.revenueCircleUrdu].filter(Boolean);
+        const circleMatched = targetCircleCandidates.some(cand => scoreUrduMouzaSimilarity(cand, pCircle) <= 2.5);
+        if (!circleMatched) {
+            const otherCircleExistsInMaster = masterMouzas.some(m =>
+                normalizeEngKey(m.revenueCircle) !== normalizeEngKey(revenueCircle) &&
+                (scoreUrduMouzaSimilarity(m.revenueCircle, pCircle) <= 2.5 ||
+                 scoreUrduMouzaSimilarity(toUrduName(m.revenueCircle), pCircle) <= 2.5 ||
+                 (m.revenueCircleUrdu && scoreUrduMouzaSimilarity(m.revenueCircleUrdu, pCircle) <= 2.5))
+            );
+            if (otherCircleExistsInMaster) return false;
+        }
     }
 
-    // Fallback when circle names are in different scripts (English vs Urdu without an explicit Urdu override)
-    const otherCircleExistsInMaster = masterMouzas.some(m =>
-        normalizeEngKey(m.revenueCircle) !== normalizeEngKey(revenueCircle) &&
-        (normalizeEngKey(m.revenueCircle) === pCircleNorm ||
-         normalizeUrduMatchKey(toUrduName(m.revenueCircle)) === pCircleUrdu ||
-         normalizeUrduMatchKey(m.revenueCircleUrdu) === pCircleUrdu)
-    );
-    return !otherCircleExistsInMaster;
+    // 2. Score mouza match (exact -> Unicode variant -> phonetic -> safe fuzzy with modifier guard)
+    const targetMouzaCandidates = [mouzaEng, toUrduName(mouzaEng), masterMouzaObj?.urduName].filter(Boolean);
+    let targetScore = Infinity;
+    for (let i = 0; i < targetMouzaCandidates.length; i++) {
+        const sc = scoreUrduMouzaSimilarity(targetMouzaCandidates[i], person.mouza);
+        if (sc < targetScore) targetScore = sc;
+    }
+    if (!Number.isFinite(targetScore)) return false;
+
+    // Exact / Unicode-normalized matches win immediately
+    if (targetScore <= 1) return true;
+
+    // 3. Best-match guard: if another mouza in the same circle matches strictly better, don't cross-match
+    const bestInCircle = getBestCircleMouzaScoreInCircle(revenueCircle, person.mouza);
+    return targetScore <= bestInCircle;
 }
 
 function ensureAitReportPersonsDomReady() {
