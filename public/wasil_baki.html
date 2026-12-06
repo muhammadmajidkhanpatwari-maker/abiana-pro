@@ -506,12 +506,47 @@
         <!-- ============================================================= -->
         <div class="tab-pane fade" id="pane-recovery-reports" role="tabpanel">
             
+            <!-- AIT Mode Only: Mouza-wise Taxpayers Excel Upload & Manual Add Card -->
+            <div class="card p-3 shadow-sm mb-3 border-success no-print d-none" id="aitTaxpayerUploadCard">
+                <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
+                    <div>
+                        <h5 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h5>
+                        <small class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, Amount, PSID, موضع، قانون گوئی، رقبہ، قوم، Remarks) اپلوڈ کریں یا مینوئل شامل کریں</small>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="badge bg-success-subtle text-success border border-success px-3 py-2 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
+                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold" id="btnClearAitTaxpayers">🗑️ لسٹ صاف کریں</button>
+                    </div>
+                </div>
+                <div class="row g-2 align-items-end">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold mb-1">📥 AIT افراد کی ایکسل فائل منتخب کریں (1 یا زائد فائلیں):</label>
+                        <input type="file" id="aitTaxpayerExcelInput" class="form-control form-control-sm border-success" multiple accept=".xlsx, .xls, .csv">
+                    </div>
+                    <div class="col-md-3">
+                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold py-2" id="btnUploadAitTaxpayers">
+                            ⚡ AIT ایکسل اپلوڈ کریں
+                        </button>
+                    </div>
+                    <div class="col-md-3">
+                        <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold py-2" id="btnOpenAddAitPerson">
+                            ➕ مینوئل بندہ شامل کریں (Add Manual)
+                        </button>
+                    </div>
+                </div>
+            </div>
+
             <!-- Report Controls Card -->
             <div class="card p-3 shadow-sm mb-3 border-info no-print">
-                <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom">
+                <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
                     <div>
                         <h5 id="wbReportGeneratorTitle" class="fw-bold text-dark mb-0">📑 خودکار e-Abiana ریکوری رپورٹ جنریٹر (Automated Recovery Report)</h5>
                         <small id="wbReportGeneratorSubtitle" class="text-muted">قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ e-Abiana ریکوری رپورٹ تیار کریں</small>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-success fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitTaxpayersList">
+                            📋 فہرست دیکھیں (See List) <span class="badge bg-light text-success ms-1" id="aitSeeListCountBadge">0</span>
+                        </button>
                     </div>
                 </div>
 
@@ -881,12 +916,163 @@
     </div>
 </div>
 
+<!-- ================================================================= -->
+<!-- AIT TAXPAYERS LIST MODAL (Circle Wise -> Mouza Wise -> Total List)-->
+<!-- ================================================================= -->
+<div class="modal fade" id="aitTaxpayersListModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h5 class="modal-title fw-bold mb-0">📋 اے آئی ٹی (AIT) ٹیکس دہندگان کی فہرست</h5>
+                    <span class="badge bg-light text-success fw-bold" id="aitModalHeaderBadge">0 افراد</span>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <!-- View Switcher & Quick Actions -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
+                    <div class="btn-group btn-group-sm" role="group">
+                        <button type="button" class="btn btn-success fw-bold px-3" id="btnAitViewCircle">🌐 سرکل وائز (Circle Wise)</button>
+                        <button type="button" class="btn btn-outline-success fw-bold px-3" id="btnAitViewMouza">🏘️ موضع وائز (Mouza Wise)</button>
+                        <button type="button" class="btn btn-outline-success fw-bold px-3" id="btnAitViewTotal">👥 مکمل فہرست (Total List)</button>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-success btn-sm fw-bold" id="btnAitListManualAdd">➕ مینوئل شامل کریں</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnExportAitListExcel">📊 ایکسل ڈاؤنلوڈ</button>
+                    </div>
+                </div>
+
+                <!-- Filters Bar -->
+                <div class="row g-2 align-items-end mb-2">
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold mb-1">قانون گوئی / سرکل فلٹر:</label>
+                        <select class="form-select form-select-sm fw-bold border-success" id="aitListCircleFilter">
+                            <option value="all">تمام سرکلز / قانون گوئیاں</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold mb-1">موضع فلٹر:</label>
+                        <select class="form-select form-select-sm fw-bold border-success" id="aitListMouzaFilter">
+                            <option value="all">تمام موضع جات</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold mb-1">تلاش کریں:</label>
+                        <input type="text" class="form-control form-control-sm" id="aitListSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC، PSID، موضع، قانون گوئی یا قوم تلاش کریں...">
+                    </div>
+                </div>
+
+                <!-- Breadcrumb & Summary Strip -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 mb-2 bg-light rounded border" id="aitListSummaryBar">
+                    <span class="small fw-bold text-dark" id="aitListSummaryText">کل افراد: 0</span>
+                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold d-none" id="btnAitResetFilters">✖ فلٹر ختم کریں</button>
+                </div>
+
+                <!-- Dynamic List Container -->
+                <div id="aitListContentContainer"></div>
+
+                <!-- Pagination Bar (for Total List when > page size) -->
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 d-none" id="aitListPaginationBar">
+                    <small class="text-muted fw-bold" id="aitListPageInfo"></small>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-success fw-bold" id="btnAitPrevPage">⬅️ پچھلا صفحہ</button>
+                        <button type="button" class="btn btn-outline-success fw-bold" id="btnAitNextPage">اگلا صفحہ ➡️</button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- ADD / EDIT SINGLE AIT TAXPAYER MODAL                              -->
+<!-- ================================================================= -->
+<div class="modal fade" id="aitPersonModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title fw-bold" id="aitPersonModalTitle">➕ اے آئی ٹی (AIT) بندہ شامل کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div id="aitPersonFeedback" class="alert alert-success py-2 small mb-2 d-none"></div>
+                <form id="aitPersonForm">
+                    <input type="hidden" id="aitPersonEditId">
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">قانون گوئی / سرکل (Circle):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonCircle" list="dlAitCircles" placeholder="مثال: گرمانی" required>
+                            <datalist id="dlAitCircles"></datalist>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">موضع (Mouza):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonMouza" list="dlAitMouzas" placeholder="مثال: پتی چاکر خان" required>
+                            <datalist id="dlAitMouzas"></datalist>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">تحصیل (Tehsil):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonTehsil" placeholder="KOT ADDU">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نام (Name):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonName" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">ولدیت (Father Name):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonFatherName">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">شناختی کارڈ (CNIC):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonCnic" placeholder="3230310410551">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">رقم (Amount):</label>
+                            <input type="number" min="0" step="any" class="form-control form-control-sm fw-bold" id="aitPersonAmount" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">PSID:</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonPsid" placeholder="40752611227932699">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">قسم (Type):</label>
+                            <input type="text" class="form-control form-control-sm" id="aitPersonType" value="Crop" placeholder="Crop">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">رقبہ (K-M-F):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm" id="aitPersonArea" placeholder="131-1-0">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">قوم (Caste):</label>
+                            <input type="text" class="form-control form-control-sm" id="aitPersonCaste" placeholder="جٹ">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Remarks:</label>
+                            <input type="text" class="form-control form-control-sm" id="aitPersonRemarks">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-outline-success fw-bold" id="btnSaveAndAddNextAitPerson">➕ محفوظ کر کے اگلا شامل کریں</button>
+                    <button type="button" class="btn btn-success px-4 fw-bold" id="btnSaveAitPerson">💾 محفوظ کریں</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Essential External Libraries (CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.4"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.5"></script>
 
 </body>
 </html>
