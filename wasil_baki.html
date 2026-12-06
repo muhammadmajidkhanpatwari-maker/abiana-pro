@@ -1094,6 +1094,17 @@
                             <label class="form-label small fw-bold">قوم (Caste):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonCaste" placeholder="جٹ">
                         </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">رقم / ڈیمانڈ (Amount):</label>
+                            <input type="number" min="0" step="1" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonAmount" placeholder="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">اسٹیٹس (Status):</label>
+                            <select class="form-select form-select-sm fw-bold" id="aitPersonStatus">
+                                <option value="UNPAID">❌ بقایا (UNPAID)</option>
+                                <option value="PAID">✅ وصول شدہ (PAID)</option>
+                            </select>
+                        </div>
                     </div>
                 </form>
             </div>
