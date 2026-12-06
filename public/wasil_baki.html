@@ -511,7 +511,7 @@
                 <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
                     <div>
                         <h5 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h5>
-                        <small class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, Amount, PSID, موضع، قانون گوئی، رقبہ، قوم، Remarks) اپلوڈ کریں یا مینوئل شامل کریں</small>
+                        <small class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, Amount, موضع، قانون گوئی، رقبہ، قوم، Remarks) اپلوڈ کریں یا مینوئل شامل کریں</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <span class="badge bg-success-subtle text-success border border-success px-3 py-2 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
@@ -550,7 +550,7 @@
                     </div>
                 </div>
 
-                <!-- Update Latest Excel Collections (Optional multi-excel refresh / AIT PSID Paid-Unpaid Check) -->
+                <!-- Update Latest Excel Collections (Optional multi-excel refresh / AIT CNIC Paid-Unpaid Check) -->
                 <div class="p-2 mb-3 bg-light rounded border">
                     <div class="row g-2 align-items-center">
                         <div class="col-md-8">
@@ -967,7 +967,7 @@
                     </div>
                     <div class="col-md-4">
                         <label class="form-label small fw-bold mb-1">تلاش کریں:</label>
-                        <input type="text" class="form-control form-control-sm" id="aitListSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC، PSID، موضع، قانون گوئی یا قوم...">
+                        <input type="text" class="form-control form-control-sm" id="aitListSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، شناختی کارڈ (CNIC)، موضع، قانون گوئی یا قوم...">
                     </div>
                 </div>
 
@@ -1033,17 +1033,13 @@
                             <label class="form-label small fw-bold">ولدیت (Father Name):</label>
                             <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonFatherName">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">شناختی کارڈ (CNIC):</label>
                             <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonCnic" placeholder="3230310410551">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">رقم (Amount):</label>
                             <input type="number" min="0" step="any" class="form-control form-control-sm fw-bold" id="aitPersonAmount" required>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">PSID:</label>
-                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonPsid" placeholder="40752611227932699">
                         </div>
                         <div class="col-md-3">
                             <label class="form-label small fw-bold">قسم (Type):</label>
@@ -1087,7 +1083,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.6"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.7"></script>
 
 </body>
 </html>
