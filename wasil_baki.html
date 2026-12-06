@@ -507,29 +507,29 @@
         <div class="tab-pane fade" id="pane-recovery-reports" role="tabpanel">
             
             <!-- AIT Mode Only: Mouza-wise Taxpayers Excel Upload & Manual Add Card -->
-            <div class="card p-3 shadow-sm mb-3 border-success no-print d-none" id="aitTaxpayerUploadCard">
+            <div class="card p-2 px-3 shadow-sm mb-2 border-success no-print d-none" id="aitTaxpayerUploadCard">
                 <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
                     <div>
-                        <h5 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h5>
-                        <small class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم، Remarks) اپلوڈ کریں یا مینوئل شامل کریں</small>
+                        <h6 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h6>
+                        <small id="aitUploadHintText" class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم) اپلوڈ کریں یا مینوئل شامل کریں</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span class="badge bg-success-subtle text-success border border-success px-3 py-2 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
-                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold" id="btnClearAitTaxpayers">🗑️ لسٹ صاف کریں</button>
+                        <span class="badge bg-success-subtle text-success border border-success px-2 py-1 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
+                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold py-1" id="btnClearAitTaxpayers">🗑️ لسٹ صاف کریں</button>
                     </div>
                 </div>
                 <div class="row g-2 align-items-end">
-                    <div class="col-md-6">
-                        <label class="form-label small fw-bold mb-1">📥 AIT افراد کی ایکسل فائل منتخب کریں (1 یا زائد فائلیں):</label>
+                    <div class="col-md-5">
+                        <label id="aitUploadFileLabel" class="form-label small fw-bold mb-1">📥 AIT افراد کی ایکسل فائل منتخب کریں:</label>
                         <input type="file" id="aitTaxpayerExcelInput" class="form-control form-control-sm border-success" multiple accept=".xlsx, .xls, .csv">
                     </div>
                     <div class="col-md-3">
-                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold py-2" id="btnUploadAitTaxpayers">
+                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold py-1" id="btnUploadAitTaxpayers">
                             ⚡ AIT ایکسل اپلوڈ کریں
                         </button>
                     </div>
-                    <div class="col-md-3">
-                        <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold py-2" id="btnOpenAddAitPerson">
+                    <div class="col-md-4">
+                        <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold py-1" id="btnOpenAddAitPerson">
                             ➕ مینوئل بندہ شامل کریں (Add Manual)
                         </button>
                     </div>
@@ -1035,17 +1035,13 @@
                             <label class="form-label small fw-bold">قسم (Type):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonType" value="Crop" placeholder="Crop">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">رقبہ (K-M-F):</label>
                             <input type="text" dir="ltr" class="form-control form-control-sm" id="aitPersonArea" placeholder="131-1-0">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">قوم (Caste):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonCaste" placeholder="جٹ">
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">Remarks:</label>
-                            <input type="text" class="form-control form-control-sm" id="aitPersonRemarks">
                         </div>
                     </div>
                 </form>
@@ -1107,7 +1103,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.8"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.9"></script>
 
 </body>
 </html>
