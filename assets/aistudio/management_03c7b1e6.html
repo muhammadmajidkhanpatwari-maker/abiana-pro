@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Abiana Management Pro v4.5 - Accurate Sync</title>
+    
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <style>
+        :root { --primary: #1a73e8; --success: #1e7e34; --danger: #d93025; --bg: #f4f7f9; }
+        body { background-color: var(--bg); font-family: 'Segoe UI', sans-serif; font-size: 14px; }
+        .navbar-custom { background: var(--primary); color: white; padding: 10px 20px; position: sticky; top: 0; z-index: 1000; }
+        .card { border-radius: 12px; border: none; box-shadow: 0 4px 10px rgba(0,0,0,0.05); margin-bottom: 15px; }
+        .table-wrapper { background: white; border-radius: 12px; overflow-y: auto; max-height: 60vh; border: 1px solid #ddd; }
+        thead th { background: var(--primary) !important; color: white !important; position: sticky; top: 0; padding: 12px !important; }
+        .badge-paid { background: #e6ffed; color: var(--success); padding: 5px 12px; border-radius: 20px; font-weight: bold; border: 1px solid #b7ebc6; }
+        .badge-unpaid { background: #ffeef0; color: var(--danger); padding: 5px 12px; border-radius: 20px; font-weight: bold; border: 1px solid #ffa39e; }
+        .mismatch-box { background: #fff3cd; border: 1px solid #ffeeba; color: #856404; }
+        @media print { .no-print { display: none !important; } .table-wrapper { max-height: none; overflow: visible; } }
+    </style>
+</head>
+<body>
+
+<div class="navbar-custom d-flex justify-content-between align-items-center no-print">
+    <div class="fw-bold fs-5">🚀 Abiana Pro v4.5 (Accurate Sync)</div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-light btn-sm fw-bold" onclick="exportFullData()">📥 Backup</button>
+        <button class="btn btn-light btn-sm fw-bold" onclick="document.getElementById('importFile').click()">📤 Restore</button>
+        <input type="file" id="importFile" hidden accept=".json" onchange="importFullData(this)">
+        <button class="btn btn-warning btn-sm fw-bold" onclick="mUndo()">↩ Undo</button>
+    </div>
+</div>
+
+<div class="container-fluid mt-3">
+    <div class="row">
+        <!-- Sidebar -->
+        <div class="col-md-3 no-print">
+            <div class="card p-3 border-start border-4 border-primary shadow-sm">
+                <h6 class="fw-bold text-primary border-bottom pb-2">COLLECTION DASHBOARD</h6>
+                <div class="row g-2">
+                    <div class="col-6 small text-muted">Total:</div>
+                    <div id="mStatTotal" class="col-6 fw-bold text-end">0</div>
+                    <div class="col-6 small text-muted text-success">Paid:</div>
+                    <div id="mStatPaid" class="col-6 fw-bold text-success text-end">0</div>
+                    <div class="col-12 mt-2 pt-2 border-top">
+                        <div id="mStatAmount" class="fw-bold text-primary fs-5">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="mismatchCard" class="card p-3 mismatch-box d-none">
+                <h6 class="fw-bold"><span id="mismatchCount">0</span> Mismatches</h6>
+                <button class="btn btn-dark btn-sm w-100 fw-bold mt-2" onclick="downloadMismatches()">Download List</button>
+            </div>
+
+            <div class="card p-3 shadow-sm">
+                <button class="btn btn-primary btn-sm w-100 fw-bold mb-2" data-bs-toggle="modal" data-bs-target="#addModal">+ Add Consumer</button>
+                <button class="btn btn-outline-danger btn-sm w-100 fw-bold" onclick="mClearAll()">Clear All</button>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="col-md-9">
+            <div class="card p-4 no-print border-2 border-dashed shadow-sm">
+                <div class="text-center mb-3">
+                    <h5 class="fw-bold text-success">📤 SYNC FROM EXCEL</h5>
+                    <p class="text-muted small">کھاتہ نمبر (D) اور اسٹیٹس (O) میچ کیا جائے گا۔</p>
+                </div>
+                <div class="input-group">
+                    <input type="file" id="mExcelFile" class="form-control" accept=".xlsx, .xls, .csv">
+                    <button class="btn btn-success fw-bold px-5" onclick="processExcelFile()">SYNC NOW</button>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 mb-3 no-print mt-3">
+                <input type="text" id="mSearchInput" class="form-control border-primary shadow-sm" onkeyup="mFilter()" placeholder="سرچ کریں...">
+                <select id="mStatusFilter" class="form-select shadow-sm" style="width: 200px;" onchange="mFilter()">
+                    <option value="all">All Records</option>
+                    <option value="paid">Paid Only</option>
+                    <option value="unpaid">Unpaid Only</option>
+                </select>
+                <button class="btn btn-dark fw-bold px-4 shadow-sm" onclick="window.print()">PRINT</button>
+            </div>
+
+            <div class="table-wrapper shadow-sm mt-2">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>SR</th>
+                            <th>PSID</th>
+                            <th>Khata</th>
+                            <th>Consumer Name</th>
+                            <th>Father Name</th>
+                            <th>Amount</th>
+                            <th>Status</th>
+                            <th class="no-print">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="mTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Add New -->
+<div class="modal fade" id="addModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header"><h5>Add New Record</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <input type="text" id="newKhata" class="form-control mb-2" placeholder="Khata No">
+                <input type="text" id="newName" class="form-control mb-2" placeholder="Name">
+                <input type="text" id="newFather" class="form-control mb-2" placeholder="Waldiyat">
+                <input type="text" id="newPsid" class="form-control mb-2" placeholder="PSID">
+                <input type="number" id="newAmount" class="form-control mb-2" placeholder="Amount">
+            </div>
+            <div class="modal-footer"><button class="btn btn-primary w-100" onclick="addNewConsumer()">SAVE</button></div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    let mBillData = [];
+    let mMismatchList = [];
+    let mHistory = [];
+
+    window.onload = () => {
+        const saved = localStorage.getItem('abiana_master_data');
+        if (saved) {
+            mBillData = JSON.parse(saved);
+            renderTable();
+        }
+    };
+
+    function cleanVal(val) {
+        if (!val) return "";
+        let s = String(val).trim();
+        if (s.endsWith('.0')) s = s.substring(0, s.length - 2);
+        return s;
+    }
+
+    function processExcelFile() {
+        const file = document.getElementById('mExcelFile').files[0];
+        if (!file) return alert("Select file!");
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const data = new Uint8Array(e.target.result);
+            const workbook = XLSX.read(data, { type: 'array' });
+            const rows = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { header: 1 });
+            
+            let updates = 0;
+            mMismatchList = [];
+
+            for (let i = 1; i < rows.length; i++) {
+                const row = rows[i];
+                if (!row || row.length < 4) continue;
+
+                const khataEx = cleanVal(row[3]); // Column D
+                const statusEx = String(row[14] || "").toUpperCase().trim(); // Column O
+
+                if (!khataEx) continue;
+
+                // ✅ بہتر لاجک: پہلے UNPAID چیک کرو، پھر PAID
+                let finalStatus = "UNPAID";
+                if (statusEx.includes("UNPAID")) {
+                    finalStatus = "UNPAID";
+                } else if (statusEx.includes("PAID")) {
+                    finalStatus = "PAID";
+                }
+
+                const matchIdx = mBillData.findIndex(item => cleanVal(item.khata) === khataEx);
+                
+                if (matchIdx !== -1) {
+                    mBillData[matchIdx].status = finalStatus;
+                    updates++;
+                } else {
+                    mMismatchList.push({ Khata: khataEx, Status: finalStatus });
+                }
+            }
+
+            alert(`Sync Finished!\nUpdated: ${updates}\nMismatched: ${mMismatchList.length}`);
+            updateMismatchUI();
+            mSave();
+        };
+        reader.readAsArrayBuffer(file);
+    }
+
+    function renderTable() {
+        const tbody = document.getElementById('mTableBody');
+        tbody.innerHTML = '';
+        mBillData.forEach((item, i) => {
+            const tr = document.createElement('tr');
+            const st = item.status || 'UNPAID';
+            tr.setAttribute('data-paid', st.toLowerCase());
+            const badge = (st === 'PAID') ? 'badge-paid' : 'badge-unpaid';
+            tr.innerHTML = `
+                <td>${i + 1}</td>
+                <td class="small">${item.psid || ''}</td>
+                <td class="fw-bold">${item.khata}</td>
+                <td class="fw-bold">${item.name}</td>
+                <td>${item.father || ''}</td>
+                <td class="text-primary fw-bold">${item.amount}</td>
+                <td><span class="${badge}">${st}</span></td>
+                <td class="no-print"><button class="btn btn-sm btn-outline-danger border-0" onclick="deleteRow(${i})">×</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+        mUpdateDashboard();
+    }
+
+    function mUpdateDashboard() {
+        let sum = 0, paid = 0;
+        mBillData.forEach(b => {
+            sum += parseFloat(String(b.amount).replace(/,/g, '')) || 0;
+            if (b.status === 'PAID') paid++;
+        });
+        document.getElementById('mStatTotal').innerText = mBillData.length;
+        document.getElementById('mStatPaid').innerText = paid;
+        document.getElementById('mStatAmount').innerText = "Total: PKR " + sum.toLocaleString();
+    }
+
+    function updateMismatchUI() {
+        const card = document.getElementById('mismatchCard');
+        if (mMismatchList.length > 0) {
+            card.classList.remove('d-none');
+            document.getElementById('mismatchCount').innerText = mMismatchList.length;
+        } else card.classList.add('d-none');
+    }
+
+    function downloadMismatches() {
+        const ws = XLSX.utils.json_to_sheet(mMismatchList);
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Not Found");
+        XLSX.writeFile(wb, "Khatas_Not_Found.xlsx");
+    }
+
+    function addNewConsumer() {
+        const kh = document.getElementById('newKhata').value;
+        const nm = document.getElementById('newName').value;
+        if (!kh || !nm) return alert("Fill Name/Khata!");
+        mBillData.push({
+            khata: kh, name: nm,
+            father: document.getElementById('newFather').value,
+            psid: document.getElementById('newPsid').value,
+            amount: document.getElementById('newAmount').value,
+            status: 'UNPAID'
+        });
+        bootstrap.Modal.getInstance(document.getElementById('addModal')).hide();
+        mSave();
+    }
+
+    function mFilter() {
+        const term = document.getElementById("mSearchInput").value.toLowerCase();
+        const stat = document.getElementById("mStatusFilter").value;
+        document.querySelectorAll("#mTableBody tr").forEach(row => {
+            const txt = row.innerText.toLowerCase();
+            const isP = row.getAttribute('data-paid');
+            row.style.display = (txt.includes(term) && (stat === "all" || isP === stat)) ? "" : "none";
+        });
+    }
+
+    function mSave() {
+        localStorage.setItem('abiana_master_data', JSON.stringify(mBillData));
+        mRecordHistory();
+        renderTable();
+    }
+
+    function mRecordHistory() {
+        mHistory.push(JSON.stringify(mBillData));
+        if (mHistory.length > 50) mHistory.shift();
+    }
+
+    function mUndo() {
+        if (mHistory.length > 1) {
+            mHistory.pop();
+            mBillData = JSON.parse(mHistory[mHistory.length - 1]);
+            renderTable();
+        }
+    }
+
+    function exportFullData() {
+        const blob = new Blob([JSON.stringify(mBillData)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `Abiana_Backup.json`;
+        a.click();
+    }
+
+    function importFullData(input) {
+        const reader = new FileReader();
+        reader.onload = (e) => { mBillData = JSON.parse(e.target.result); mSave(); };
+        reader.readAsText(input.files[0]);
+    }
+
+    function deleteRow(i) { if(confirm("Delete?")) { mBillData.splice(i,1); mSave(); } }
+    function mClearAll() { if(confirm("Clear All?")) { mBillData = []; mSave(); } }
+</script>
+
+</body>
+</html>

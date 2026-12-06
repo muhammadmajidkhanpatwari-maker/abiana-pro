@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Abiana Pro - Page Redirect</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script>
+        // GitHub Pages SPA & Sub-page routing redirector
+        (function() {
+            var fullPath = window.location.pathname;
+            var search = window.location.search || '';
+            var hash = window.location.hash || '';
+
+            // Calculate repository or base path directory
+            var segments = fullPath.split('/').filter(Boolean);
+            
+            // Check target destination
+            var isManagement = fullPath.toLowerCase().indexOf('management') !== -1;
+            var isWasilBaki = fullPath.toLowerCase().indexOf('wasil') !== -1;
+            var targetPage = isWasilBaki ? 'wasil_baki.html' : (isManagement ? 'management.html' : 'index.html');
+
+            // Check if GitHub Pages repo name is in the first segment
+            // e.g., on user.github.io/<repo>/..., preserve repo name
+            var targetUrl = targetPage + search + hash;
+            if (segments.length > 1 && !fullPath.endsWith('.html')) {
+                targetUrl = '/' + segments[0] + '/' + targetPage + search + hash;
+            }
+
+            // Immediately redirect
+            try {
+                window.location.replace(targetUrl);
+            } catch (e) {
+                window.location.href = targetUrl;
+            }
+        })();
+    </script>
+    <style>
+        body {
+            background-color: #f0f2f5;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0;
+            padding: 20px;
+        }
+        .redirect-card {
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(13, 110, 253, 0.12);
+            padding: 36px 28px;
+            text-align: center;
+            max-width: 440px;
+            width: 100%;
+            border: 1px solid #dee2e6;
+        }
+        .brand-icon {
+            font-size: 2.8rem;
+            margin-bottom: 12px;
+        }
+        .spinner-custom {
+            width: 38px;
+            height: 38px;
+            border: 4px solid rgba(13, 110, 253, 0.15);
+            border-left-color: #0d6efd;
+            border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+            margin: 16px auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="redirect-card">
+        <div class="brand-icon">🚀</div>
+        <h4 class="fw-bold text-primary mb-1">ABIANA PRO</h4>
+        <p class="text-muted small mb-3">Punjab Abiana Cloud Extractor & Recovery System</p>
+        
+        <div class="spinner-custom"></div>
+        
+        <p class="fw-bold mb-1">صفحہ تلاش کیا جا رہا ہے، براہ کرم انتظار کریں...</p>
+        <p class="text-muted small mb-4">Redirecting you automatically to the requested page...</p>
+
+        <div class="d-flex flex-column gap-2">
+            <a href="index.html" class="btn btn-primary fw-bold py-2 shadow-sm">
+                🏠 Extractor (بلز نکالیں)
+            </a>
+            <a href="management.html" class="btn btn-outline-primary fw-bold py-2">
+                📊 Management & Status Sync
+            </a>
+        </div>
+    </div>
+</body>
+</html>
