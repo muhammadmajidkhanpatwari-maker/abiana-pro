@@ -1177,3 +1177,64 @@ body.patwari-lang-urdu #mLangFilter,
     }
 }
 
+/* AIT Persons List Print Sheet (prints ONLY when printing-ait-persons is active) */
+#aitPersonsPrintSheet {
+    display: none;
+}
+
+@media print {
+    #aitPersonsPrintSheet {
+        display: none !important;
+    }
+    html body.printing-ait-persons #mainAppSection,
+    html body.printing-ait-persons #mAppSection,
+    html body.printing-ait-persons #wbMainSection,
+    html.auth-logged-in body.printing-ait-persons #wbMainSection,
+    body.printing-ait-persons .modal-backdrop,
+    body.printing-ait-persons > *:not(#aitPersonsPrintSheet) {
+        display: none !important;
+    }
+    body.printing-ait-persons #aitPersonsPrintSheet {
+        display: block !important;
+        width: 100% !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        padding: 0 !important;
+        margin: 0 !important;
+    }
+    body.printing-ait-persons #aitPersonsPrintSheet table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        margin-bottom: 10px !important;
+    }
+    body.printing-ait-persons #aitPersonsPrintSheet th,
+    body.printing-ait-persons #aitPersonsPrintSheet td {
+        display: table-cell !important;
+        border: 1px solid #333 !important;
+        padding: 4px 5px !important;
+        font-size: 8.5pt !important;
+        color: #000000 !important;
+        text-align: center !important;
+    }
+    body.printing-ait-persons #aitPersonsPrintSheet thead th {
+        background: #e9ecef !important;
+        font-weight: 700 !important;
+    }
+    body.printing-ait-persons .ait-print-header {
+        text-align: center !important;
+        border-bottom: 2px solid #000 !important;
+        padding-bottom: 6px !important;
+        margin-bottom: 8px !important;
+    }
+    body.printing-ait-persons .ait-print-mouza-header {
+        background: #f1f5f9 !important;
+        border: 1px solid #333 !important;
+        padding: 4px 8px !important;
+        margin-top: 8px !important;
+        margin-bottom: 4px !important;
+        font-weight: 700 !important;
+        font-size: 9.5pt !important;
+        page-break-after: avoid;
+    }
+}
+

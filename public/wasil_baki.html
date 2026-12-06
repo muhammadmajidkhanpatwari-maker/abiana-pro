@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="css/style.css?v=6.5" rel="stylesheet">
+    <link href="css/style.css?v=6.6" rel="stylesheet">
 
     <!-- Fast Local Session Hydration -->
     <script>
@@ -511,7 +511,7 @@
                 <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
                     <div>
                         <h5 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h5>
-                        <small class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, Amount, موضع، قانون گوئی، رقبہ، قوم، Remarks) اپلوڈ کریں یا مینوئل شامل کریں</small>
+                        <small class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم، Remarks) اپلوڈ کریں یا مینوئل شامل کریں</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <span class="badge bg-success-subtle text-success border border-success px-3 py-2 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
@@ -676,6 +676,7 @@
                                 <th class="col-sr" style="width: 34px;">نمبر<br>شمار</th>
                                 <th class="col-patwari" style="width: 118px;">نام پٹواری</th>
                                 <th class="col-circle">پٹوار سرکل و شامل موضع جات</th>
+                                <th class="col-ait-persons no-print d-none" id="thAitPersonsCol" style="width: 82px;">کل افراد</th>
                                 <th class="col-amount" style="width: 88px;">کل رقم / ڈیمانڈ</th>
                                 <th class="col-amount" style="width: 88px;">وصول شدہ رقم</th>
                                 <th class="col-remission d-none" style="width: 78px;" id="thRemissionCol">چھوٹ / ری مشن</th>
@@ -684,7 +685,7 @@
                             </tr>
                         </thead>
                         <tbody id="reportTableBody">
-                            <tr><td colspan="8" class="text-center py-4 text-muted">رپورٹ تیار کرنے کے لیے اوپر سے ریونیو سرکل منتخب کر کے بٹن دبائیں</td></tr>
+                            <tr><td colspan="9" class="text-center py-4 text-muted">رپورٹ تیار کرنے کے لیے اوپر سے ریونیو سرکل منتخب کر کے بٹن دبائیں</td></tr>
                         </tbody>
                         <tfoot class="table-secondary fw-bold border-dark" id="reportTableFoot">
                             <!-- Populated with Grand Totals -->
@@ -939,6 +940,7 @@
                     </div>
                     <div class="d-flex flex-wrap gap-2">
                         <button type="button" class="btn btn-success btn-sm fw-bold" id="btnAitListManualAdd">➕ مینوئل شامل کریں</button>
+                        <button type="button" class="btn btn-outline-success btn-sm fw-bold" id="btnPrintAitList">🖨️ پرنٹ فہرست</button>
                         <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnExportAitListExcel">📊 ایکسل ڈاؤنلوڈ</button>
                     </div>
                 </div>
@@ -957,15 +959,7 @@
                             <option value="all">تمام موضع جات</option>
                         </select>
                     </div>
-                    <div class="col-md-2">
-                        <label class="form-label small fw-bold mb-1">اسٹیٹس فلٹر:</label>
-                        <select class="form-select form-select-sm fw-bold border-success" id="aitListStatusFilter">
-                            <option value="all">تمام (All)</option>
-                            <option value="PAID">وصول شدہ (PAID)</option>
-                            <option value="UNPAID">بقایا (UNPAID)</option>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
+                    <div class="col-md-6">
                         <label class="form-label small fw-bold mb-1">تلاش کریں:</label>
                         <input type="text" class="form-control form-control-sm" id="aitListSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، شناختی کارڈ (CNIC)، موضع، قانون گوئی یا قوم...">
                     </div>
@@ -1038,29 +1032,18 @@
                             <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonCnic" placeholder="3230310410551">
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold">رقم (Amount):</label>
-                            <input type="number" min="0" step="any" class="form-control form-control-sm fw-bold" id="aitPersonAmount" required>
-                        </div>
-                        <div class="col-md-3">
                             <label class="form-label small fw-bold">قسم (Type):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonType" value="Crop" placeholder="Crop">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">رقبہ (K-M-F):</label>
                             <input type="text" dir="ltr" class="form-control form-control-sm" id="aitPersonArea" placeholder="131-1-0">
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">قوم (Caste):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonCaste" placeholder="جٹ">
                         </div>
-                        <div class="col-md-3">
-                            <label class="form-label small fw-bold">اسٹیٹس (Status):</label>
-                            <select class="form-select form-select-sm fw-bold" id="aitPersonStatus">
-                                <option value="UNPAID">بقایا (UNPAID)</option>
-                                <option value="PAID">وصول شدہ (PAID)</option>
-                            </select>
-                        </div>
-                        <div class="col-12">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">Remarks:</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonRemarks">
                         </div>
@@ -1078,12 +1061,53 @@
     </div>
 </div>
 
+<!-- ================================================================= -->
+<!-- PATWARI / MOUZA PERSONS POPUP MODAL (From Report Total Persons)   -->
+<!-- ================================================================= -->
+<div class="modal fade no-print" id="aitReportPersonsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h5 class="modal-title fw-bold mb-0">👥 موضع وائز افراد کی تفصیل</h5>
+                    <span class="badge bg-light text-success fw-bold" id="aitReportPersonsBadge">0 افراد</span>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 mb-2 bg-light rounded border">
+                    <div class="small fw-bold text-dark" id="aitReportPersonsMeta">-</div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="button" class="btn btn-success btn-sm fw-bold" id="btnPrintAitReportPersons">🖨️ پرنٹ فہرست (Print List)</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnExportAitReportPersonsExcel">📊 ایکسل ڈاؤنلوڈ</button>
+                    </div>
+                </div>
+                <div class="row g-2 align-items-center mb-2">
+                    <div class="col-md-8">
+                        <div class="d-flex flex-wrap gap-1" id="aitReportPersonsMouzaTabs"></div>
+                    </div>
+                    <div class="col-md-4">
+                        <input type="text" class="form-control form-control-sm" id="aitReportPersonsSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC یا قوم تلاش کریں...">
+                    </div>
+                </div>
+                <div id="aitReportPersonsModalBody"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Dedicated Printable Container for Persons Lists Only -->
+<div id="aitPersonsPrintSheet"></div>
+
 <!-- Essential External Libraries (CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.7"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=7.8"></script>
 
 </body>
 </html>
