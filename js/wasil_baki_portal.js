@@ -542,8 +542,10 @@ function applyWbPortalModeUI(mode = activeWbMode) {
     if (isAit) {
         document.getElementById('thRemissionCol')?.classList.add('d-none');
         document.getElementById('repRemissionBox')?.classList.add('d-none');
+        sanitizeAitUploadCardDom();
+        sanitizeAitPersonModalDom();
     }
-    document.getElementById('thAitPersonsCol')?.classList.toggle('d-none', !isAit);
+    ensureAitReportTablePersonsHeader(isAit);
 }
 
 function switchWbMode(newMode) {
@@ -4501,13 +4503,12 @@ function handleGenerateReport() {
     document.getElementById('repDistrictName').innerText = toUrduName(sampleMouza.district || "Muzaffargarh");
     document.getElementById('repWasilBakiName').innerText = toUrduName(sampleMouza.wasilBaki || "wbnkotaddu");
 
-    // Toggle Remission Column & AIT Total Persons Column
+    // Toggle Remission Column & AIT Total Persons Column (auto-inject header if HTML was cached)
     const thRemission = document.getElementById('thRemissionCol');
     const remBox = document.getElementById('repRemissionBox');
     if (thRemission) thRemission.classList.toggle('d-none', !showRemission);
     if (remBox) remBox.classList.toggle('d-none', !showRemission);
-    const thAitPersons = document.getElementById('thAitPersonsCol');
-    if (thAitPersons) thAitPersons.classList.toggle('d-none', !aitActive);
+    ensureAitReportTablePersonsHeader(aitActive);
 
     const circleMappings = patwarMappings.filter(m => normalizeEngKey(m.revenueCircle) === normalizeEngKey(circle));
 
@@ -5468,7 +5469,30 @@ function updateAitViewModeButtons() {
     if (btnTotal) btnTotal.className = aitListViewMode === 'total' ? 'btn btn-success fw-bold px-3' : 'btn btn-outline-success fw-bold px-3';
 }
 
+function sanitizeAitListModalDom() {
+    const statusSel = document.getElementById('aitListStatusFilter');
+    if (statusSel) {
+        const col = statusSel.closest('[class*="col-"]');
+        if (col) col.remove();
+        const searchCol = document.getElementById('aitListSearchInput')?.closest('[class*="col-"]');
+        if (searchCol) searchCol.className = 'col-md-6';
+    }
+    if (!document.getElementById('btnPrintAitList')) {
+        const exportBtn = document.getElementById('btnExportAitListExcel');
+        if (exportBtn && exportBtn.parentElement) {
+            const pBtn = document.createElement('button');
+            pBtn.type = 'button';
+            pBtn.id = 'btnPrintAitList';
+            pBtn.className = 'btn btn-outline-success btn-sm fw-bold';
+            pBtn.innerText = '🖨️ پرنٹ فہرست';
+            pBtn.addEventListener('click', printCurrentAitTaxpayersList);
+            exportBtn.parentElement.insertBefore(pBtn, exportBtn);
+        }
+    }
+}
+
 function openAitTaxpayersListModal(initialMode = 'circle') {
+    sanitizeAitListModalDom();
     aitListViewMode = initialMode || 'circle';
     aitListPage = 1;
     populateAitListFilterDropdowns();
@@ -5784,7 +5808,82 @@ function populateAitPersonDatalists() {
     }
 }
 
+function sanitizeAitUploadCardDom() {
+    const card = document.getElementById('aitTaxpayerUploadCard');
+    if (card) {
+        card.classList.remove('mb-3');
+        card.classList.add('mb-2');
+        const body = card.querySelector('.card-body');
+        if (body) {
+            body.classList.remove('p-3');
+            body.classList.add('p-2', 'px-3');
+        }
+    }
+    const excelInp = document.getElementById('aitTaxpayerExcelInput');
+    if (excelInp) {
+        const col = excelInp.closest('[class*="col-"]');
+        if (col) {
+            col.className = 'col-md-5';
+            const lbl = col.querySelector('label');
+            if (lbl) lbl.innerText = '📥 AIT افراد کی ایکسل فائل منتخب کریں:';
+        }
+        const row = excelInp.closest('.row');
+        if (row) {
+            const upCol = document.getElementById('btnUploadAitTaxpayers')?.closest('[class*="col-"]');
+            const addCol = document.getElementById('btnOpenAddAitPerson')?.closest('[class*="col-"]');
+            if (upCol) upCol.className = 'col-md-3';
+            if (addCol) addCol.className = 'col-md-4';
+            const upBtn = document.getElementById('btnUploadAitTaxpayers');
+            const addBtn = document.getElementById('btnOpenAddAitPerson');
+            if (upBtn) { upBtn.classList.remove('py-2'); upBtn.classList.add('py-1'); }
+            if (addBtn) { addBtn.classList.remove('py-2'); addBtn.classList.add('py-1'); }
+        }
+    }
+    const hintEl = document.getElementById('aitUploadHintText') || document.querySelector('#aitTaxpayerUploadCard small.text-muted');
+    if (hintEl) {
+        hintEl.innerText = 'ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم) اپلوڈ کریں یا مینوئل شامل کریں';
+    }
+}
+
+function sanitizeAitPersonModalDom() {
+    ['aitPersonAmount', 'aitPersonStatus', 'aitPersonRemarks', 'aitPersonPsid'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.required = false;
+            const col = el.closest('[class*="col-"]');
+            if (col) col.remove();
+        }
+    });
+    ['aitPersonCnic', 'aitPersonType', 'aitPersonArea', 'aitPersonCaste'].forEach(id => {
+        const el = document.getElementById(id);
+        const col = el ? el.closest('[class*="col-"]') : null;
+        if (col) col.className = 'col-md-6';
+    });
+}
+
+function ensureAitReportTablePersonsHeader(aitActive) {
+    const headerRow = document.querySelector('#reportMainTable thead tr');
+    if (!headerRow) return;
+    let th = document.getElementById('thAitPersonsCol');
+    if (!th) {
+        th = document.createElement('th');
+        th.id = 'thAitPersonsCol';
+        th.className = 'col-ait-persons no-print d-none';
+        th.style.width = '78px';
+        th.style.whiteSpace = 'nowrap';
+        th.innerText = 'کل افراد';
+        const circleTh = headerRow.querySelector('th.col-circle');
+        if (circleTh) {
+            circleTh.insertAdjacentElement('afterend', th);
+        } else {
+            headerRow.appendChild(th);
+        }
+    }
+    th.classList.toggle('d-none', !aitActive);
+}
+
 function openAddAitPersonModal() {
+    sanitizeAitPersonModalDom();
     populateAitPersonDatalists();
     document.getElementById('aitPersonEditId').value = '';
     document.getElementById('aitPersonModalTitle').innerText = '➕ اے آئی ٹی (AIT) بندہ شامل کریں';
@@ -5806,7 +5905,6 @@ function openAddAitPersonModal() {
     document.getElementById('aitPersonType').value = 'Crop';
     document.getElementById('aitPersonArea').value = '';
     document.getElementById('aitPersonCaste').value = '';
-    document.getElementById('aitPersonRemarks').value = '';
 
     const modalEl = document.getElementById('aitPersonModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
@@ -5815,6 +5913,7 @@ function openAddAitPersonModal() {
 }
 
 window.openEditAitPersonModal = (encodedId) => {
+    sanitizeAitPersonModalDom();
     const personId = decodeURIComponent(encodedId || '');
     const person = aitTaxpayers.find(p => p.id === personId);
     if (!person) return;
@@ -5837,7 +5936,6 @@ window.openEditAitPersonModal = (encodedId) => {
     document.getElementById('aitPersonType').value = person.type || '';
     document.getElementById('aitPersonArea').value = person.area || '';
     document.getElementById('aitPersonCaste').value = person.caste || '';
-    document.getElementById('aitPersonRemarks').value = person.remarks || '';
 
     const modalEl = document.getElementById('aitPersonModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
@@ -5856,7 +5954,6 @@ async function handleSaveAitPerson(keepOpen = false) {
     const type = (document.getElementById('aitPersonType')?.value || '').trim();
     const area = (document.getElementById('aitPersonArea')?.value || '').trim();
     const caste = (document.getElementById('aitPersonCaste')?.value || '').trim();
-    const remarks = (document.getElementById('aitPersonRemarks')?.value || '').trim();
 
     if (!circle || !mouza || !name) {
         return alert("قانون گوئی، موضع اور نام درج کرنا ضروری ہے!");
@@ -5867,14 +5964,14 @@ async function handleSaveAitPerson(keepOpen = false) {
         if (idx >= 0) {
             aitTaxpayers[idx] = {
                 ...aitTaxpayers[idx],
-                circle, mouza, tehsil, name, fatherName, cnic, type, area, caste, remarks
+                circle, mouza, tehsil, name, fatherName, cnic, type, area, caste
             };
         }
     } else {
         aitTaxpayers.push({
             id: `aitp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
             srNo: '',
-            circle, mouza, tehsil, name, fatherName, cnic, type, area, caste, remarks
+            circle, mouza, tehsil, name, fatherName, cnic, type, area, caste, remarks: ''
         });
     }
 
@@ -5892,7 +5989,6 @@ async function handleSaveAitPerson(keepOpen = false) {
         document.getElementById('aitPersonCnic').value = '';
         document.getElementById('aitPersonArea').value = '';
         document.getElementById('aitPersonCaste').value = '';
-        document.getElementById('aitPersonRemarks').value = '';
         document.getElementById('aitPersonName').focus();
     } else {
         const modalEl = document.getElementById('aitPersonModal');
@@ -6246,7 +6342,84 @@ function doesAitPersonMatchReportMouza(person, revenueCircle, mouzaEng, masterMo
     return !otherCircleExistsInMaster;
 }
 
+function ensureAitReportPersonsDomReady() {
+    if (!document.getElementById('aitPersonsDynamicPrintCss')) {
+        const st = document.createElement('style');
+        st.id = 'aitPersonsDynamicPrintCss';
+        st.textContent = `
+            #aitPersonsPrintSheet { display: none; }
+            @media print {
+                #aitPersonsPrintSheet { display: none !important; }
+                html body.printing-ait-persons #wbMainSection,
+                html.auth-logged-in body.printing-ait-persons #wbMainSection,
+                body.printing-ait-persons .modal-backdrop,
+                body.printing-ait-persons > *:not(#aitPersonsPrintSheet) { display: none !important; }
+                body.printing-ait-persons #aitPersonsPrintSheet { display: block !important; width: 100% !important; background: #fff !important; color: #000 !important; }
+                body.printing-ait-persons #aitPersonsPrintSheet table { width: 100% !important; border-collapse: collapse !important; margin-bottom: 10px !important; }
+                body.printing-ait-persons #aitPersonsPrintSheet th,
+                body.printing-ait-persons #aitPersonsPrintSheet td { display: table-cell !important; border: 1px solid #333 !important; padding: 4px 5px !important; font-size: 8.5pt !important; color: #000 !important; text-align: center !important; }
+                body.printing-ait-persons #aitPersonsPrintSheet thead th { background: #e9ecef !important; font-weight: 700 !important; }
+                body.printing-ait-persons .ait-print-header { text-align: center !important; border-bottom: 2px solid #000 !important; padding-bottom: 6px !important; margin-bottom: 8px !important; }
+                body.printing-ait-persons .ait-print-mouza-header { background: #f1f5f9 !important; border: 1px solid #333 !important; padding: 4px 8px !important; margin-top: 8px !important; margin-bottom: 4px !important; font-weight: 700 !important; font-size: 9.5pt !important; page-break-after: avoid; }
+            }
+        `;
+        document.head.appendChild(st);
+    }
+
+    if (!document.getElementById('aitPersonsPrintSheet')) {
+        const sheet = document.createElement('div');
+        sheet.id = 'aitPersonsPrintSheet';
+        document.body.appendChild(sheet);
+    }
+
+    if (!document.getElementById('aitReportPersonsModal')) {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+            <div class="modal fade no-print" id="aitReportPersonsModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                    <div class="modal-content">
+                        <div class="modal-header bg-success text-white">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <h5 class="modal-title fw-bold mb-0">👥 موضع وائز افراد کی تفصیل</h5>
+                                <span class="badge bg-light text-success fw-bold" id="aitReportPersonsBadge">0 افراد</span>
+                            </div>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 mb-2 bg-light rounded border">
+                                <div class="small fw-bold text-dark" id="aitReportPersonsMeta">-</div>
+                                <div class="d-flex flex-wrap gap-2">
+                                    <button type="button" class="btn btn-success btn-sm fw-bold" id="btnPrintAitReportPersons">🖨️ پرنٹ فہرست (Print List)</button>
+                                    <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnExportAitReportPersonsExcel">📊 ایکسل ڈاؤنلوڈ</button>
+                                </div>
+                            </div>
+                            <div class="row g-2 align-items-center mb-2">
+                                <div class="col-md-8">
+                                    <div class="d-flex flex-wrap gap-1" id="aitReportPersonsMouzaTabs"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <input type="text" class="form-control form-control-sm" id="aitReportPersonsSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC یا قوم تلاش کریں...">
+                                </div>
+                            </div>
+                            <div id="aitReportPersonsModalBody"></div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        const modalNode = wrap.firstElementChild;
+        document.body.appendChild(modalNode);
+        document.getElementById('btnPrintAitReportPersons')?.addEventListener('click', printActiveAitReportPersons);
+        document.getElementById('btnExportAitReportPersonsExcel')?.addEventListener('click', exportActiveAitReportPersonsExcel);
+        document.getElementById('aitReportPersonsSearchInput')?.addEventListener('input', renderAitReportPersonsModalBody);
+    }
+}
+
 window.openAitReportRowPersons = (rowIdx) => {
+    ensureAitReportPersonsDomReady();
     const detail = currentAitReportRowDetails[rowIdx];
     if (!detail) return;
     activeAitReportRowIdx = rowIdx;
@@ -6394,6 +6567,7 @@ function renderAitReportPersonsModalBody() {
 }
 
 function printAitPersonsGroupedSheet({ title, subtitle, groups }) {
+    ensureAitReportPersonsDomReady();
     const sheetEl = document.getElementById('aitPersonsPrintSheet');
     if (!sheetEl) return;
 
