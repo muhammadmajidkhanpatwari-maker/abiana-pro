@@ -1181,13 +1181,23 @@ function setupWbEventListeners() {
         }
     });
 
-    // 3. Patwar Circle Creation
+    // 3. Patwar Circle Creation & Edit Created Circle Modal
     document.getElementById('circleRevenueCircle')?.addEventListener('change', onCircleRevenueCircleChange);
     document.getElementById('mainMouzaSelect')?.addEventListener('change', onMainMouzaSelectChange);
     document.getElementById('searchSubMouzasInput')?.addEventListener('input', filterSubMouzaChips);
     document.getElementById('btnSelectAllCircleMouzas')?.addEventListener('click', () => toggleAllCircleMouzas(true));
     document.getElementById('btnDeselectAllCircleMouzas')?.addEventListener('click', () => toggleAllCircleMouzas(false));
     document.getElementById('createCircleForm')?.addEventListener('submit', handleSavePatwarCircle);
+
+    document.getElementById('editCreatedCentralMouza')?.addEventListener('change', onEditCreatedCentralMouzaChange);
+    document.getElementById('editCreatedCircleSearchInput')?.addEventListener('input', filterEditCreatedCircleChips);
+    document.getElementById('btnEditCreatedSelectAll')?.addEventListener('click', () => toggleAllEditCreatedMouzas(true));
+    document.getElementById('btnEditCreatedDeselectAll')?.addEventListener('click', () => toggleAllEditCreatedMouzas(false));
+    document.getElementById('btnSaveEditedCreatedCircle')?.addEventListener('click', handleSaveEditedCreatedCircle);
+    document.getElementById('editCreatedCircleForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleSaveEditedCreatedCircle();
+    });
 
     // 4. Patwari Assignment
     document.getElementById('assignRevenueCircle')?.removeAttribute('required');
@@ -1242,6 +1252,7 @@ function setupWbEventListeners() {
 
     document.getElementById('btnPrintAitReportPersons')?.addEventListener('click', printActiveAitReportPersons);
     document.getElementById('btnExportAitReportPersonsExcel')?.addEventListener('click', exportActiveAitReportPersonsExcel);
+    document.getElementById('aitReportPersonsStatusFilter')?.addEventListener('change', renderAitReportPersonsModalBody);
     document.getElementById('aitReportPersonsSearchInput')?.addEventListener('input', renderAitReportPersonsModalBody);
 
     document.getElementById('aitListCircleFilter')?.addEventListener('change', () => {
@@ -1286,6 +1297,22 @@ function setupWbEventListeners() {
         handleSaveAitPerson(false);
     });
     document.getElementById('aitPersonModal')?.addEventListener('hidden.bs.modal', () => {
+        const personModalEl = document.getElementById('aitPersonModal');
+        if (personModalEl) personModalEl.style.zIndex = '';
+        const listModalEl = document.getElementById('aitTaxpayersListModal');
+        const repModalEl = document.getElementById('aitReportPersonsModal');
+        if ((listModalEl && listModalEl.classList.contains('show')) || (repModalEl && repModalEl.classList.contains('show'))) {
+            document.body.classList.add('modal-open');
+        }
+    });
+    document.getElementById('btnSaveEditedAitMouza')?.addEventListener('click', handleSaveEditedAitMouza);
+    document.getElementById('editAitMouzaForm')?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        handleSaveEditedAitMouza();
+    });
+    document.getElementById('editAitMouzaModal')?.addEventListener('hidden.bs.modal', () => {
+        const mEl = document.getElementById('editAitMouzaModal');
+        if (mEl) mEl.style.zIndex = '';
         const listModalEl = document.getElementById('aitTaxpayersListModal');
         if (listModalEl && listModalEl.classList.contains('show')) {
             document.body.classList.add('modal-open');
@@ -2663,7 +2690,10 @@ function renderCreatedCirclesList() {
                             شامل موضع جات: <span class="text-dark fw-semibold">${urduMouzasList}</span>
                         </div>
                     </div>
-                    <div>
+                    <div class="d-flex gap-1">
+                        <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 fw-bold" onclick="window.openEditCreatedCircleModal('${c.id}')" title="ترمیم کریں">
+                            ✏️
+                        </button>
                         <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 fw-bold" onclick="window.deleteCreatedCircle('${c.id}')" title="حذف کریں اور موضع جات آزاد کریں">
                             🗑️
                         </button>
@@ -2672,6 +2702,197 @@ function renderCreatedCirclesList() {
             </div>
         `;
     }).join('');
+}
+
+let editCreatedCircleAutoName = '';
+
+function getAvailableVillagesForEditingCircle(circleObj) {
+    const allInCircle = getUniqueVillagesInCircle(circleObj.revenueCircle);
+    const assignedByOthers = new Set();
+    patwarCircles
+        .filter(c => c.revenueCircle === circleObj.revenueCircle && c.id !== circleObj.id)
+        .forEach(c => {
+            (c.mouzas || []).forEach(v => assignedByOthers.add(String(v).toLowerCase()));
+            if (c.centralMouza) assignedByOthers.add(String(c.centralMouza).toLowerCase());
+        });
+
+    const available = allInCircle.filter(m => !assignedByOthers.has(m.village.toLowerCase()));
+    const presentSet = new Set(available.map(m => m.village.toLowerCase()));
+    (circleObj.mouzas || []).forEach(v => {
+        if (v && !presentSet.has(v.toLowerCase())) {
+            presentSet.add(v.toLowerCase());
+            available.push({ village: v });
+        }
+    });
+    return available;
+}
+
+function renderEditCreatedCircleMouzaChips(availableVillages, selectedMouzasSet, centralMouza) {
+    const container = document.getElementById('editCreatedCircleMouzasChips');
+    if (!container) return;
+
+    if (!availableVillages || availableVillages.length === 0) {
+        container.innerHTML = `<div class="p-3 text-center text-muted">کوئی موضع دستیاب نہیں ہے</div>`;
+        updateEditCreatedCircleSelectedCount();
+        return;
+    }
+
+    container.innerHTML = availableVillages.map(m => {
+        const isCentral = (m.village === centralMouza);
+        const isChecked = isCentral || selectedMouzasSet.has(m.village.toLowerCase());
+        const urduName = toUrduName(m.village);
+        return `
+            <div class="mouza-chip-item mb-2" data-name="${escHtml(urduName.toLowerCase())} ${escHtml(m.village.toLowerCase())}">
+                <label class="card p-2 border shadow-sm cursor-pointer d-flex flex-row align-items-center gap-2 hover-bg-light ${isCentral ? 'border-primary bg-primary-subtle' : ''}">
+                    <input type="checkbox" class="form-check-input edit-created-mouza-checkbox" value="${escHtml(m.village)}" ${isChecked ? 'checked' : ''} ${isCentral ? 'disabled' : ''}>
+                    <div class="flex-grow-1">
+                        <div class="fw-bold text-dark">${escHtml(urduName)} <small class="text-muted fw-normal">(${escHtml(m.village)})</small> ${isCentral ? '<span class="badge bg-primary ms-1">مرکزی موضع</span>' : ''}</div>
+                    </div>
+                </label>
+            </div>
+        `;
+    }).join('');
+
+    container.querySelectorAll('.edit-created-mouza-checkbox').forEach(chk => {
+        chk.onchange = updateEditCreatedCircleSelectedCount;
+    });
+    updateEditCreatedCircleSelectedCount();
+}
+
+function updateEditCreatedCircleSelectedCount() {
+    const checked = document.querySelectorAll('#editCreatedCircleMouzasChips .edit-created-mouza-checkbox:checked');
+    const countEl = document.getElementById('editCreatedCircleSelectedCount');
+    if (countEl) countEl.innerText = String(checked.length);
+}
+
+function filterEditCreatedCircleChips(e) {
+    const term = (e.target.value || '').toLowerCase().trim();
+    document.querySelectorAll('#editCreatedCircleMouzasChips .mouza-chip-item').forEach(el => {
+        const text = el.dataset.name || el.innerText.toLowerCase();
+        el.style.display = (!term || text.includes(term)) ? '' : 'none';
+    });
+}
+
+function toggleAllEditCreatedMouzas(select) {
+    document.querySelectorAll('#editCreatedCircleMouzasChips .edit-created-mouza-checkbox').forEach(chk => {
+        if (!chk.disabled) chk.checked = select;
+    });
+    updateEditCreatedCircleSelectedCount();
+}
+
+function onEditCreatedCentralMouzaChange() {
+    const circleId = document.getElementById('editCreatedCircleId')?.value;
+    const circleObj = patwarCircles.find(c => c.id === circleId);
+    const centralSel = document.getElementById('editCreatedCentralMouza');
+    const nameInp = document.getElementById('editCreatedCircleNameInput');
+    if (!circleObj || !centralSel) return;
+
+    const newCentral = centralSel.value;
+    if (nameInp && (!nameInp.value.trim() || nameInp.value.trim() === editCreatedCircleAutoName)) {
+        const nextAuto = `پٹوار سرکل ${toUrduName(newCentral)}`;
+        nameInp.value = nextAuto;
+        editCreatedCircleAutoName = nextAuto;
+    }
+
+    const currentlyChecked = new Set(
+        Array.from(document.querySelectorAll('#editCreatedCircleMouzasChips .edit-created-mouza-checkbox:checked'))
+            .map(chk => chk.value.toLowerCase())
+    );
+    const available = getAvailableVillagesForEditingCircle(circleObj);
+    renderEditCreatedCircleMouzaChips(available, currentlyChecked, newCentral);
+}
+
+window.openEditCreatedCircleModal = (circleId) => {
+    const circleObj = patwarCircles.find(c => c.id === circleId);
+    if (!circleObj) return;
+
+    const idEl = document.getElementById('editCreatedCircleId');
+    const revEl = document.getElementById('editCreatedCircleRevDisplay');
+    const centralSel = document.getElementById('editCreatedCentralMouza');
+    const nameInp = document.getElementById('editCreatedCircleNameInput');
+    const searchInp = document.getElementById('editCreatedCircleSearchInput');
+
+    if (idEl) idEl.value = circleObj.id;
+    if (revEl) revEl.innerText = `${toUrduName(circleObj.revenueCircle)} (${circleObj.revenueCircle})`;
+    if (searchInp) searchInp.value = '';
+
+    const available = getAvailableVillagesForEditingCircle(circleObj);
+    const currentCentral = circleObj.centralMouza || (circleObj.mouzas && circleObj.mouzas[0]) || '';
+
+    if (centralSel) {
+        centralSel.innerHTML = available.map(v =>
+            `<option value="${escHtml(v.village)}">${escHtml(toUrduName(v.village))} (${escHtml(v.village)})</option>`
+        ).join('');
+        if (currentCentral) centralSel.value = currentCentral;
+    }
+
+    const defaultAuto = currentCentral ? `پٹوار سرکل ${toUrduName(currentCentral)}` : '';
+    editCreatedCircleAutoName = defaultAuto;
+    if (nameInp) {
+        nameInp.value = circleObj.circleName || defaultAuto;
+    }
+
+    const selectedSet = new Set((circleObj.mouzas || []).map(v => String(v).toLowerCase()));
+    renderEditCreatedCircleMouzaChips(available, selectedSet, centralSel?.value || currentCentral);
+
+    const modalEl = document.getElementById('editCreatedCircleModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+};
+
+async function handleSaveEditedCreatedCircle() {
+    const circleId = document.getElementById('editCreatedCircleId')?.value;
+    const circleObj = patwarCircles.find(c => c.id === circleId);
+    if (!circleObj) return;
+
+    const centralMouza = (document.getElementById('editCreatedCentralMouza')?.value || '').trim();
+    const circleName = (document.getElementById('editCreatedCircleNameInput')?.value || '').trim();
+
+    if (!centralMouza || !circleName) {
+        return alert("براہ کرم مرکزی موضع اور پٹوار سرکل کا نام درج کریں!");
+    }
+
+    const checkedBoxes = document.querySelectorAll('#editCreatedCircleMouzasChips .edit-created-mouza-checkbox:checked');
+    const selectedMouzas = Array.from(checkedBoxes).map(c => c.value);
+    if (!selectedMouzas.includes(centralMouza)) {
+        selectedMouzas.unshift(centralMouza);
+    }
+
+    const oldCircleName = circleObj.circleName;
+    circleObj.centralMouza = centralMouza;
+    circleObj.circleName = circleName;
+    circleObj.mouzas = selectedMouzas;
+    circleObj.updatedAt = new Date().toISOString();
+
+    if (activeUid) saveUserCache(activeUid, 'patwar_circles', patwarCircles);
+    await savePatwarCircleToCloud(circleObj);
+
+    // Keep any matching assignment synced if one existed
+    const linkedMappings = patwarMappings.filter(m =>
+        m.circleId === circleObj.id ||
+        (normalizeEngKey(m.revenueCircle) === normalizeEngKey(circleObj.revenueCircle) &&
+         normalizeEngKey(m.patwarCircle) === normalizeEngKey(oldCircleName))
+    );
+    for (const lm of linkedMappings) {
+        lm.patwarCircle = circleName;
+        lm.mouzas = [...selectedMouzas];
+        lm.updatedAt = circleObj.updatedAt;
+        await savePatwarMappingToCloud(lm);
+    }
+    if (linkedMappings.length > 0 && activeUid) {
+        saveUserCache(activeUid, 'patwari_assignments', patwarMappings);
+    }
+
+    onCircleRevenueCircleChange();
+    onAssignRevenueCircleChange();
+    renderAssignmentsTable();
+    renderMasterMouzasTable();
+
+    const modalEl = document.getElementById('editCreatedCircleModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
 }
 
 window.deleteCreatedCircle = async (circleId) => {
@@ -5644,6 +5865,9 @@ function renderAitTaxpayersListContent() {
                                         <button type="button" class="btn btn-primary btn-sm py-0 px-2 fw-bold" onclick="window.drillAitMouza('${encodeAttrArg(m.circle)}', '${encodeAttrArg(m.mouza)}')">
                                             👥 افراد دیکھیں
                                         </button>
+                                        <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" onclick="window.openEditAitMouzaModal('${encodeAttrArg(m.circle)}', '${encodeAttrArg(m.mouza)}')" title="موضع یا قانون گوئی میں ترمیم">
+                                            ✏️ ترمیم
+                                        </button>
                                         <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 fw-bold" onclick="window.deleteAitMouza('${encodeAttrArg(m.circle)}', '${encodeAttrArg(m.mouza)}')" title="پورا موضع حذف کریں">
                                             🗑️ پورا موضع حذف کریں
                                         </button>
@@ -5746,6 +5970,63 @@ window.drillAitMouza = (encodedCircle, encodedMouza) => {
     setAitListViewMode('total');
 };
 
+window.openEditAitMouzaModal = (encodedCircle, encodedMouza) => {
+    const circleName = decodeURIComponent(encodedCircle || '');
+    const mouzaName = decodeURIComponent(encodedMouza || '');
+    const normC = normalizeEngKey(circleName);
+    const normM = normalizeEngKey(mouzaName);
+    const matchingCount = aitTaxpayers.filter(p =>
+        normalizeEngKey(p.circle) === normC && normalizeEngKey(p.mouza) === normM
+    ).length;
+
+    populateAitPersonDatalists();
+    document.getElementById('editAitMouzaOrigCircle').value = circleName;
+    document.getElementById('editAitMouzaOrigMouza').value = mouzaName;
+    document.getElementById('editAitMouzaNewCircle').value = circleName;
+    document.getElementById('editAitMouzaNewName').value = mouzaName;
+    const noteEl = document.getElementById('editAitMouzaCountNote');
+    if (noteEl) noteEl.innerText = `اس موضع کے ${matchingCount.toLocaleString()} افراد کا ریکارڈ اپڈیٹ ہوگا۔`;
+
+    const modalEl = document.getElementById('editAitMouzaModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        showStackedBootstrapModal(modalEl);
+    }
+};
+
+async function handleSaveEditedAitMouza() {
+    const origCircle = (document.getElementById('editAitMouzaOrigCircle')?.value || '').trim();
+    const origMouza = (document.getElementById('editAitMouzaOrigMouza')?.value || '').trim();
+    const newCircle = (document.getElementById('editAitMouzaNewCircle')?.value || '').trim();
+    const newMouza = (document.getElementById('editAitMouzaNewName')?.value || '').trim();
+
+    if (!newCircle || !newMouza) {
+        return alert("قانون گوئی اور موضع کا نام درج کرنا ضروری ہے!");
+    }
+
+    const normC = normalizeEngKey(origCircle);
+    const normM = normalizeEngKey(origMouza);
+    let changed = 0;
+    aitTaxpayers.forEach(p => {
+        if (normalizeEngKey(p.circle) === normC && normalizeEngKey(p.mouza) === normM) {
+            p.circle = newCircle;
+            p.mouza = newMouza;
+            changed++;
+        }
+    });
+
+    if (changed > 0) {
+        await saveAitTaxpayersToStorageAndCloud();
+        populateAitListFilterDropdowns();
+        renderAitTaxpayersListContent();
+        refreshAitReportAndPersonsModalIfActive();
+    }
+
+    const modalEl = document.getElementById('editAitMouzaModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
+}
+
 window.deleteAitMouza = async (encodedCircle, encodedMouza) => {
     const circleName = decodeURIComponent(encodedCircle || '');
     const mouzaName = decodeURIComponent(encodedMouza || '');
@@ -5768,6 +6049,7 @@ window.deleteAitMouza = async (encodedCircle, encodedMouza) => {
     await saveAitTaxpayersToStorageAndCloud();
     populateAitListFilterDropdowns();
     renderAitTaxpayersListContent();
+    refreshAitReportAndPersonsModalIfActive();
 };
 
 window.deleteAitPerson = async (encodedId) => {
@@ -5783,6 +6065,7 @@ window.deleteAitPerson = async (encodedId) => {
     await saveAitTaxpayersToStorageAndCloud();
     populateAitListFilterDropdowns();
     renderAitTaxpayersListContent();
+    refreshAitReportAndPersonsModalIfActive();
 };
 
 function populateAitPersonDatalists() {
@@ -5908,7 +6191,25 @@ function openAddAitPersonModal() {
 
     const modalEl = document.getElementById('aitPersonModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
-        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        showStackedBootstrapModal(modalEl);
+    }
+}
+
+function showStackedBootstrapModal(modalEl) {
+    if (!modalEl || !window.bootstrap || !window.bootstrap.Modal) return;
+    const openCount = document.querySelectorAll('.modal.show').length;
+    if (openCount > 0) {
+        modalEl.style.zIndex = String(1065 + openCount * 10);
+    }
+    const inst = window.bootstrap.Modal.getOrCreateInstance(modalEl);
+    inst.show();
+    if (openCount > 0) {
+        setTimeout(() => {
+            const backdrops = document.querySelectorAll('.modal-backdrop');
+            if (backdrops.length > 1) {
+                backdrops[backdrops.length - 1].style.zIndex = String(1060 + openCount * 10);
+            }
+        }, 20);
     }
 }
 
@@ -5939,7 +6240,7 @@ window.openEditAitPersonModal = (encodedId) => {
 
     const modalEl = document.getElementById('aitPersonModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
-        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        showStackedBootstrapModal(modalEl);
     }
 };
 
@@ -5977,6 +6278,7 @@ async function handleSaveAitPerson(keepOpen = false) {
 
     await saveAitTaxpayersToStorageAndCloud();
     renderAitModalIfOpen();
+    refreshAitReportAndPersonsModalIfActive();
 
     if (keepOpen && !editId) {
         const fb = document.getElementById('aitPersonFeedback');
@@ -6394,12 +6696,22 @@ function ensureAitReportPersonsDomReady() {
                                 </div>
                             </div>
                             <div class="row g-2 align-items-center mb-2">
-                                <div class="col-md-8">
+                                <div class="col-md-5">
                                     <div class="d-flex flex-wrap gap-1" id="aitReportPersonsMouzaTabs"></div>
+                                </div>
+                                <div class="col-md-3">
+                                    <select class="form-select form-select-sm fw-bold border-success" id="aitReportPersonsStatusFilter">
+                                        <option value="all">اسٹیٹس: تمام (All)</option>
+                                        <option value="PAID">✅ وصول شدہ (PAID)</option>
+                                        <option value="UNPAID">❌ بقایا (UNPAID)</option>
+                                    </select>
                                 </div>
                                 <div class="col-md-4">
                                     <input type="text" class="form-control form-control-sm" id="aitReportPersonsSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC یا قوم تلاش کریں...">
                                 </div>
+                            </div>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-2 py-1 mb-2 bg-light rounded border small fw-bold" id="aitReportPersonsSummaryStrip">
+                                <span id="aitReportPersonsSummaryText">-</span>
                             </div>
                             <div id="aitReportPersonsModalBody"></div>
                         </div>
@@ -6414,8 +6726,43 @@ function ensureAitReportPersonsDomReady() {
         document.body.appendChild(modalNode);
         document.getElementById('btnPrintAitReportPersons')?.addEventListener('click', printActiveAitReportPersons);
         document.getElementById('btnExportAitReportPersonsExcel')?.addEventListener('click', exportActiveAitReportPersonsExcel);
+        document.getElementById('aitReportPersonsStatusFilter')?.addEventListener('change', renderAitReportPersonsModalBody);
         document.getElementById('aitReportPersonsSearchInput')?.addEventListener('input', renderAitReportPersonsModalBody);
+    } else {
+        // Self-heal cached HTML modal to inject Status Filter & Summary Strip if missing
+        const tabsEl = document.getElementById('aitReportPersonsMouzaTabs');
+        const searchEl = document.getElementById('aitReportPersonsSearchInput');
+        if (!document.getElementById('aitReportPersonsStatusFilter') && tabsEl && searchEl) {
+            const tabsCol = tabsEl.closest('[class*="col-"]');
+            if (tabsCol) tabsCol.className = 'col-md-5';
+            const searchCol = searchEl.closest('[class*="col-"]');
+            if (searchCol && searchCol.parentElement) {
+                const statusCol = document.createElement('div');
+                statusCol.className = 'col-md-3';
+                statusCol.innerHTML = `
+                    <select class="form-select form-select-sm fw-bold border-success" id="aitReportPersonsStatusFilter">
+                        <option value="all">اسٹیٹس: تمام (All)</option>
+                        <option value="PAID">✅ وصول شدہ (PAID)</option>
+                        <option value="UNPAID">❌ بقایا (UNPAID)</option>
+                    </select>
+                `;
+                searchCol.parentElement.insertBefore(statusCol, searchCol);
+                document.getElementById('aitReportPersonsStatusFilter')?.addEventListener('change', renderAitReportPersonsModalBody);
+            }
+        }
+        const bodyEl = document.getElementById('aitReportPersonsModalBody');
+        if (!document.getElementById('aitReportPersonsSummaryStrip') && bodyEl && bodyEl.parentElement) {
+            const strip = document.createElement('div');
+            strip.id = 'aitReportPersonsSummaryStrip';
+            strip.className = 'd-flex flex-wrap justify-content-between align-items-center gap-2 px-2 py-1 mb-2 bg-light rounded border small fw-bold';
+            strip.innerHTML = '<span id="aitReportPersonsSummaryText">-</span>';
+            bodyEl.parentElement.insertBefore(strip, bodyEl);
+        }
     }
+}
+
+function getAitPersonStatus(p) {
+    return String(p?.paymentStatus || '').trim().toUpperCase() === 'PAID' ? 'PAID' : 'UNPAID';
 }
 
 window.openAitReportRowPersons = (rowIdx) => {
@@ -6424,6 +6771,9 @@ window.openAitReportRowPersons = (rowIdx) => {
     if (!detail) return;
     activeAitReportRowIdx = rowIdx;
     activeAitReportMouzaFilter = 'all';
+
+    const statusSel = document.getElementById('aitReportPersonsStatusFilter');
+    if (statusSel) statusSel.value = 'all';
 
     const searchInp = document.getElementById('aitReportPersonsSearchInput');
     if (searchInp) searchInp.value = '';
@@ -6469,27 +6819,72 @@ window.setAitReportModalMouzaFilter = (encodedMouzaKey) => {
 
 function getActiveAitReportFilteredGroups() {
     const detail = currentAitReportRowDetails[activeAitReportRowIdx];
-    if (!detail) return { detail: null, groups: [], totalVisible: 0 };
+    if (!detail) {
+        return {
+            detail: null,
+            groups: [],
+            totalVisible: 0,
+            totalPaidCount: 0,
+            totalUnpaidCount: 0,
+            totalDemandAmt: 0,
+            totalPaidAmt: 0,
+            totalUnpaidAmt: 0
+        };
+    }
 
+    const statusFilter = (document.getElementById('aitReportPersonsStatusFilter')?.value || 'all').trim();
     const search = (document.getElementById('aitReportPersonsSearchInput')?.value || '').trim().toLowerCase();
     const searchDigits = search.replace(/[^\d]/g, '');
     const isCnicLike = /^[\d\-\s]+$/.test(search) && searchDigits.length >= 3;
 
     const groups = [];
     let totalVisible = 0;
+    let totalPaidCount = 0;
+    let totalUnpaidCount = 0;
+    let totalDemandAmt = 0;
+    let totalPaidAmt = 0;
+    let totalUnpaidAmt = 0;
 
     detail.mouzas.forEach(m => {
         if (activeAitReportMouzaFilter !== 'all' && m.mouzaKey !== activeAitReportMouzaFilter) return;
 
+        let gPaidCount = 0;
+        let gUnpaidCount = 0;
+        let gDemandAmt = 0;
+        let gPaidAmt = 0;
+        let gUnpaidAmt = 0;
+
         const filteredPersons = m.persons.filter(p => {
-            if (!search) return true;
-            const cnicKey = normalizeCnicKey(p.cnic);
-            if (isCnicLike && cnicKey.includes(searchDigits)) return true;
-            const hay = [
-                p.name, p.fatherName, p.cnic, cnicKey, p.type,
-                p.area, p.caste, p.remarks, m.mouzaUrdu, m.mouzaEng
-            ].join(' ').toLowerCase();
-            return hay.includes(search);
+            const st = getAitPersonStatus(p);
+            if (statusFilter !== 'all' && st !== statusFilter) return false;
+            if (search) {
+                const cnicKey = normalizeCnicKey(p.cnic);
+                if (isCnicLike && cnicKey.includes(searchDigits)) return true;
+                const hay = [
+                    p.name, p.fatherName, p.cnic, cnicKey, p.type, st,
+                    p.area, p.caste, p.remarks, m.mouzaUrdu, m.mouzaEng
+                ].join(' ').toLowerCase();
+                if (!hay.includes(search)) return false;
+            }
+            return true;
+        });
+
+        filteredPersons.forEach(p => {
+            const st = getAitPersonStatus(p);
+            const amt = Number(p.amount) || 0;
+            gDemandAmt += amt;
+            totalDemandAmt += amt;
+            if (st === 'PAID') {
+                gPaidCount++;
+                totalPaidCount++;
+                gPaidAmt += amt;
+                totalPaidAmt += amt;
+            } else {
+                gUnpaidCount++;
+                totalUnpaidCount++;
+                gUnpaidAmt += amt;
+                totalUnpaidAmt += amt;
+            }
         });
 
         totalVisible += filteredPersons.length;
@@ -6497,19 +6892,43 @@ function getActiveAitReportFilteredGroups() {
             mouzaUrdu: m.mouzaUrdu,
             mouzaEng: m.mouzaEng,
             patwarCircle: m.patwarCircle,
+            paidCount: gPaidCount,
+            unpaidCount: gUnpaidCount,
+            demandAmt: gDemandAmt,
+            paidAmt: gPaidAmt,
+            unpaidAmt: gUnpaidAmt,
             persons: filteredPersons
         });
     });
 
-    return { detail, groups, totalVisible };
+    return {
+        detail,
+        groups,
+        totalVisible,
+        totalPaidCount,
+        totalUnpaidCount,
+        totalDemandAmt,
+        totalPaidAmt,
+        totalUnpaidAmt
+    };
 }
 
 function renderAitReportPersonsModalBody() {
     const bodyEl = document.getElementById('aitReportPersonsModalBody');
     const badgeEl = document.getElementById('aitReportPersonsBadge');
+    const summaryTextEl = document.getElementById('aitReportPersonsSummaryText');
     if (!bodyEl) return;
 
-    const { detail, groups, totalVisible } = getActiveAitReportFilteredGroups();
+    const {
+        detail,
+        groups,
+        totalVisible,
+        totalPaidCount,
+        totalUnpaidCount,
+        totalDemandAmt,
+        totalPaidAmt,
+        totalUnpaidAmt
+    } = getActiveAitReportFilteredGroups();
     if (!detail) {
         bodyEl.innerHTML = '';
         return;
@@ -6517,6 +6936,14 @@ function renderAitReportPersonsModalBody() {
 
     if (badgeEl) {
         badgeEl.innerText = `${totalVisible.toLocaleString()} افراد`;
+    }
+    if (summaryTextEl) {
+        summaryTextEl.innerHTML = `
+            <span class="me-2">کل افراد: <span class="text-dark">${totalVisible.toLocaleString()}</span></span>
+            <span class="me-2">| کل رقم: <span class="text-primary">${Math.round(totalDemandAmt).toLocaleString()}</span></span>
+            <span class="me-2">| <span class="text-success">✅ وصول شدہ (PAID): ${totalPaidCount.toLocaleString()} (${Math.round(totalPaidAmt).toLocaleString()})</span></span>
+            <span>| <span class="text-danger">❌ بقایا (UNPAID): ${totalUnpaidCount.toLocaleString()} (${Math.round(totalUnpaidAmt).toLocaleString()})</span></span>
+        `;
     }
 
     if (totalVisible === 0) {
@@ -6526,9 +6953,13 @@ function renderAitReportPersonsModalBody() {
 
     bodyEl.innerHTML = groups.filter(g => g.persons.length > 0).map(g => `
         <div class="mb-3 border rounded overflow-hidden">
-            <div class="bg-success-subtle text-dark px-3 py-2 fw-bold d-flex flex-wrap justify-content-between align-items-center border-bottom">
+            <div class="bg-success-subtle text-dark px-3 py-2 fw-bold d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom">
                 <span>🏘️ موضع: ${escHtml(g.mouzaUrdu)} <small class="text-muted">(${escHtml(g.patwarCircle)})</small></span>
-                <span class="badge bg-success">${g.persons.length.toLocaleString()} افراد</span>
+                <div class="d-flex flex-wrap align-items-center gap-1">
+                    <span class="badge bg-success-subtle text-success border border-success">PAID: ${g.paidCount.toLocaleString()}</span>
+                    <span class="badge bg-danger-subtle text-danger border border-danger">UNPAID: ${g.unpaidCount.toLocaleString()}</span>
+                    <span class="badge bg-success">${g.persons.length.toLocaleString()} افراد</span>
+                </div>
             </div>
             <div class="table-responsive">
                 <table class="table table-bordered table-hover table-sm align-middle text-center small mb-0">
@@ -6539,26 +6970,46 @@ function renderAitReportPersonsModalBody() {
                             <th>ولدیت (Father Name)</th>
                             <th>CNIC</th>
                             <th>Type</th>
+                            <th>رقم (Amount)</th>
+                            <th>اسٹیٹس (Status)</th>
                             <th>موضع</th>
                             <th>رقبہ (K-M-F)</th>
                             <th>قوم</th>
                             <th>Remarks</th>
+                            <th class="no-print" style="width:92px;">ایکشنز</th>
                         </tr>
                     </thead>
                     <tbody>
-                        ${g.persons.map((p, idx) => `
-                            <tr>
-                                <td class="fw-bold">${idx + 1}</td>
-                                <td class="fw-bold text-dark">${escHtml(p.name || '-')}</td>
-                                <td>${escHtml(p.fatherName || '-')}</td>
-                                <td dir="ltr">${escHtml(p.cnic || '-')}</td>
-                                <td>${escHtml(p.type || '-')}</td>
-                                <td class="fw-bold">${escHtml(p.mouza || g.mouzaUrdu)}</td>
-                                <td dir="ltr">${escHtml(p.area || '-')}</td>
-                                <td>${escHtml(p.caste || '-')}</td>
-                                <td>${escHtml(p.remarks || '')}</td>
-                            </tr>
-                        `).join('')}
+                        ${g.persons.map((p, idx) => {
+                            const st = getAitPersonStatus(p);
+                            const amt = Number(p.amount) || 0;
+                            const badgeCls = st === 'PAID' ? 'bg-success' : 'bg-danger';
+                            return `
+                                <tr>
+                                    <td class="fw-bold">${idx + 1}</td>
+                                    <td class="fw-bold text-dark">${escHtml(p.name || '-')}</td>
+                                    <td>${escHtml(p.fatherName || '-')}</td>
+                                    <td dir="ltr">${escHtml(p.cnic || '-')}</td>
+                                    <td>${escHtml(p.type || '-')}</td>
+                                    <td class="fw-bold">${amt.toLocaleString()}</td>
+                                    <td><span class="badge ${badgeCls}">${st}</span></td>
+                                    <td class="fw-bold">${escHtml(p.mouza || g.mouzaUrdu)}</td>
+                                    <td dir="ltr">${escHtml(p.area || '-')}</td>
+                                    <td>${escHtml(p.caste || '-')}</td>
+                                    <td>${escHtml(p.remarks || '')}</td>
+                                    <td class="no-print">
+                                        <div class="d-inline-flex gap-1">
+                                            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="window.openEditAitPersonModal('${encodeAttrArg(p.id)}')" title="ترمیم">
+                                                ✏️
+                                            </button>
+                                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="window.deleteAitPerson('${encodeAttrArg(p.id)}')" title="حذف">
+                                                🗑️
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            `;
+                        }).join('')}
                     </tbody>
                 </table>
             </div>
@@ -6566,7 +7017,36 @@ function renderAitReportPersonsModalBody() {
     `).join('');
 }
 
-function printAitPersonsGroupedSheet({ title, subtitle, groups }) {
+function refreshAitReportAndPersonsModalIfActive() {
+    if (!isAitMode()) return;
+    const prevRowIdx = activeAitReportRowIdx;
+    const prevMouzaFilter = activeAitReportMouzaFilter;
+    const repCircle = document.getElementById('reportCircleSelect')?.value;
+    if (repCircle) {
+        handleGenerateReport();
+    }
+    const modalEl = document.getElementById('aitReportPersonsModal');
+    if (modalEl && modalEl.classList.contains('show') && prevRowIdx >= 0 && currentAitReportRowDetails[prevRowIdx]) {
+        activeAitReportRowIdx = prevRowIdx;
+        const detail = currentAitReportRowDetails[prevRowIdx];
+        const hasPrevMouza = detail.mouzas.some(m => m.mouzaKey === prevMouzaFilter);
+        activeAitReportMouzaFilter = hasPrevMouza ? prevMouzaFilter : 'all';
+
+        const tabsEl = document.getElementById('aitReportPersonsMouzaTabs');
+        if (tabsEl) {
+            const totalCnt = detail.totalUniquePersons.length;
+            const allBtn = `<button type="button" class="btn btn-sm fw-bold ${activeAitReportMouzaFilter === 'all' ? 'btn-success' : 'btn-outline-success'}" data-mouza-tab="all" onclick="window.setAitReportModalMouzaFilter('all')">تمام موضع جات (${totalCnt})</button>`;
+            const mouzaBtns = detail.mouzas.map(m => {
+                const isAct = activeAitReportMouzaFilter === m.mouzaKey;
+                return `<button type="button" class="btn btn-sm fw-bold ${isAct ? 'btn-success' : 'btn-outline-success'}" data-mouza-tab="${encodeAttrArg(m.mouzaKey)}" onclick="window.setAitReportModalMouzaFilter('${encodeAttrArg(m.mouzaKey)}')">${escHtml(m.mouzaUrdu)} (${m.persons.length})</button>`;
+            }).join('');
+            tabsEl.innerHTML = allBtn + mouzaBtns;
+        }
+        renderAitReportPersonsModalBody();
+    }
+}
+
+function printAitPersonsGroupedSheet({ title, subtitle, groups, includePaymentCols = false }) {
     ensureAitReportPersonsDomReady();
     const sheetEl = document.getElementById('aitPersonsPrintSheet');
     if (!sheetEl) return;
@@ -6576,18 +7056,41 @@ function printAitPersonsGroupedSheet({ title, subtitle, groups }) {
         return alert("پرنٹ کرنے کے لیے کوئی افراد موجود نہیں ہیں۔");
     }
 
+    let paidCountAll = 0;
+    let unpaidCountAll = 0;
+    let paidAmtAll = 0;
+    let unpaidAmtAll = 0;
+    if (includePaymentCols) {
+        groups.forEach(g => {
+            (g.persons || []).forEach(p => {
+                const amt = Number(p.amount) || 0;
+                if (getAitPersonStatus(p) === 'PAID') {
+                    paidCountAll++;
+                    paidAmtAll += amt;
+                } else {
+                    unpaidCountAll++;
+                    unpaidAmtAll += amt;
+                }
+            });
+        });
+    }
+
     const dateStr = new Date().toLocaleDateString('ur-PK');
+    const paymentMetaLine = includePaymentCols
+        ? ` | وصول شدہ (PAID): ${paidCountAll.toLocaleString()} (${Math.round(paidAmtAll).toLocaleString()}) | بقایا (UNPAID): ${unpaidCountAll.toLocaleString()} (${Math.round(unpaidAmtAll).toLocaleString()})`
+        : '';
+
     sheetEl.innerHTML = `
         <div class="ait-print-header">
             <h4 class="fw-bold mb-1">${escHtml(title)}</h4>
             <div class="small fw-bold mb-1">${escHtml(subtitle)}</div>
-            <div class="small">کل افراد: ${totalPersons.toLocaleString()} | تاریخ پرنٹ: ${escHtml(dateStr)}</div>
+            <div class="small">کل افراد: ${totalPersons.toLocaleString()}${escHtml(paymentMetaLine)} | تاریخ پرنٹ: ${escHtml(dateStr)}</div>
         </div>
         ${groups.filter(g => g.persons.length > 0).map(g => `
             <div class="mb-3">
                 <div class="ait-print-mouza-header d-flex justify-content-between">
                     <span>موضع: ${escHtml(g.label)}</span>
-                    <span>کل افراد: ${g.persons.length.toLocaleString()}</span>
+                    <span>کل افراد: ${g.persons.length.toLocaleString()}${includePaymentCols ? ` | PAID: ${g.persons.filter(p => getAitPersonStatus(p) === 'PAID').length} | UNPAID: ${g.persons.filter(p => getAitPersonStatus(p) !== 'PAID').length}` : ''}</span>
                 </div>
                 <table>
                     <thead>
@@ -6597,6 +7100,7 @@ function printAitPersonsGroupedSheet({ title, subtitle, groups }) {
                             <th>ولدیت (Father Name)</th>
                             <th>CNIC</th>
                             <th>Type</th>
+                            ${includePaymentCols ? '<th>رقم (Amount)</th><th>اسٹیٹس</th>' : ''}
                             <th>موضع</th>
                             <th>قانون گوئی</th>
                             <th>رقبہ (K-M-F)</th>
@@ -6612,6 +7116,7 @@ function printAitPersonsGroupedSheet({ title, subtitle, groups }) {
                                 <td>${escHtml(p.fatherName || '-')}</td>
                                 <td dir="ltr">${escHtml(p.cnic || '-')}</td>
                                 <td>${escHtml(p.type || '-')}</td>
+                                ${includePaymentCols ? `<td class="fw-bold">${(Number(p.amount) || 0).toLocaleString()}</td><td class="fw-bold">${getAitPersonStatus(p)}</td>` : ''}
                                 <td>${escHtml(p.mouza || '-')}</td>
                                 <td>${escHtml(p.circle || '-')}</td>
                                 <td dir="ltr">${escHtml(p.area || '-')}</td>
@@ -6641,13 +7146,17 @@ function printActiveAitReportPersons() {
         return alert("پرنٹ کرنے کے لیے کوئی افراد موجود نہیں ہیں۔");
     }
 
+    const statusFilter = document.getElementById('aitReportPersonsStatusFilter')?.value || 'all';
+    const statusLabel = statusFilter === 'all' ? 'تمام (PAID + UNPAID)' : statusFilter;
+
     printAitPersonsGroupedSheet({
         title: `فہرست افراد اے آئی ٹی (AIT) — پٹواری: ${detail.patwariName}`,
-        subtitle: `قانون گوئی / سرکل: ${detail.revenueCircleUrdu} | پٹوار سرکلز: ${detail.patwarCirclesLabel}`,
+        subtitle: `قانون گوئی / سرکل: ${detail.revenueCircleUrdu} | پٹوار سرکلز: ${detail.patwarCirclesLabel} | اسٹیٹس: ${statusLabel}`,
         groups: groups.map(g => ({
             label: `${g.mouzaUrdu} (${g.patwarCircle})`,
             persons: g.persons
-        }))
+        })),
+        includePaymentCols: true
     });
 }
 
@@ -6675,7 +7184,8 @@ function printCurrentAitTaxpayersList() {
     printAitPersonsGroupedSheet({
         title: 'اے آئی ٹی (AIT) موضع وائز افراد کی فہرست',
         subtitle: `قانون گوئی: ${cFilter === 'all' ? 'تمام' : cFilter} | موضع: ${mFilter === 'all' ? 'تمام' : mFilter}`,
-        groups: Array.from(byMouza.values())
+        groups: Array.from(byMouza.values()),
+        includePaymentCols: false
     });
 }
 
@@ -6695,6 +7205,8 @@ function exportActiveAitReportPersonsExcel() {
                 'Father Name': p.fatherName || '',
                 'CNIC': p.cnic || '',
                 'Type': p.type || '',
+                'Amount': Number(p.amount) || 0,
+                'Status': getAitPersonStatus(p),
                 'موضع': p.mouza || g.mouzaUrdu || '',
                 'پٹوار سرکل': g.patwarCircle || '',
                 'قانون گوئی': p.circle || detail.revenueCircleUrdu || '',

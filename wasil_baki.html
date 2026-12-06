@@ -786,6 +786,57 @@
 </div>
 
 <!-- ================================================================= -->
+<!-- EDIT CREATED PATWAR CIRCLE MODAL (Step A Unassigned Circles)      -->
+<!-- ================================================================= -->
+<div class="modal fade" id="editCreatedCircleModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ پٹوار سرکل میں ترمیم (Edit Patwar Circle)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editCreatedCircleForm">
+                    <input type="hidden" id="editCreatedCircleId">
+                    <div class="mb-3">
+                        <span class="small fw-bold text-muted">قانونگوئی / ریونیو سرکل: </span>
+                        <span id="editCreatedCircleRevDisplay" class="badge bg-primary-subtle text-primary border px-2 py-1 fw-bold">-</span>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">مرکزی موضع منتخب کریں:</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="editCreatedCentralMouza" required></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">پٹوار سرکل کا نام:</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editCreatedCircleNameInput" required>
+                        </div>
+                    </div>
+                    <div class="mb-2 d-flex flex-wrap justify-content-between align-items-center gap-1">
+                        <label class="form-label small fw-bold mb-0">زیریں موضع جات کا انتخاب کریں:</label>
+                        <div class="d-flex gap-1 align-items-center">
+                            <input type="text" id="editCreatedCircleSearchInput" autocomplete="off" class="form-control form-control-sm" placeholder="🔍 موضع تلاش کریں..." style="max-width: 150px;">
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary py-0" id="btnEditCreatedSelectAll">سب چنیں</button>
+                                <button type="button" class="btn btn-outline-secondary py-0" id="btnEditCreatedDeselectAll">غیر منتخب</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="border rounded p-2 mb-2 bg-light" style="max-height: 240px; overflow-y: auto;" id="editCreatedCircleMouzasChips"></div>
+                    <div class="p-2 bg-primary-subtle rounded d-flex justify-content-between align-items-center">
+                        <span class="small fw-bold">منتخب کردہ موضع جات: <span id="editCreatedCircleSelectedCount" class="badge bg-primary">0</span></span>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-between">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedCreatedCircle">💾 تبدیلیاں محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
 <!-- EDIT MASTER MOUZA MODAL                                           -->
 <!-- ================================================================= -->
 <div class="modal fade" id="editMasterMouzaModal" tabindex="-1" aria-hidden="true">
@@ -1058,6 +1109,39 @@
 </div>
 
 <!-- ================================================================= -->
+<!-- EDIT AIT MOUZA NAME / CIRCLE MODAL                                -->
+<!-- ================================================================= -->
+<div class="modal fade" id="editAitMouzaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ موضع / قانون گوئی میں ترمیم (Edit AIT Mouza)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editAitMouzaForm">
+                    <input type="hidden" id="editAitMouzaOrigCircle">
+                    <input type="hidden" id="editAitMouzaOrigMouza">
+                    <div class="mb-2 small text-muted" id="editAitMouzaCountNote"></div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">قانون گوئی / سرکل (Circle):</label>
+                        <input type="text" class="form-control form-control-sm fw-bold" id="editAitMouzaNewCircle" list="dlAitCircles" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">نام موضع (Mouza):</label>
+                        <input type="text" class="form-control form-control-sm fw-bold" id="editAitMouzaNewName" list="dlAitMouzas" required>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-between">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedAitMouza">💾 محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
 <!-- PATWARI / MOUZA PERSONS POPUP MODAL (From Report Total Persons)   -->
 <!-- ================================================================= -->
 <div class="modal fade no-print" id="aitReportPersonsModal" tabindex="-1" aria-hidden="true">
@@ -1079,12 +1163,22 @@
                     </div>
                 </div>
                 <div class="row g-2 align-items-center mb-2">
-                    <div class="col-md-8">
+                    <div class="col-md-5">
                         <div class="d-flex flex-wrap gap-1" id="aitReportPersonsMouzaTabs"></div>
+                    </div>
+                    <div class="col-md-3">
+                        <select class="form-select form-select-sm fw-bold border-success" id="aitReportPersonsStatusFilter">
+                            <option value="all">اسٹیٹس: تمام (All)</option>
+                            <option value="PAID">✅ وصول شدہ (PAID)</option>
+                            <option value="UNPAID">❌ بقایا (UNPAID)</option>
+                        </select>
                     </div>
                     <div class="col-md-4">
                         <input type="text" class="form-control form-control-sm" id="aitReportPersonsSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC یا قوم تلاش کریں...">
                     </div>
+                </div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-2 py-1 mb-2 bg-light rounded border small fw-bold" id="aitReportPersonsSummaryStrip">
+                    <span id="aitReportPersonsSummaryText">-</span>
                 </div>
                 <div id="aitReportPersonsModalBody"></div>
             </div>
@@ -1103,7 +1197,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.9"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=8.0"></script>
 
 </body>
 </html>

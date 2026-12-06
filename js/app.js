@@ -3104,7 +3104,10 @@ function renderManagementTable(data, forceShowAll = false) {
             <td class="text-primary fw-bold">${escapeBillHtml(item.amount || '0')}</td>
             <td><span class="${badge}">${statusLabel}</span></td>
             <td class="no-print">
-                <button class="btn btn-sm btn-outline-danger border-0 py-0 px-1 fw-bold" title="Delete" onclick="window.mDeleteRow('${escapeBillHtml(item.id || '')}', ${i})">×</button>
+                <div class="d-inline-flex align-items-center gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-primary border-0 py-0 px-1 fw-bold" title="${isUrdu ? 'ترمیم' : 'Edit'}" onclick="window.openEditConsumerModal('${escapeBillHtml(item.id || '')}', ${i})">✏️</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger border-0 py-0 px-1 fw-bold" title="${isUrdu ? 'حذف' : 'Delete'}" onclick="window.mDeleteRow('${escapeBillHtml(item.id || '')}', ${i})">×</button>
+                </div>
             </td>
             <td class="no-print">
                 <button type="button" class="btn btn-sm btn-primary fw-bold btn-view-bill" onclick="window.openBillViewModal('${escapeBillHtml(item.id || '')}', ${i}, 'management')" title="${isUrdu ? 'اصل بل دیکھیں اور پرنٹ کریں' : 'View & Print Bill'}">
@@ -3153,6 +3156,111 @@ function renderManagementTable(data, forceShowAll = false) {
 window.mDeleteRow = (id, idx) => {
     deleteBill(id, idx);
 };
+
+window.openEditConsumerModal = (docId, rowIdx) => {
+    const item = (docId ? billData.find(b => b.id === docId) : null) || lastRenderedManagementBills[rowIdx];
+    if (!item) return;
+
+    document.getElementById('editConsumerDocId').value = item.id || '';
+    document.getElementById('editConsumerRowIdx').value = String(rowIdx ?? '');
+    document.getElementById('editConsumerKhata').value = item.khata || '';
+    document.getElementById('editConsumerName').value = item.name || '';
+    document.getElementById('editConsumerFather').value = item.father || '';
+    document.getElementById('editConsumerPsid').value = item.psid || '';
+    document.getElementById('editConsumerAmount').value = item.amount || '0';
+    document.getElementById('editConsumerStatus').value = (item.status || 'UNPAID').toUpperCase() === 'PAID' ? 'PAID' : 'UNPAID';
+
+    const modalEl = document.getElementById('editConsumerModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+};
+
+async function saveEditedConsumer() {
+    if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+
+    const docId = (document.getElementById('editConsumerDocId')?.value || '').trim();
+    const rowIdx = Number(document.getElementById('editConsumerRowIdx')?.value);
+    const kh = (document.getElementById('editConsumerKhata')?.value || '').trim();
+    const nm = (document.getElementById('editConsumerName')?.value || '').trim();
+    const ft = (document.getElementById('editConsumerFather')?.value || '').trim();
+    const ps = (document.getElementById('editConsumerPsid')?.value || '').trim();
+    const am = (document.getElementById('editConsumerAmount')?.value || '').trim() || '0';
+    const st = (document.getElementById('editConsumerStatus')?.value || 'UNPAID').toUpperCase() === 'PAID' ? 'PAID' : 'UNPAID';
+
+    if (!kh || !nm) {
+        return alert("کھاتہ نمبر اور نام درج کرنا لازمی ہے! / Khata and Name are required!");
+    }
+
+    const item = (docId ? billData.find(b => b.id === docId) : null) || (!Number.isNaN(rowIdx) ? lastRenderedManagementBills[rowIdx] : null);
+    if (!item) return;
+
+    const pKey = normalizePsidKey(ps);
+    const origKey = normalizePsidKey(item.psid || '');
+    if (pKey && pKey !== origKey && buildExistingPsidSet().has(pKey)) {
+        return alert(`⚠️ یہ PSID نمبر (${pKey}) پہلے سے موجود ہے!\nڈپلیکیٹ اندراج کی اجازت نہیں ہے۔`);
+    }
+
+    recordHistorySnapshot();
+    setCloudStatus("Updating...");
+    const nowIso = new Date().toISOString();
+    const patch = {
+        khata: kh,
+        name: nm,
+        father: ft,
+        psid: ps,
+        amount: am,
+        status: st,
+        updatedAt: nowIso
+    };
+
+    try {
+        Object.assign(item, patch);
+
+        if (item._pendingCloud) {
+            if (pendingUploadMeta && Array.isArray(pendingUploadMeta.bills)) {
+                const pItem = pendingUploadMeta.bills.find(b => b.id === item.id);
+                if (pItem) Object.assign(pItem, patch);
+                await savePendingUploadToVault(currentUser.uid, pendingUploadMeta);
+            }
+        } else if (item._packDocId && packDocsStore[item._packDocId]) {
+            const pack = packDocsStore[item._packDocId];
+            const updatedBills = pack.bills.slice();
+            if (updatedBills[item._packIdx]) {
+                updatedBills[item._packIdx] = {
+                    ...updatedBills[item._packIdx],
+                    ...patch
+                };
+            }
+            pack.bills = updatedBills;
+            const cItem = cloudBillData.find(b => b.id === item.id);
+            if (cItem) Object.assign(cItem, patch);
+            const docRef = doc(db, "users", currentUser.uid, "abiana_bills", item._packDocId);
+            await updateDoc(docRef, {
+                bills: updatedBills,
+                updatedAt: nowIso
+            });
+        } else if (item.id) {
+            const cItem = cloudBillData.find(b => b.id === item.id);
+            if (cItem) Object.assign(cItem, patch);
+            const docRef = doc(db, "users", currentUser.uid, "abiana_bills", item.id);
+            await updateDoc(docRef, patch);
+        }
+
+        rebuildMergedBillData();
+        renderManagementTable(getFilteredManagementBills());
+        setCloudStatus("Cloud Synced 🟢");
+
+        const modalEl = document.getElementById('editConsumerModal');
+        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+        }
+    } catch (err) {
+        console.error("Edit consumer error:", err);
+        setCloudStatus("Error Saving ⚠️");
+        alert("تبدیلی محفوظ نہیں ہو سکی / Could not save update: " + err.message);
+    }
+}
 
 function updateManagementDashboard() {
     const mStatTotal = document.getElementById('mStatTotal');
@@ -3633,6 +3741,7 @@ window.mPrintReport = () => {
 
 // Global window attachments
 window.addNewConsumer = addNewConsumer;
+window.saveEditedConsumer = saveEditedConsumer;
 window.processExcelFile = processExcelFile;
 window.mClearAll = () => clearAllBills(selectedManagementMouza);
 window.downloadMismatches = downloadMismatches;

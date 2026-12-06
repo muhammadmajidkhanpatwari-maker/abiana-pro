@@ -319,7 +319,7 @@
                                     <th>Khata</th>
                                     <th>Amount</th>
                                     <th>Status</th>
-                                    <th class="no-print" style="width: 44px;">Action</th>
+                                    <th class="no-print" style="width: 72px;">Action</th>
                                     <th class="no-print" style="width: 84px;">View Bill</th>
                                 </tr>
                             </thead>
@@ -631,6 +631,55 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
                 <button type="button" class="btn btn-primary px-4 fw-bold" onclick="addNewConsumer()">کلاؤڈ پر محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Edit Consumer -->
+<div class="modal fade" id="editConsumerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ کھاتہ دار کے ریکارڈ میں ترمیم</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editConsumerDocId">
+                <input type="hidden" id="editConsumerRowIdx">
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">کھاتہ نمبر / Khata No *</label>
+                    <input type="text" id="editConsumerKhata" class="form-control">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">کھاتہ دار کا نام / Consumer Name *</label>
+                    <input type="text" id="editConsumerName" class="form-control">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">ولدیت / Father Name</label>
+                    <input type="text" id="editConsumerFather" class="form-control">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">PSID نمبر</label>
+                    <input type="text" id="editConsumerPsid" class="form-control">
+                </div>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-bold">رقم / Amount (PKR)</label>
+                        <input type="text" id="editConsumerAmount" class="form-control">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-bold">اسٹیٹس / Status</label>
+                        <select id="editConsumerStatus" class="form-select fw-bold">
+                            <option value="UNPAID">UNPAID (غیر ادا شدہ)</option>
+                            <option value="PAID">PAID (ادا شدہ)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" onclick="saveEditedConsumer()">💾 تبدیلیاں محفوظ کریں</button>
             </div>
         </div>
     </div>
