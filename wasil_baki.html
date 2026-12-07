@@ -1238,30 +1238,55 @@
 
                 <div class="row g-2 align-items-end mb-2 p-2 bg-light rounded border">
                     <div class="col-md-4">
-                        <label class="form-label small fw-bold mb-1">قانونگوئی / ریونیو سرکل:</label>
+                        <label class="form-label small fw-bold mb-1">1. ماسٹر قانونگوئی / ریونیو سرکل (میچ کے لیے):</label>
                         <select class="form-select form-select-sm fw-bold border-primary" id="aitMatchCircleSelect">
                             <option value="">-- ریونیو سرکل منتخب کریں --</option>
                         </select>
                     </div>
-                    <div class="col-md-3">
-                        <div class="form-check mt-2">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold mb-1">2. AIT فہرست کا سرکل فلٹر:</label>
+                        <select class="form-select form-select-sm fw-bold border-info" id="aitMatchSourceCircleFilter">
+                            <option value="auto">خودکار: صرف منتخب سرکل سے میچ ہونے والے</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-flex flex-column gap-1">
+                        <div class="form-check mb-0">
                             <input class="form-check-input" type="checkbox" id="aitMatchIncludeUnspecified">
                             <label class="form-check-label small fw-bold" for="aitMatchIncludeUnspecified">
                                 غیر متعین سرکل کے موضع جات بھی شامل کریں
                             </label>
                         </div>
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="aitMatchOnlyPending">
+                                <label class="form-check-label small fw-bold" for="aitMatchOnlyPending">
+                                    صرف تصحیح طلب / غیر میچ دکھائیں
+                                </label>
+                            </div>
+                            <button type="button" class="btn btn-outline-primary btn-sm fw-bold text-nowrap" id="btnRefreshAitMouzaSuggestions">
+                                🔄 آٹو میچ اسکین
+                            </button>
+                        </div>
                     </div>
-                    <div class="col-md-3">
+                </div>
+
+                <div class="row g-2 align-items-end mb-2 p-2 bg-warning-subtle rounded border border-warning">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold mb-1 text-dark">🏷️ سرکل کا نام تبدیل / سیٹ کریں (Circle Name):</label>
+                        <input type="text" class="form-control form-control-sm fw-bold border-warning" id="aitMatchSetCircleNameInput" list="dlAitMatchCircleNames" autocomplete="off" placeholder="نیا سرکل نام لکھیں یا منتخب کریں (مثلاً کوٹ ادو 2)...">
+                        <datalist id="dlAitMatchCircleNames"></datalist>
+                    </div>
+                    <div class="col-md-4">
                         <div class="form-check mt-2">
-                            <input class="form-check-input" type="checkbox" id="aitMatchOnlyPending">
-                            <label class="form-check-label small fw-bold" for="aitMatchOnlyPending">
-                                صرف تصحیح طلب / غیر میچ دکھائیں
+                            <input class="form-check-input" type="checkbox" id="aitMatchApplyCircleRename">
+                            <label class="form-check-label small fw-bold text-dark" for="aitMatchApplyCircleRename">
+                                موضع محفوظ کرتے وقت سرکل نام بھی تبدیل کریں
                             </label>
                         </div>
                     </div>
-                    <div class="col-md-2 text-end">
-                        <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-bold" id="btnRefreshAitMouzaSuggestions">
-                            🔄 آٹو میچ اسکین
+                    <div class="col-md-3 text-end">
+                        <button type="button" class="btn btn-warning btn-sm w-100 fw-bold text-dark border-dark-subtle" id="btnApplyAitCircleRenameOnly">
+                            🏷️ منتخب کا سرکل نام تبدیل کریں
                         </button>
                     </div>
                 </div>
@@ -1297,7 +1322,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=8.1"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=8.2"></script>
 
 </body>
 </html>
