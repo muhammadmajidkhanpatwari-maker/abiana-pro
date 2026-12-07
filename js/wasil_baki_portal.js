@@ -6417,6 +6417,9 @@ async function handleSaveEditedAitMouza() {
     }
 }
 
+let pendingMoveAitMouzaIndices = null;
+let pendingMoveAitMouzaSummaryLabel = '';
+
 function bindMoveAitMouzaListeners() {
     const btn = document.getElementById('btnConfirmMoveAitMouza');
     if (btn && btn.dataset.moveBound !== '1') {
@@ -6428,8 +6431,11 @@ function bindMoveAitMouzaListeners() {
         modalEl.dataset.moveHiddenBound = '1';
         modalEl.addEventListener('hidden.bs.modal', () => {
             modalEl.style.zIndex = '';
+            pendingMoveAitMouzaIndices = null;
+            pendingMoveAitMouzaSummaryLabel = '';
             const listModalEl = document.getElementById('aitTaxpayersListModal');
-            if (listModalEl && listModalEl.classList.contains('show')) {
+            const matchModalEl = document.getElementById('aitMouzaMatchModal');
+            if ((listModalEl && listModalEl.classList.contains('show')) || (matchModalEl && matchModalEl.classList.contains('show'))) {
                 document.body.classList.add('modal-open');
             }
         });
@@ -6437,6 +6443,16 @@ function bindMoveAitMouzaListeners() {
 }
 
 function ensureMoveAitMouzaDomReady() {
+    const existing = document.getElementById('moveAitMouzaModal');
+    if (existing && !document.getElementById('moveAitMouzaAutoHint')) {
+        const sel = document.getElementById('moveAitMouzaTargetCircleSelect');
+        if (sel && sel.parentElement) {
+            const hint = document.createElement('div');
+            hint.id = 'moveAitMouzaAutoHint';
+            hint.className = 'small fw-bold text-success mt-1 d-none';
+            sel.insertAdjacentElement('afterend', hint);
+        }
+    }
     if (!document.getElementById('moveAitMouzaModal')) {
         const wrap = document.createElement('div');
         wrap.innerHTML = `
@@ -6460,6 +6476,7 @@ function ensureMoveAitMouzaDomReady() {
                                 <select class="form-select form-select-sm fw-bold border-success" id="moveAitMouzaTargetCircleSelect">
                                     <option value="">-- سرکل منتخب کریں --</option>
                                 </select>
+                                <div class="small fw-bold text-success mt-1 d-none" id="moveAitMouzaAutoHint"></div>
                                 <div class="form-text small text-muted">یہاں صرف موجودہ سرکلز دکھائے جا رہے ہیں تاکہ نیا الگ سرکل نہ بنے اور موضع براہِ راست اسی سرکل میں شامل ہو جائے۔</div>
                             </div>
                             <div class="form-check">
@@ -6482,8 +6499,111 @@ function ensureMoveAitMouzaDomReady() {
     bindMoveAitMouzaListeners();
 }
 
-window.openMoveAitMouzaModal = (encodedCircle, encodedMouza) => {
+function findSuggestedMasterCircleForMouzas(mouzaNames, excludedRawCircles = []) {
+    const names = (mouzaNames || []).map(s => String(s || '').trim()).filter(Boolean);
+    if (names.length === 0) return null;
+    const circles = getUniqueCircles();
+    const exclArr = (excludedRawCircles || []).map(s => String(s || '').trim()).filter(Boolean);
+
+    let bestCircle = '';
+    let bestRank = Infinity;
+    let bestOptName = '';
+
+    for (let c = 0; c < circles.length; c++) {
+        const mc = circles[c];
+        const canon = getCanonicalCircleUrdu(mc);
+        const autoU = toUrduName(mc);
+        const cands = [mc, canon, autoU].filter(Boolean);
+        const isExcluded = exclArr.some(ex =>
+            ex && ex !== 'غیر متعین سرکل' && doesRawCircleBelongToTarget(ex, mc, cands)
+        );
+        if (isExcluded) continue;
+
+        const opts = getMasterOptionsForCircle(mc);
+        if (opts.length === 0) continue;
+
+        for (let m = 0; m < names.length; m++) {
+            const sug = suggestBestMasterOptionForAitMouza(names[m], opts);
+            if (sug && sug.option && (sug.status === 'exact' || sug.rank <= 3)) {
+                if (sug.rank < bestRank) {
+                    bestRank = sug.rank;
+                    bestCircle = mc;
+                    bestOptName = sug.option.urduName || sug.option.village;
+                }
+            }
+        }
+    }
+
+    if (!bestCircle) return null;
+    const destCircleValue = resolveDominantExistingAitCircleForTarget(bestCircle);
+    return { masterCircle: bestCircle, destCircleValue, matchedMouza: bestOptName };
+}
+
+function openMoveAitMouzaDialogWithData({ origCircle = '', origMouza = '', displayMouza = '', displayFromCircle = '', personCount = 0, explicitIndices = null, excludedCircles = [], candidateMouzas = [] }) {
     ensureMoveAitMouzaDomReady();
+    pendingMoveAitMouzaIndices = Array.isArray(explicitIndices) ? [...explicitIndices] : null;
+    pendingMoveAitMouzaSummaryLabel = displayMouza || origMouza || 'منتخب موضع جات';
+
+    document.getElementById('moveAitMouzaOrigCircle').value = origCircle;
+    document.getElementById('moveAitMouzaOrigMouza').value = origMouza;
+    const nameLbl = document.getElementById('moveAitMouzaNameLabel');
+    const fromLbl = document.getElementById('moveAitMouzaFromCircleLabel');
+    const cntLbl = document.getElementById('moveAitMouzaCountLabel');
+    if (nameLbl) nameLbl.innerText = displayMouza || origMouza || 'غیر متعین موضع';
+    if (fromLbl) fromLbl.innerText = displayFromCircle || origCircle || 'غیر متعین سرکل';
+    if (cntLbl) cntLbl.innerText = `${Number(personCount || 0).toLocaleString()} افراد`;
+
+    const sel = document.getElementById('moveAitMouzaTargetCircleSelect');
+    const hintEl = document.getElementById('moveAitMouzaAutoHint');
+    if (hintEl) {
+        hintEl.classList.add('d-none');
+        hintEl.innerText = '';
+    }
+
+    const isSingleSameCircle = !Array.isArray(explicitIndices) || excludedCircles.length === 1;
+    const singleCircleName = excludedCircles.length === 1 ? excludedCircles[0] : origCircle;
+    const isOrigUnspec = !singleCircleName || singleCircleName === 'غیر متعین سرکل';
+
+    if (sel) {
+        const options = getAvailableAitDestinationCircles();
+        sel.innerHTML = `<option value="">-- سرکل منتخب کریں --</option>` +
+            options.map(opt => {
+                const isSameExact = isSingleSameCircle && !isOrigUnspec && opt.value === singleCircleName;
+                const tag = isSameExact ? ' (موجودہ سرکل)' : '';
+                return `<option value="${escHtml(opt.value)}" ${isSameExact ? 'disabled' : ''}>${escHtml(opt.label + tag)}</option>`;
+            }).join('');
+
+        // 1. Check duplicate same-name merge (e.g. "کوٹ ادو 2" -> "کوٹ ادو2")
+        const normNoSpace = singleCircleName ? normalizeUrduPhoneticKey(singleCircleName, true).replace(/\s+/g, '') : '';
+        const sameNameMerge = (isSingleSameCircle && !isOrigUnspec && normNoSpace)
+            ? options.find(opt =>
+                opt.value !== singleCircleName &&
+                normalizeUrduPhoneticKey(opt.value, true).replace(/\s+/g, '') === normNoSpace
+            )
+            : null;
+
+        if (sameNameMerge) {
+            sel.value = sameNameMerge.value;
+        } else {
+            // 2. Smart Master Directory lookup: auto-detect which other circle contains this mouza!
+            const sug = findSuggestedMasterCircleForMouzas(candidateMouzas.length > 0 ? candidateMouzas : [origMouza], excludedCircles);
+            if (sug && sug.destCircleValue && options.some(o => o.value === sug.destCircleValue)) {
+                sel.value = sug.destCircleValue;
+                if (hintEl) {
+                    hintEl.innerText = `✨ ماسٹر ڈائریکٹری کے مطابق یہ موضع "${sug.destCircleValue}" سرکل میں موجود ہے (خودکار منتخب)۔`;
+                    hintEl.classList.remove('d-none');
+                }
+            }
+        }
+    }
+
+    const modalEl = document.getElementById('moveAitMouzaModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        showStackedBootstrapModal(modalEl);
+    }
+}
+
+window.openMoveAitMouzaModal = (encodedCircle, encodedMouza) => {
     const circleName = decodeURIComponent(encodedCircle || '');
     const mouzaName = decodeURIComponent(encodedMouza || '');
     const normC = normalizeEngKey(circleName);
@@ -6496,40 +6616,47 @@ window.openMoveAitMouzaModal = (encodedCircle, encodedMouza) => {
         return cOk && normalizeEngKey(p.mouza) === normM;
     }).length;
 
-    document.getElementById('moveAitMouzaOrigCircle').value = circleName;
-    document.getElementById('moveAitMouzaOrigMouza').value = mouzaName;
-    const nameLbl = document.getElementById('moveAitMouzaNameLabel');
-    const fromLbl = document.getElementById('moveAitMouzaFromCircleLabel');
-    const cntLbl = document.getElementById('moveAitMouzaCountLabel');
-    if (nameLbl) nameLbl.innerText = mouzaName || 'غیر متعین موضع';
-    if (fromLbl) fromLbl.innerText = circleName || 'غیر متعین سرکل';
-    if (cntLbl) cntLbl.innerText = `${matchingCount.toLocaleString()} افراد`;
-
-    const sel = document.getElementById('moveAitMouzaTargetCircleSelect');
-    if (sel) {
-        const options = getAvailableAitDestinationCircles();
-        sel.innerHTML = `<option value="">-- سرکل منتخب کریں --</option>` +
-            options.map(opt => {
-                const isSameExact = !isOrigUnspec && opt.value === circleName;
-                const tag = isSameExact ? ' (موجودہ سرکل)' : '';
-                return `<option value="${escHtml(opt.value)}" ${isSameExact ? 'disabled' : ''}>${escHtml(opt.label + tag)}</option>`;
-            }).join('');
-        // Pre-select the first available target circle matching the same name (e.g., if moving duplicate "کوٹ ادو 2" -> "کوٹ ادو2")
-        const normNoSpace = normalizeUrduPhoneticKey(circleName, true).replace(/\s+/g, '');
-        const bestPreselect = options.find(opt =>
-            opt.value !== circleName &&
-            normalizeUrduPhoneticKey(opt.value, true).replace(/\s+/g, '') === normNoSpace
-        );
-        if (bestPreselect) {
-            sel.value = bestPreselect.value;
-        }
-    }
-
-    const modalEl = document.getElementById('moveAitMouzaModal');
-    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
-        showStackedBootstrapModal(modalEl);
-    }
+    openMoveAitMouzaDialogWithData({
+        origCircle: circleName,
+        origMouza: mouzaName,
+        displayMouza: mouzaName || 'غیر متعین موضع',
+        displayFromCircle: circleName || 'غیر متعین سرکل',
+        personCount: matchingCount,
+        explicitIndices: null,
+        excludedCircles: [circleName],
+        candidateMouzas: [mouzaName]
+    });
 };
+
+function openMoveAitMouzaFromMatchRows(rows) {
+    const validRows = (rows || []).filter(r => r && Array.isArray(r.indices) && r.indices.length > 0);
+    if (validRows.length === 0) {
+        return alert("براہ کرم کم از کم ایک موضع منتخب کریں جسے دوسرے سرکل میں بھیجنا ہے۔");
+    }
+    const allIndices = [];
+    const circleSet = new Set();
+    const mouzaNames = [];
+    validRows.forEach(r => {
+        r.indices.forEach(idx => allIndices.push(idx));
+        if (r.rawCircle) circleSet.add(r.rawCircle);
+        if (r.rawMouza) mouzaNames.push(r.rawMouza);
+    });
+    const circlesArr = Array.from(circleSet);
+    const displayMouza = mouzaNames.length === 1
+        ? mouzaNames[0]
+        : `${mouzaNames.length} موضع جات (${mouzaNames.slice(0, 3).join('، ')}${mouzaNames.length > 3 ? '...' : ''})`;
+
+    openMoveAitMouzaDialogWithData({
+        origCircle: circlesArr.length === 1 ? circlesArr[0] : '',
+        origMouza: mouzaNames.length === 1 ? mouzaNames[0] : '',
+        displayMouza,
+        displayFromCircle: circlesArr.join('، ') || 'غیر متعین سرکل',
+        personCount: allIndices.length,
+        explicitIndices: allIndices,
+        excludedCircles: circlesArr,
+        candidateMouzas: mouzaNames
+    });
+}
 
 async function handleConfirmMoveAitMouza() {
     const origCircle = (document.getElementById('moveAitMouzaOrigCircle')?.value || '').trim();
@@ -6545,12 +6672,12 @@ async function handleConfirmMoveAitMouza() {
     const normM = normalizeEngKey(origMouza);
     const isOrigUnspec = !origCircle || origCircle === 'غیر متعین سرکل';
     const movedRecords = [];
+    const summaryName = pendingMoveAitMouzaSummaryLabel || origMouza;
 
-    aitTaxpayers.forEach(p => {
-        if (!p) return;
-        const pc = String(p.circle || '').trim();
-        const cOk = isOrigUnspec ? (!pc || pc === 'غیر متعین سرکل') : (normalizeEngKey(pc) === normC);
-        if (cOk && normalizeEngKey(p.mouza) === normM) {
+    if (Array.isArray(pendingMoveAitMouzaIndices) && pendingMoveAitMouzaIndices.length > 0) {
+        pendingMoveAitMouzaIndices.forEach(pIdx => {
+            const p = aitTaxpayers[pIdx];
+            if (!p) return;
             p.circle = destCircle;
             p.matchedCircle = '';
             p.matchedMouzaKey = '';
@@ -6558,8 +6685,23 @@ async function handleConfirmMoveAitMouza() {
             p.matchedMouzaKeys = [];
             p.matchLocked = false;
             movedRecords.push(p);
-        }
-    });
+        });
+    } else {
+        aitTaxpayers.forEach(p => {
+            if (!p) return;
+            const pc = String(p.circle || '').trim();
+            const cOk = isOrigUnspec ? (!pc || pc === 'غیر متعین سرکل') : (normalizeEngKey(pc) === normC);
+            if (cOk && normalizeEngKey(p.mouza) === normM) {
+                p.circle = destCircle;
+                p.matchedCircle = '';
+                p.matchedMouzaKey = '';
+                p.matchedMouzaStrippedKey = '';
+                p.matchedMouzaKeys = [];
+                p.matchLocked = false;
+                movedRecords.push(p);
+            }
+        });
+    }
 
     if (movedRecords.length === 0) return;
 
@@ -6572,7 +6714,7 @@ async function handleConfirmMoveAitMouza() {
     await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
 
     const circleSel = document.getElementById('aitListCircleFilter');
-    if (circleSel && circleSel.value !== 'all') {
+    if (circleSel && circleSel.value !== 'all' && !pendingMoveAitMouzaIndices) {
         const remainingInOld = aitTaxpayers.some(p => {
             const pc = String(p?.circle || '').trim();
             return isOrigUnspec ? (!pc || pc === 'غیر متعین سرکل') : (normalizeEngKey(pc) === normC);
@@ -6583,14 +6725,20 @@ async function handleConfirmMoveAitMouza() {
     }
 
     populateAitListFilterDropdowns();
-    renderAitTaxpayersListContent();
+    renderAitModalIfOpen();
     refreshAitReportAndPersonsModalIfActive();
+
+    const matchModalEl = document.getElementById('aitMouzaMatchModal');
+    if (matchModalEl && matchModalEl.classList.contains('show')) {
+        populateAitMouzaMatchCircleHelpers();
+        renderAitMouzaMatchModalBody(true);
+    }
 
     const modalEl = document.getElementById('moveAitMouzaModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
         window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
     }
-    alert(`✅ موضع "${origMouza}" (${movedRecords.length.toLocaleString()} افراد) کامیابی سے "${destCircle}" سرکل میں منتقل کر دیا گیا!`);
+    alert(`✅ "${summaryName}" (${movedRecords.length.toLocaleString()} افراد) کامیابی سے "${destCircle}" سرکل میں منتقل کر دیا گیا!`);
 }
 
 window.deleteAitCircle = async (encodedCircle) => {
@@ -8903,6 +9051,9 @@ function getAitMouzaMatchModalInnerMarkup() {
                         <span class="small fw-bold text-muted" id="aitMouzaMatchSelectedCountText">تبدیلی کے لیے منتخب: 0</span>
                         <div class="d-flex flex-wrap gap-2">
                             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                            <button type="button" class="btn btn-warning px-3 fw-bold text-dark border-dark-subtle" id="btnFooterMoveAitMouza">
+                                📤 منتخب دوسرے سرکل میں بھیجیں
+                            </button>
                             <button type="button" class="btn btn-success px-4 fw-bold" id="btnApplyAitMouzaMatches">
                                 ✅ منتخب موضع جات درست اور محفوظ کریں
                             </button>
@@ -8931,13 +9082,17 @@ function bindAitMouzaMatchControlListeners() {
     bindOnce('btnRefreshAitMouzaSuggestions', 'click', () => renderAitMouzaMatchModalBody(true));
     bindOnce('btnAitMatchSelectAllReady', 'click', () => toggleAllAitMouzaMatchSelections(true));
     bindOnce('btnAitMatchDeselectAll', 'click', () => toggleAllAitMouzaMatchSelections(false));
+    bindOnce('btnFooterMoveAitMouza', 'click', () => {
+        const selectedRows = currentAitMouzaMatchRows.filter(r => r.checked);
+        openMoveAitMouzaFromMatchRows(selectedRows);
+    });
     bindOnce('btnApplyAitMouzaMatches', 'click', handleApplyAitMouzaMatches);
     bindOnce('btnApplyAitCircleMoveOnly', 'click', handleApplyAitCircleMoveOnly);
 }
 
 function ensureAitMouzaMatchDomReady() {
     const existing = document.getElementById('aitMouzaMatchModal');
-    if (existing && (!document.getElementById('aitMatchSourceCircleFilter') || !document.getElementById('aitMatchMoveToCircleSelect'))) {
+    if (existing && (!document.getElementById('aitMatchSourceCircleFilter') || !document.getElementById('aitMatchMoveToCircleSelect') || !document.getElementById('btnFooterMoveAitMouza'))) {
         existing.remove();
     }
     if (!document.getElementById('aitMouzaMatchModal')) {
@@ -9219,7 +9374,8 @@ function renderAitMouzaMatchModalBody(recomputeSuggestions = true) {
                         <th>AIT فہرست میں نام موضع</th>
                         <th>افراد</th>
                         <th>اسٹیٹس</th>
-                        <th style="min-width:250px;">ماسٹر ڈائریکٹری کا اصل موضع</th>
+                        <th style="min-width:230px;">ماسٹر ڈائریکٹری کا اصل موضع</th>
+                        <th style="width:95px;">سرکل منتقلی</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -9244,6 +9400,11 @@ function renderAitMouzaMatchModalBody(recomputeSuggestions = true) {
                                     <select class="form-select form-select-sm fw-bold border-primary ait-match-row-select" data-row-idx="${idx}">
                                         ${buildOptionsHtml(r.selectedMasterKey)}
                                     </select>
+                                </td>
+                                <td>
+                                    <button type="button" class="btn btn-outline-warning text-dark btn-sm py-0 px-2 fw-bold text-nowrap ait-match-row-move-btn" data-row-idx="${idx}" title="یہ موضع کسی دوسرے سرکل میں بھیجیں">
+                                        📤 بھیجیں
+                                    </button>
                                 </td>
                             </tr>
                         `;
@@ -9277,6 +9438,15 @@ function renderAitMouzaMatchModalBody(recomputeSuggestions = true) {
             row.checked = Boolean(chk.checked);
             chk.closest('tr')?.classList.toggle('table-success-subtle', row.checked);
             updateAitMouzaMatchSelectedCount();
+        });
+    });
+
+    container.querySelectorAll('.ait-match-row-move-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const idx = parseInt(btn.dataset.rowIdx || '-1', 10);
+            const row = currentAitMouzaMatchRows[idx];
+            if (!row) return;
+            openMoveAitMouzaFromMatchRows([row]);
         });
     });
 }

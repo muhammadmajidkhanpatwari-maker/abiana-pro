@@ -1196,6 +1196,7 @@
                     <select class="form-select form-select-sm fw-bold border-success" id="moveAitMouzaTargetCircleSelect">
                         <option value="">-- سرکل منتخب کریں --</option>
                     </select>
+                    <div class="small fw-bold text-success mt-1 d-none" id="moveAitMouzaAutoHint"></div>
                     <div class="form-text small text-muted">یہاں صرف موجودہ سرکلز دکھائے جا رہے ہیں تاکہ نیا الگ سرکل نہ بنے اور موضع براہِ راست اسی سرکل میں شامل ہو جائے۔</div>
                 </div>
                 <div class="form-check">
@@ -1349,6 +1350,9 @@
                 <span class="small fw-bold text-muted" id="aitMouzaMatchSelectedCountText">تبدیلی کے لیے منتخب: 0</span>
                 <div class="d-flex flex-wrap gap-2">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                    <button type="button" class="btn btn-warning px-3 fw-bold text-dark border-dark-subtle" id="btnFooterMoveAitMouza">
+                        📤 منتخب دوسرے سرکل میں بھیجیں
+                    </button>
                     <button type="button" class="btn btn-success px-4 fw-bold" id="btnApplyAitMouzaMatches">
                         ✅ منتخب موضع جات درست اور محفوظ کریں
                     </button>
@@ -1366,7 +1370,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=8.3"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=8.4"></script>
 
 </body>
 </html>
