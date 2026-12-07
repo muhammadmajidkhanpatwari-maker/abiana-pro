@@ -457,6 +457,21 @@ function applyWbPortalModeUI(mode = activeWbMode) {
         aitSeeListBtn.classList.toggle('d-none', !isAit);
     }
 
+    let aitMouzaMatchBtn = document.getElementById('btnOpenAitMouzaMatch');
+    if (!aitMouzaMatchBtn && aitSeeListBtn && aitSeeListBtn.parentElement) {
+        aitMouzaMatchBtn = document.createElement('button');
+        aitMouzaMatchBtn.type = 'button';
+        aitMouzaMatchBtn.id = 'btnOpenAitMouzaMatch';
+        aitMouzaMatchBtn.className = 'btn btn-outline-primary fw-bold px-3 py-2 shadow-sm d-none';
+        aitMouzaMatchBtn.title = '1. قانونگوئی / ریونیو سرکل اور ماسٹر ڈائریکٹری سے AIT موضع جات کے نام درست اور میچ کریں';
+        aitMouzaMatchBtn.innerText = '🔗 موضع میچ کریں (Mouza Match)';
+        aitMouzaMatchBtn.addEventListener('click', openAitMouzaMatchModal);
+        aitSeeListBtn.parentElement.insertBefore(aitMouzaMatchBtn, aitSeeListBtn);
+    }
+    if (aitMouzaMatchBtn) {
+        aitMouzaMatchBtn.classList.toggle('d-none', !isAit);
+    }
+
     const colsHint = document.getElementById('wbMasterColumnsHint');
     if (colsHint) {
         colsHint.innerText = isAit
@@ -811,7 +826,80 @@ function setCloudStatus(text) {
 // ==========================================================================
 // AUTHENTICATION MODULE (Strict Role Routing)
 // ==========================================================================
+let wbInteractiveAuthInProgress = false;
+let wbMidnightTimer = null;
+let wbMidnightWatchStarted = false;
+
+function getLocalDateKey(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function isWbDailySessionExpired() {
+    if (localStorage.getItem('abiana_daily_signout_notice') === '1') return true;
+    const loginDate = localStorage.getItem('abiana_login_date');
+    return Boolean(loginDate && loginDate !== getLocalDateKey());
+}
+
+async function performWbDailyAutoSignOut() {
+    unsubscribeAllWbListeners();
+    activeUid = null;
+    currentUser = null;
+    resetPortalStateAndDOM();
+    clearAllUserDataStorage();
+    localStorage.removeItem('abiana_logged_in');
+    localStorage.removeItem('abiana_user_email');
+    localStorage.removeItem('abiana_user_role');
+    localStorage.removeItem('abiana_user_uid');
+    localStorage.removeItem('abiana_login_date');
+    localStorage.setItem('abiana_daily_signout_notice', '1');
+    document.documentElement.classList.remove('auth-logged-in');
+    document.documentElement.classList.add('auth-logged-out');
+    document.getElementById('wbMainSection')?.classList.add('d-none');
+    document.getElementById('wbNavbar')?.classList.add('d-none');
+    try {
+        await signOut(auth);
+    } catch (e) {}
+    window.location.replace('/');
+}
+
+function scheduleWbDailyMidnightSignOut() {
+    if (wbMidnightTimer) {
+        clearTimeout(wbMidnightTimer);
+        wbMidnightTimer = null;
+    }
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0);
+    const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    wbMidnightTimer = setTimeout(() => {
+        if (localStorage.getItem('abiana_logged_in') === 'true' || currentUser) {
+            performWbDailyAutoSignOut();
+        } else {
+            scheduleWbDailyMidnightSignOut();
+        }
+    }, delayMs);
+
+    if (!wbMidnightWatchStarted) {
+        wbMidnightWatchStarted = true;
+        const checkExpiry = () => {
+            if (wbInteractiveAuthInProgress) return;
+            if ((localStorage.getItem('abiana_logged_in') === 'true' || currentUser) && isWbDailySessionExpired()) {
+                performWbDailyAutoSignOut();
+            }
+        };
+        setInterval(checkExpiry, 30000);
+        window.addEventListener('focus', checkExpiry);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) checkExpiry();
+        });
+    }
+}
+
 function setupAuth() {
+    if (localStorage.getItem('abiana_logged_in') === 'true' && isWbDailySessionExpired()) {
+        performWbDailyAutoSignOut();
+        return;
+    }
+
     const isLocalLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
     const cachedEmail = localStorage.getItem('abiana_user_email');
     const cachedRole = localStorage.getItem('abiana_user_role') || 'wasil_baki';
@@ -829,6 +917,11 @@ function setupAuth() {
         window.location.replace('/');
         return;
     }
+
+    if (!localStorage.getItem('abiana_login_date')) {
+        localStorage.setItem('abiana_login_date', getLocalDateKey());
+    }
+    scheduleWbDailyMidnightSignOut();
 
     document.documentElement.classList.add('auth-logged-in');
     document.documentElement.classList.remove('auth-logged-out');
@@ -893,9 +986,12 @@ function setupAuth() {
 
             setAuthLoading(true);
             try {
+                wbInteractiveAuthInProgress = true;
                 unsubscribeAllWbListeners();
                 resetPortalStateAndDOM();
                 clearAllUserDataStorage();
+                localStorage.removeItem('abiana_daily_signout_notice');
+                localStorage.setItem('abiana_login_date', getLocalDateKey());
 
                 let userCred;
                 if (authMode === 'login') {
@@ -913,9 +1009,12 @@ function setupAuth() {
                 activeUid = userCred.user.uid;
                 currentUser = userCred.user;
                 localStorage.setItem('abiana_logged_in', 'true');
+                localStorage.setItem('abiana_login_date', getLocalDateKey());
+                localStorage.removeItem('abiana_daily_signout_notice');
                 localStorage.setItem('abiana_user_email', userCred.user.email);
                 localStorage.setItem('abiana_user_role', role);
                 localStorage.setItem('abiana_user_uid', userCred.user.uid);
+                scheduleWbDailyMidnightSignOut();
 
                 if (role === 'patwari') {
                     window.location.replace('/');
@@ -931,6 +1030,7 @@ function setupAuth() {
                 console.error("Auth error:", err);
                 showAuthAlert(err.message);
             } finally {
+                wbInteractiveAuthInProgress = false;
                 setAuthLoading(false);
             }
         };
@@ -1015,6 +1115,8 @@ function setupAuth() {
                 localStorage.removeItem('abiana_user_email');
                 localStorage.removeItem('abiana_user_role');
                 localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_daily_signout_notice');
                 document.documentElement.classList.remove('auth-logged-in');
                 document.documentElement.classList.add('auth-logged-out');
                 document.getElementById('wbMainSection')?.classList.add('d-none');
@@ -1029,6 +1131,10 @@ function setupAuth() {
 
     onAuthStateChanged(auth, async (user) => {
         if (user) {
+            if (!wbInteractiveAuthInProgress && isWbDailySessionExpired()) {
+                await performWbDailyAutoSignOut();
+                return;
+            }
             if (activeUid && activeUid !== user.uid) {
                 unsubscribeAllWbListeners();
                 resetPortalStateAndDOM();
@@ -1043,8 +1149,12 @@ function setupAuth() {
             }
 
             localStorage.setItem('abiana_logged_in', 'true');
+            if (!localStorage.getItem('abiana_login_date')) {
+                localStorage.setItem('abiana_login_date', getLocalDateKey());
+            }
             localStorage.setItem('abiana_user_email', user.email);
             localStorage.setItem('abiana_user_uid', user.uid);
+            scheduleWbDailyMidnightSignOut();
 
             let role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
             try {
@@ -1090,6 +1200,7 @@ function setupAuth() {
             localStorage.removeItem('abiana_user_email');
             localStorage.removeItem('abiana_user_role');
             localStorage.removeItem('abiana_user_uid');
+            localStorage.removeItem('abiana_login_date');
             document.documentElement.classList.remove('auth-logged-in');
             document.documentElement.classList.add('auth-logged-out');
             document.getElementById('wbMainSection')?.classList.add('d-none');
@@ -1157,6 +1268,12 @@ function setupWbEventListeners() {
     document.getElementById('filterDistrict')?.addEventListener('change', onFilterDistrictChange);
     document.getElementById('filterTehsil')?.addEventListener('change', onFilterTehsilChange);
     document.getElementById('filterRevenueCircle')?.addEventListener('change', onFilterCircleChange);
+    document.getElementById('btnDeleteSelectedMasterCircle')?.addEventListener('click', () => {
+        const c = document.getElementById('filterRevenueCircle')?.value || '';
+        if (c && c !== 'all') {
+            window.deleteMasterCircle(c);
+        }
+    });
 
     // 2b. Master Mouza Directory Search, Language Toggle & Edit Modal
     document.getElementById('searchMasterMouzasInput')?.addEventListener('input', renderMasterMouzasTable);
@@ -1243,6 +1360,14 @@ function setupWbEventListeners() {
     document.getElementById('btnAitListManualAdd')?.addEventListener('click', () => openAddAitPersonModal());
     document.getElementById('btnClearAitTaxpayers')?.addEventListener('click', handleClearAitTaxpayers);
     document.getElementById('btnOpenAitTaxpayersList')?.addEventListener('click', () => openAitTaxpayersListModal('circle'));
+    document.getElementById('btnOpenAitMouzaMatch')?.addEventListener('click', openAitMouzaMatchModal);
+    document.getElementById('aitMatchCircleSelect')?.addEventListener('change', () => renderAitMouzaMatchModalBody(true));
+    document.getElementById('aitMatchIncludeUnspecified')?.addEventListener('change', () => renderAitMouzaMatchModalBody(true));
+    document.getElementById('aitMatchOnlyPending')?.addEventListener('change', () => renderAitMouzaMatchModalBody(false));
+    document.getElementById('btnRefreshAitMouzaSuggestions')?.addEventListener('click', () => renderAitMouzaMatchModalBody(true));
+    document.getElementById('btnAitMatchSelectAllReady')?.addEventListener('click', () => toggleAllAitMouzaMatchSelections(true));
+    document.getElementById('btnAitMatchDeselectAll')?.addEventListener('click', () => toggleAllAitMouzaMatchSelections(false));
+    document.getElementById('btnApplyAitMouzaMatches')?.addEventListener('click', handleApplyAitMouzaMatches);
 
     document.getElementById('btnAitViewCircle')?.addEventListener('click', () => setAitListViewMode('circle'));
     document.getElementById('btnAitViewMouza')?.addEventListener('click', () => setAitListViewMode('mouza'));
@@ -1615,6 +1740,11 @@ function renderMasterMouzasTable() {
     const circle = document.getElementById('filterRevenueCircle')?.value || "all";
     const searchTerm = (document.getElementById('searchMasterMouzasInput')?.value || "").toLowerCase().trim();
 
+    const delCircleBtn = document.getElementById('btnDeleteSelectedMasterCircle');
+    if (delCircleBtn) {
+        delCircleBtn.classList.toggle('d-none', !circle || circle === 'all');
+    }
+
     let list = getUniqueMouzaEntries();
     if (dist !== "all") list = list.filter(x => (x.m.district || "Muzaffargarh") === dist);
     if (teh !== "all") list = list.filter(x => (x.m.tehsil || "Kot Adu") === teh);
@@ -1977,6 +2107,75 @@ window.deleteMasterMouza = async (masterIdx) => {
             await syncUserBackupToCloud(delMode);
         } catch (err) {
             console.warn("Firestore master mouza delete warning:", err);
+        }
+        setCloudStatus("Cloud Synced 🟢");
+    }
+};
+
+window.deleteMasterCircle = async (circleName) => {
+    const targetCircle = String(circleName || '').trim();
+    if (!targetCircle || targetCircle === 'all') return;
+
+    const delMode = activeWbMode;
+    const modeLabel = isAitMode(delMode) ? 'AIT Recovery' : 'e-Abiana';
+    const normCircle = normalizeEngKey(targetCircle);
+    const matchingRecords = masterMouzas.filter(rec => normalizeEngKey(rec.revenueCircle) === normCircle);
+    if (matchingRecords.length === 0) return;
+
+    const uniqueVillageCount = new Set(matchingRecords.map(r => normalizeEngKey(r.village))).size;
+    const circleUrduDisp = toUrduName(targetCircle, matchingRecords.find(r => r.revenueCircleUrdu)?.revenueCircleUrdu || '');
+
+    if (!confirm(`⚠️ کیا آپ واقعی پورا ریونیو سرکل "${targetCircle}" (${circleUrduDisp}) اور اس کے تمام ${uniqueVillageCount} موضع جات کو ${modeLabel} ماسٹر فہرست (اور متعلقہ پٹوار سرکلز) سے حذف کرنا چاہتے ہیں؟`)) {
+        return;
+    }
+
+    masterMouzas = masterMouzas.filter(rec => normalizeEngKey(rec.revenueCircle) !== normCircle);
+    if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, delMode);
+
+    const removedCircleIds = patwarCircles
+        .filter(c => normalizeEngKey(c.revenueCircle) === normCircle && c.id)
+        .map(c => c.id);
+    patwarCircles = patwarCircles.filter(c => normalizeEngKey(c.revenueCircle) !== normCircle);
+    if (activeUid) saveUserCache(activeUid, 'patwar_circles', patwarCircles, delMode);
+
+    const removedMappingIds = patwarMappings
+        .filter(map => normalizeEngKey(map.revenueCircle) === normCircle && map.id)
+        .map(map => map.id);
+    patwarMappings = patwarMappings.filter(map => normalizeEngKey(map.revenueCircle) !== normCircle);
+    if (activeUid) saveUserCache(activeUid, 'patwari_assignments', patwarMappings, delMode);
+
+    const filterCircleEl = document.getElementById('filterRevenueCircle');
+    if (filterCircleEl && normalizeEngKey(filterCircleEl.value) === normCircle) {
+        filterCircleEl.value = 'all';
+    }
+    const repCircleEl = document.getElementById('reportCircleSelect');
+    if (repCircleEl && normalizeEngKey(repCircleEl.value) === normCircle) {
+        repCircleEl.value = '';
+    }
+
+    refreshAllUI();
+
+    if (currentUser) {
+        const uid = currentUser.uid;
+        setCloudStatus("Saving... 🟡");
+        try {
+            const docIds = Array.from(new Set(matchingRecords.map(rec => getMasterDocId(rec, delMode))));
+            for (let i = 0; i < docIds.length; i += 300) {
+                const batch = writeBatch(db);
+                docIds.slice(i, i + 300).forEach(docId => {
+                    batch.delete(doc(db, "users", uid, "master_mouzas", docId));
+                });
+                await batch.commit();
+            }
+            for (const cid of removedCircleIds) {
+                await deletePatwarCircleFromCloud(cid, delMode);
+            }
+            for (const mid of removedMappingIds) {
+                await deletePatwarMappingFromCloud(mid, delMode);
+            }
+            await syncUserBackupToCloud(delMode);
+        } catch (err) {
+            console.warn("Firestore master circle delete warning:", err);
         }
         setCloudStatus("Cloud Synced 🟢");
     }
@@ -5875,7 +6074,7 @@ function renderAitTaxpayersListContent() {
                             <th>قانون گوئی / سرکل</th>
                             <th>کل موضع جات</th>
                             <th>کل افراد</th>
-                            <th style="width:260px;">ایکشنز</th>
+                            <th style="width:360px;">ایکشنز</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -5886,12 +6085,15 @@ function renderAitTaxpayersListContent() {
                                 <td><span class="badge bg-info-subtle text-dark border">${c.mouzas.size} موضع</span></td>
                                 <td class="fw-bold">${c.count.toLocaleString()} افراد</td>
                                 <td>
-                                    <div class="d-inline-flex gap-1">
+                                    <div class="d-inline-flex flex-wrap justify-content-center gap-1">
                                         <button type="button" class="btn btn-success btn-sm py-0 px-2 fw-bold" onclick="window.drillAitCircle('${encodeAttrArg(c.circle)}', 'mouza')">
                                             🏘️ موضع وائز دیکھیں
                                         </button>
                                         <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" onclick="window.drillAitCircle('${encodeAttrArg(c.circle)}', 'total')">
                                             👥 افراد دیکھیں
+                                        </button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2 fw-bold" onclick="window.deleteAitCircle('${encodeAttrArg(c.circle)}')" title="پورا سرکل اور اس کے تمام افراد حذف کریں">
+                                            🗑️ سرکل حذف کریں
                                         </button>
                                     </div>
                                 </td>
@@ -6114,6 +6316,51 @@ async function handleSaveEditedAitMouza() {
         window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
     }
 }
+
+window.deleteAitCircle = async (encodedCircle) => {
+    const circleName = decodeURIComponent(encodedCircle || '');
+    const normC = normalizeEngKey(circleName);
+    const isUnspecified = !circleName || circleName === 'غیر متعین سرکل';
+
+    const doesMatchPerson = (p) => {
+        const pc = String(p?.circle || '').trim();
+        if (isUnspecified) {
+            return !pc || pc === 'غیر متعین سرکل';
+        }
+        return normalizeEngKey(pc) === normC;
+    };
+
+    const matchingPersons = aitTaxpayers.filter(doesMatchPerson);
+    if (matchingPersons.length === 0) return;
+
+    if (!confirm(`⚠️ کیا آپ واقعی پورا سرکل "${circleName}" اور اس کے تمام ${matchingPersons.length.toLocaleString()} AIT افراد کو حذف کرنا چاہتے ہیں؟`)) {
+        return;
+    }
+
+    const zeroTouchMap = new Map();
+    matchingPersons.forEach(p => {
+        if (!p.mouza) return;
+        const k = `${normalizeEngKey(p.circle)}___${normalizeEngKey(p.mouza)}`;
+        if (!zeroTouchMap.has(k)) {
+            zeroTouchMap.set(k, { circle: p.circle, mouza: p.mouza });
+        }
+    });
+
+    aitTaxpayers = aitTaxpayers.filter(p => !doesMatchPerson(p));
+    await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
+    await syncAitMouzaTotalsToMaster(Array.from(zeroTouchMap.values()));
+
+    const circleSel = document.getElementById('aitListCircleFilter');
+    if (circleSel && circleSel.value !== 'all') {
+        const selVal = String(circleSel.value || '').trim();
+        if ((isUnspecified && (!selVal || selVal === 'غیر متعین سرکل')) || normalizeEngKey(selVal) === normC) {
+            circleSel.value = 'all';
+        }
+    }
+    populateAitListFilterDropdowns();
+    renderAitTaxpayersListContent();
+    refreshAitReportAndPersonsModalIfActive();
+};
 
 window.deleteAitMouza = async (encodedCircle, encodedMouza) => {
     const circleName = decodeURIComponent(encodedCircle || '');
@@ -7980,6 +8227,693 @@ function exportActiveAitReportPersonsExcel() {
     XLSX.utils.book_append_sheet(wb, ws, 'AIT_Persons');
     XLSX.writeFile(wb, `AIT_Persons_${detail.patwariName}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+
+// ==========================================================================
+// AIT MOUZA MATCH & SPELLING REPAIR TOOL (From Master Directory)
+// ==========================================================================
+let currentAitMouzaMatchRows = [];
+let currentAitMouzaMatchMasterOpts = [];
+let currentAitMouzaMatchTargetCircle = '';
+let currentAitMouzaMatchCanonicalUrdu = '';
+
+function toCrossScriptSkeleton(str) {
+    const s = normalizeUrduMatchKey(str || '');
+    if (!s) return '';
+    if (/[\u0600-\u06FF]/.test(s)) {
+        return normalizeUrduPhoneticKey(s, true)
+            .replace(/آ|أ|إ|ا|و|ی|ے|ہ|ح|ع|ئ|ء/g, '')
+            .replace(/ب/g, 'b')
+            .replace(/پ/g, 'p')
+            .replace(/ت/g, 't')
+            .replace(/ج/g, 'j')
+            .replace(/چ/g, 'c')
+            .replace(/خ/g, 'k')
+            .replace(/د/g, 'd')
+            .replace(/ر/g, 'r')
+            .replace(/ز|ژ/g, 'z')
+            .replace(/س/g, 's')
+            .replace(/ش/g, 'x')
+            .replace(/غ/g, 'g')
+            .replace(/ف/g, 'f')
+            .replace(/ق|ک/g, 'k')
+            .replace(/گ/g, 'g')
+            .replace(/ل/g, 'l')
+            .replace(/م/g, 'm')
+            .replace(/ن|ں/g, 'n')
+            .replace(/[^a-z0-9]/g, '')
+            .replace(/(.)\1+/g, '$1');
+    }
+    return s.toLowerCase()
+        .replace(/kh/g, 'k')
+        .replace(/gh/g, 'g')
+        .replace(/sh/g, 'x')
+        .replace(/ch/g, 'c')
+        .replace(/th/g, 't')
+        .replace(/bh/g, 'b')
+        .replace(/ph/g, 'p')
+        .replace(/dh/g, 'd')
+        .replace(/jh/g, 'j')
+        .replace(/rh/g, 'r')
+        .replace(/q/g, 'k')
+        .replace(/v|w/g, 'w')
+        .replace(/[aeiouhyw]/g, '')
+        .replace(/[^a-z0-9]/g, '')
+        .replace(/(.)\1+/g, '$1');
+}
+
+function getCanonicalCircleUrdu(targetCircle) {
+    const normC = normalizeEngKey(targetCircle);
+    if (!normC) return '';
+    for (let i = 0; i < masterMouzas.length; i++) {
+        const m = masterMouzas[i];
+        if (normalizeEngKey(m.revenueCircle) === normC && m.revenueCircleUrdu && String(m.revenueCircleUrdu).trim()) {
+            return String(m.revenueCircleUrdu).trim();
+        }
+    }
+    const lower = String(targetCircle || '').trim().toLowerCase();
+    if (urduOverrides[lower]) return urduOverrides[lower];
+    if (URDU_NAME_MAP[lower]) return URDU_NAME_MAP[lower];
+    return '';
+}
+
+function doesRawCircleBelongToTarget(rawCircle, targetCircle, circleCandidates) {
+    const pc = String(rawCircle || '').trim();
+    if (!pc || pc === 'غیر متعین سرکل') return false;
+    if (normalizeEngKey(pc) === normalizeEngKey(targetCircle)) return true;
+
+    for (let i = 0; i < circleCandidates.length; i++) {
+        const cand = circleCandidates[i];
+        if (!cand) continue;
+        if (scoreUrduMouzaSimilarity(cand, pc) <= 2.5) return true;
+    }
+
+    const skA = toCrossScriptSkeleton(pc);
+    if (skA.length >= 4) {
+        for (let i = 0; i < circleCandidates.length; i++) {
+            const skB = toCrossScriptSkeleton(circleCandidates[i]);
+            if (skB.length >= 4) {
+                const dist = urduLevenshteinDistance(skA, skB);
+                const maxLen = Math.max(skA.length, skB.length);
+                if (dist <= 1 || (maxLen >= 6 && dist <= 2)) return true;
+            }
+        }
+    }
+    return false;
+}
+
+function getMasterOptionsForCircle(targetCircle) {
+    const normC = normalizeEngKey(targetCircle);
+    const byKey = new Map();
+
+    masterMouzas.forEach(m => {
+        if (!m || normalizeEngKey(m.revenueCircle) !== normC) return;
+        const k = normalizeEngKey(m.village);
+        if (!k) return;
+        const urdu = getMouzaUrduName(m);
+        const existing = byKey.get(k);
+        if (!existing || (!existing.hasExplicitUrdu && m.urduName && String(m.urduName).trim())) {
+            byKey.set(k, {
+                normKey: k,
+                strippedKey: stripMouzaPrefix(m.village),
+                village: m.village,
+                urduName: urdu,
+                hasExplicitUrdu: Boolean(m.urduName && String(m.urduName).trim()),
+                revenueCircle: m.revenueCircle,
+                revenueCircleUrdu: m.revenueCircleUrdu || '',
+                phoneticNoSpace: normalizeUrduPhoneticKey(urdu, true).replace(/\s+/g, ''),
+                skeletonUrdu: toCrossScriptSkeleton(urdu),
+                skeletonEng: toCrossScriptSkeleton(m.village),
+                modifiers: extractMouzaModifiers(urdu || m.village)
+            });
+        }
+    });
+
+    patwarMappings.forEach(map => {
+        if (!map || normalizeEngKey(map.revenueCircle) !== normC) return;
+        (map.mouzas || []).forEach(v => {
+            const k = normalizeEngKey(v);
+            if (!k || byKey.has(k)) return;
+            const urdu = toUrduName(v);
+            byKey.set(k, {
+                normKey: k,
+                strippedKey: stripMouzaPrefix(v),
+                village: v,
+                urduName: urdu,
+                hasExplicitUrdu: false,
+                revenueCircle: map.revenueCircle,
+                revenueCircleUrdu: '',
+                phoneticNoSpace: normalizeUrduPhoneticKey(urdu, true).replace(/\s+/g, ''),
+                skeletonUrdu: toCrossScriptSkeleton(urdu),
+                skeletonEng: toCrossScriptSkeleton(v),
+                modifiers: extractMouzaModifiers(urdu || v)
+            });
+        });
+    });
+
+    patwarCircles.forEach(c => {
+        if (!c || normalizeEngKey(c.revenueCircle) !== normC) return;
+        (c.mouzas || []).forEach(v => {
+            const k = normalizeEngKey(v);
+            if (!k || byKey.has(k)) return;
+            const urdu = toUrduName(v);
+            byKey.set(k, {
+                normKey: k,
+                strippedKey: stripMouzaPrefix(v),
+                village: v,
+                urduName: urdu,
+                hasExplicitUrdu: false,
+                revenueCircle: c.revenueCircle,
+                revenueCircleUrdu: '',
+                phoneticNoSpace: normalizeUrduPhoneticKey(urdu, true).replace(/\s+/g, ''),
+                skeletonUrdu: toCrossScriptSkeleton(urdu),
+                skeletonEng: toCrossScriptSkeleton(v),
+                modifiers: extractMouzaModifiers(urdu || v)
+            });
+        });
+    });
+
+    return Array.from(byKey.values()).sort((a, b) => a.urduName.localeCompare(b.urduName, 'ur'));
+}
+
+function suggestBestMasterOptionForAitMouza(rawMouza, masterOpts) {
+    if (!rawMouza || masterOpts.length === 0) {
+        return { option: null, status: 'unmatched', rank: Infinity };
+    }
+
+    const rawTrim = String(rawMouza).trim();
+    const rawNormUrdu = normalizeUrduMatchKey(rawTrim);
+    const rawEngKey = normalizeEngKey(rawTrim);
+
+    // Handle comma/newline-combined cell values too (e.g. "ہنجرائی غیر مستقل شرقی، مبہ مستقل غربی")
+    const parts = rawTrim.split(/[،,;/\n]+/).map(s => s.trim()).filter(Boolean);
+    const candidatesToTest = parts.length > 1 ? [rawTrim, ...parts] : [rawTrim];
+
+    // 1. Exact check against Master Urdu / English
+    for (let i = 0; i < masterOpts.length; i++) {
+        const opt = masterOpts[i];
+        const optNormUrdu = normalizeUrduMatchKey(opt.urduName);
+        if (
+            (rawNormUrdu && optNormUrdu && rawNormUrdu === optNormUrdu) ||
+            (rawEngKey && (rawEngKey === opt.normKey || rawEngKey === opt.strippedKey))
+        ) {
+            return { option: opt, status: 'exact', rank: 0 };
+        }
+    }
+
+    // 2. Fuzzy & cross-script ranking across candidates
+    let bestOpt = null;
+    let bestRank = Infinity;
+
+    for (let cIdx = 0; cIdx < candidatesToTest.length; cIdx++) {
+        const candStr = candidatesToTest[cIdx];
+        const candFixed = candStr.replace(/غیرمستقل/g, 'غیر مستقل');
+        const candMod = extractMouzaModifiers(candFixed);
+        const candPhon = normalizeUrduPhoneticKey(candFixed, true).replace(/\s+/g, '');
+        const candSk = toCrossScriptSkeleton(candFixed);
+
+        for (let i = 0; i < masterOpts.length; i++) {
+            const opt = masterOpts[i];
+
+            const sc = Math.min(
+                scoreUrduMouzaSimilarity(candFixed, opt.urduName),
+                scoreUrduMouzaSimilarity(candFixed, opt.village)
+            );
+            if (Number.isFinite(sc)) {
+                if (sc < bestRank) {
+                    bestRank = sc;
+                    bestOpt = opt;
+                }
+                continue;
+            }
+
+            const modMatch = (candMod === opt.modifiers);
+            const bothHaveMods = Boolean(candMod && opt.modifiers);
+            // Never cross-match incompatible explicit modifiers (e.g. شرقی vs غربی or مستقل vs غیر مستقل)
+            if (bothHaveMods && !modMatch) continue;
+
+            let bestSim = 0;
+            if (candPhon && opt.phoneticNoSpace) {
+                const distP = urduLevenshteinDistance(candPhon, opt.phoneticNoSpace);
+                const maxP = Math.max(candPhon.length, opt.phoneticNoSpace.length);
+                if (maxP > 0) bestSim = Math.max(bestSim, 1 - (distP / maxP));
+            }
+            [opt.skeletonUrdu, opt.skeletonEng].forEach(optSk => {
+                if (candSk.length >= 3 && optSk.length >= 3) {
+                    const distS = urduLevenshteinDistance(candSk, optSk);
+                    const maxS = Math.max(candSk.length, optSk.length);
+                    if (maxS > 0) bestSim = Math.max(bestSim, 1 - (distS / maxS));
+                }
+            });
+
+            const minThreshold = modMatch ? 0.56 : 0.72;
+            if (bestSim >= minThreshold) {
+                const penalty = modMatch ? 0 : 4.0;
+                const rank = 5 + ((1 - bestSim) * 10) + penalty;
+                if (rank < bestRank) {
+                    bestRank = rank;
+                    bestOpt = opt;
+                }
+            }
+        }
+    }
+
+    if (bestOpt) {
+        return { option: bestOpt, status: 'suggested', rank: bestRank };
+    }
+    return { option: null, status: 'unmatched', rank: Infinity };
+}
+
+function ensureAitMouzaMatchDomReady() {
+    if (!document.getElementById('aitMouzaMatchModal')) {
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+            <div class="modal fade no-print" id="aitMouzaMatchModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                    <div class="modal-content">
+                        <div class="modal-header bg-primary text-white">
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <h5 class="modal-title fw-bold mb-0">🔗 موضع میچنگ و درستی (ماسٹر ڈائریکٹری سے)</h5>
+                                <span class="badge bg-light text-primary fw-bold" id="aitMouzaMatchSummaryBadge">0 گروپس</span>
+                            </div>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="alert alert-info py-2 small mb-2">
+                                یہ ٹول منتخب <strong>1. قانونگوئی / ریونیو سرکل</strong> اور <strong>📋 موضع جات کی فہرست (Master Directory)</strong> کے اصل ناموں سے AIT فہرست کے موضع جات کا موازنہ کر کے چھوٹی موٹی املا یا اسپیس کی غلطیاں درست اور میچ کرتا ہے۔
+                            </div>
+                            <div class="row g-2 align-items-end mb-2 p-2 bg-light rounded border">
+                                <div class="col-md-4">
+                                    <label class="form-label small fw-bold mb-1">قانونگوئی / ریونیو سرکل:</label>
+                                    <select class="form-select form-select-sm fw-bold border-primary" id="aitMatchCircleSelect">
+                                        <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="form-check mt-2">
+                                        <input class="form-check-input" type="checkbox" id="aitMatchIncludeUnspecified">
+                                        <label class="form-check-label small fw-bold" for="aitMatchIncludeUnspecified">
+                                            غیر متعین سرکل کے موضع جات بھی شامل کریں
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="form-check mt-2">
+                                        <input class="form-check-input" type="checkbox" id="aitMatchOnlyPending">
+                                        <label class="form-check-label small fw-bold" for="aitMatchOnlyPending">
+                                            صرف تصحیح طلب / غیر میچ دکھائیں
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="col-md-2 text-end">
+                                    <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-bold" id="btnRefreshAitMouzaSuggestions">
+                                        🔄 آٹو میچ اسکین
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 mb-2 bg-white rounded border small fw-bold" id="aitMouzaMatchStatsBar">
+                                <span id="aitMouzaMatchStatsText">-</span>
+                                <div class="btn-group btn-group-sm">
+                                    <button type="button" class="btn btn-outline-success fw-bold py-0" id="btnAitMatchSelectAllReady">☑️ تمام منتخب کریں</button>
+                                    <button type="button" class="btn btn-outline-secondary fw-bold py-0" id="btnAitMatchDeselectAll">☐ سب ہٹائیں</button>
+                                </div>
+                            </div>
+                            <div id="aitMouzaMatchTableContainer"></div>
+                        </div>
+                        <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
+                            <span class="small fw-bold text-muted" id="aitMouzaMatchSelectedCountText">تبدیلی کے لیے منتخب: 0</span>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                                <button type="button" class="btn btn-success px-4 fw-bold" id="btnApplyAitMouzaMatches">
+                                    ✅ منتخب موضع جات درست اور محفوظ کریں
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(wrap.firstElementChild);
+        document.getElementById('aitMatchCircleSelect')?.addEventListener('change', () => renderAitMouzaMatchModalBody(true));
+        document.getElementById('aitMatchIncludeUnspecified')?.addEventListener('change', () => renderAitMouzaMatchModalBody(true));
+        document.getElementById('aitMatchOnlyPending')?.addEventListener('change', () => renderAitMouzaMatchModalBody(false));
+        document.getElementById('btnRefreshAitMouzaSuggestions')?.addEventListener('click', () => renderAitMouzaMatchModalBody(true));
+        document.getElementById('btnAitMatchSelectAllReady')?.addEventListener('click', () => toggleAllAitMouzaMatchSelections(true));
+        document.getElementById('btnAitMatchDeselectAll')?.addEventListener('click', () => toggleAllAitMouzaMatchSelections(false));
+        document.getElementById('btnApplyAitMouzaMatches')?.addEventListener('click', handleApplyAitMouzaMatches);
+    }
+}
+
+function openAitMouzaMatchModal() {
+    ensureAitMouzaMatchDomReady();
+
+    const circleSel = document.getElementById('aitMatchCircleSelect');
+    const reportSel = document.getElementById('reportCircleSelect');
+    const circles = getUniqueCircles();
+
+    if (circleSel) {
+        const preferred = (reportSel && reportSel.value) ? reportSel.value : (circles[0] || '');
+        circleSel.innerHTML = `<option value="">-- ریونیو سرکل منتخب کریں --</option>` +
+            circles.map(c => {
+                const canonical = getCanonicalCircleUrdu(c);
+                const disp = canonical || toUrduName(c);
+                const label = (disp && disp !== c) ? `${disp} (${c})` : c;
+                return `<option value="${escHtml(c)}">${escHtml(label)}</option>`;
+            }).join('');
+        if (preferred && circles.includes(preferred)) {
+            circleSel.value = preferred;
+        }
+    }
+
+    const unspecChk = document.getElementById('aitMatchIncludeUnspecified');
+    if (unspecChk) {
+        const hasUnspec = aitTaxpayers.some(p => !p.circle || p.circle === 'غیر متعین سرکل');
+        if (hasUnspec && aitTaxpayers.every(p => !p.circle || p.circle === 'غیر متعین سرکل')) {
+            unspecChk.checked = true;
+        }
+    }
+
+    renderAitMouzaMatchModalBody(true);
+
+    const modalEl = document.getElementById('aitMouzaMatchModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+function renderAitMouzaMatchModalBody(recomputeSuggestions = true) {
+    const container = document.getElementById('aitMouzaMatchTableContainer');
+    const badgeEl = document.getElementById('aitMouzaMatchSummaryBadge');
+    const statsEl = document.getElementById('aitMouzaMatchStatsText');
+    const targetCircle = (document.getElementById('aitMatchCircleSelect')?.value || '').trim();
+    const includeUnspecified = Boolean(document.getElementById('aitMatchIncludeUnspecified')?.checked);
+    const onlyPending = Boolean(document.getElementById('aitMatchOnlyPending')?.checked);
+
+    if (!container) return;
+
+    if (aitTaxpayers.length === 0) {
+        currentAitMouzaMatchRows = [];
+        currentAitMouzaMatchMasterOpts = [];
+        if (badgeEl) badgeEl.innerText = '0 گروپس';
+        if (statsEl) statsEl.innerText = 'AIT فہرست خالی ہے۔';
+        updateAitMouzaMatchSelectedCount();
+        container.innerHTML = `<div class="text-center py-4 text-muted fw-bold">کوئی AIT ٹیکس دہندگان موجود نہیں ہیں۔ پہلے AIT ایکسل اپلوڈ کریں یا مینوئل شامل کریں۔</div>`;
+        return;
+    }
+
+    if (!targetCircle) {
+        currentAitMouzaMatchRows = [];
+        currentAitMouzaMatchMasterOpts = [];
+        if (badgeEl) badgeEl.innerText = '0 گروپس';
+        if (statsEl) statsEl.innerText = 'پہلے قانونگوئی / ریونیو سرکل منتخب کریں۔';
+        updateAitMouzaMatchSelectedCount();
+        container.innerHTML = `<div class="text-center py-4 text-muted fw-bold">براہ کرم اوپر سے قانونگوئی / ریونیو سرکل منتخب کریں۔</div>`;
+        return;
+    }
+
+    if (recomputeSuggestions || currentAitMouzaMatchTargetCircle !== targetCircle) {
+        currentAitMouzaMatchTargetCircle = targetCircle;
+        currentAitMouzaMatchMasterOpts = getMasterOptionsForCircle(targetCircle);
+        currentAitMouzaMatchCanonicalUrdu = getCanonicalCircleUrdu(targetCircle);
+
+        const circleCandSet = new Set([targetCircle]);
+        const autoU = toUrduName(targetCircle);
+        if (autoU) circleCandSet.add(autoU);
+        if (currentAitMouzaMatchCanonicalUrdu) circleCandSet.add(currentAitMouzaMatchCanonicalUrdu);
+        masterMouzas.forEach(m => {
+            if (normalizeEngKey(m.revenueCircle) === normalizeEngKey(targetCircle) && m.revenueCircleUrdu) {
+                circleCandSet.add(m.revenueCircleUrdu);
+            }
+        });
+        const circleCandidates = Array.from(circleCandSet);
+
+        const groupMap = new Map();
+        const circleNameFreq = new Map();
+
+        aitTaxpayers.forEach((p, idx) => {
+            if (!p) return;
+            const pc = String(p.circle || '').trim();
+            const isUnspec = !pc || pc === 'غیر متعین سرکل';
+            const circleOk = isUnspec ? includeUnspecified : doesRawCircleBelongToTarget(pc, targetCircle, circleCandidates);
+            if (!circleOk) return;
+
+            if (!isUnspec && /[\u0600-\u06FF]/.test(pc)) {
+                circleNameFreq.set(pc, (circleNameFreq.get(pc) || 0) + 1);
+            }
+
+            const dispCircle = pc || 'غیر متعین سرکل';
+            const dispMouza = String(p.mouza || '').trim() || 'غیر متعین موضع';
+            const gKey = `${normalizeEngKey(dispCircle)}___${normalizeEngKey(dispMouza)}`;
+            if (!groupMap.has(gKey)) {
+                groupMap.set(gKey, {
+                    key: gKey,
+                    rawCircle: dispCircle,
+                    rawMouza: dispMouza,
+                    isUnspecified: isUnspec,
+                    indices: []
+                });
+            }
+            groupMap.get(gKey).indices.push(idx);
+        });
+
+        if (!currentAitMouzaMatchCanonicalUrdu && circleNameFreq.size > 0) {
+            let topUrdu = '';
+            let topCnt = -1;
+            circleNameFreq.forEach((cnt, name) => {
+                if (cnt > topCnt) {
+                    topCnt = cnt;
+                    topUrdu = name;
+                }
+            });
+            currentAitMouzaMatchCanonicalUrdu = topUrdu;
+        }
+
+        currentAitMouzaMatchRows = Array.from(groupMap.values())
+            .sort((a, b) => (a.isUnspecified === b.isUnspecified ? a.rawMouza.localeCompare(b.rawMouza, 'ur') : (a.isUnspecified ? 1 : -1)))
+            .map(g => {
+                const suggestion = suggestBestMasterOptionForAitMouza(g.rawMouza, currentAitMouzaMatchMasterOpts);
+                const selectedMasterKey = suggestion.option ? suggestion.option.normKey : '';
+                const needsCircleOrLockFix = Boolean(
+                    g.isUnspecified ||
+                    g.indices.some(i => {
+                        const rec = aitTaxpayers[i];
+                        return !rec.matchLocked || normalizeEngKey(rec.matchedCircle) !== normalizeEngKey(targetCircle) || rec.matchedMouzaKey !== selectedMasterKey;
+                    })
+                );
+                const autoChecked = Boolean(selectedMasterKey && (suggestion.status !== 'exact' || needsCircleOrLockFix));
+                return {
+                    ...g,
+                    status: suggestion.status,
+                    selectedMasterKey,
+                    checked: autoChecked
+                };
+            });
+    }
+
+    if (currentAitMouzaMatchMasterOpts.length === 0) {
+        if (badgeEl) badgeEl.innerText = '0 ماسٹر موضع';
+        if (statsEl) statsEl.innerText = 'اس سرکل کے لیے ماسٹر ڈائریکٹری میں کوئی موضع موجود نہیں ہے۔';
+        updateAitMouzaMatchSelectedCount();
+        container.innerHTML = `<div class="text-center py-4 text-danger fw-bold">منتخب سرکل "${escHtml(targetCircle)}" کے لیے 📋 موضع جات کی فہرست (Master Directory) میں کوئی موضع موجود نہیں ہے۔ پہلے ماسٹر ایکسل یا مینوئل موضع شامل کریں۔</div>`;
+        return;
+    }
+
+    const totalGroups = currentAitMouzaMatchRows.length;
+    const totalPersons = currentAitMouzaMatchRows.reduce((s, r) => s + r.indices.length, 0);
+    const exactCount = currentAitMouzaMatchRows.filter(r => r.status === 'exact').length;
+    const suggestedCount = currentAitMouzaMatchRows.filter(r => r.status === 'suggested').length;
+    const unmatchedCount = currentAitMouzaMatchRows.filter(r => r.status === 'unmatched').length;
+
+    if (badgeEl) badgeEl.innerText = `${totalGroups} گروپس (${totalPersons.toLocaleString()} افراد)`;
+    if (statsEl) {
+        statsEl.innerHTML = `
+            <span class="me-2">ماسٹر موضع جات: <span class="text-primary">${currentAitMouzaMatchMasterOpts.length}</span></span>
+            <span class="me-2">| <span class="text-success">✅ مکمل میچ: ${exactCount}</span></span>
+            <span class="me-2">| <span class="text-warning-emphasis">✨ تجویز کردہ: ${suggestedCount}</span></span>
+            <span>| <span class="text-danger">⚠️ غیر میچ: ${unmatchedCount}</span></span>
+        `;
+    }
+
+    const visibleRows = currentAitMouzaMatchRows
+        .map((r, idx) => ({ r, idx }))
+        .filter(({ r }) => !onlyPending || r.status !== 'exact' || r.checked);
+
+    updateAitMouzaMatchSelectedCount();
+
+    if (totalGroups === 0) {
+        container.innerHTML = `<div class="text-center py-4 text-muted fw-bold">منتخب سرکل "${escHtml(currentAitMouzaMatchCanonicalUrdu || targetCircle)}" کے لیے AIT فہرست میں کوئی ریکارڈ نہیں ملا۔ اگر ریکارڈ "غیر متعین سرکل" میں ہیں تو اوپر والا چیک باکس آن کریں۔</div>`;
+        return;
+    }
+
+    if (visibleRows.length === 0) {
+        container.innerHTML = `<div class="text-center py-4 text-success fw-bold">✅ اس سرکل کے تمام موضع جات پہلے سے ماسٹر ڈائریکٹری کے ساتھ مکمل میچ ہیں!</div>`;
+        return;
+    }
+
+    const buildOptionsHtml = (selectedKey) => {
+        return `<option value="">-- تبدیلی نہ کریں (Skip) --</option>` +
+            currentAitMouzaMatchMasterOpts.map(opt => {
+                const label = opt.urduName && normalizeEngKey(opt.urduName) !== opt.normKey
+                    ? `${opt.urduName} (${opt.village})`
+                    : opt.urduName || opt.village;
+                return `<option value="${escHtml(opt.normKey)}" ${opt.normKey === selectedKey ? 'selected' : ''}>${escHtml(label)}</option>`;
+            }).join('');
+    };
+
+    container.innerHTML = `
+        <div class="table-responsive">
+            <table class="table table-bordered table-hover table-sm align-middle text-center small mb-0">
+                <thead class="table-primary">
+                    <tr>
+                        <th style="width:40px;">#</th>
+                        <th style="width:55px;">درست کریں</th>
+                        <th>AIT سرکل</th>
+                        <th>AIT فہرست میں نام موضع</th>
+                        <th>افراد</th>
+                        <th>اسٹیٹس</th>
+                        <th style="min-width:250px;">ماسٹر ڈائریکٹری کا اصل موضع</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${visibleRows.map(({ r, idx }, dispIdx) => {
+                        let statusBadge = '<span class="badge bg-danger">⚠️ غیر میچ</span>';
+                        if (r.status === 'exact') {
+                            statusBadge = '<span class="badge bg-success">✅ مکمل میچ</span>';
+                        } else if (r.status === 'suggested') {
+                            statusBadge = '<span class="badge bg-warning text-dark">✨ تجویز کردہ</span>';
+                        }
+                        return `
+                            <tr class="${r.checked ? 'table-success-subtle' : ''}">
+                                <td class="fw-bold">${dispIdx + 1}</td>
+                                <td>
+                                    <input type="checkbox" class="form-check-input ait-match-row-check" data-row-idx="${idx}" ${r.checked ? 'checked' : ''} ${!r.selectedMasterKey ? 'disabled' : ''}>
+                                </td>
+                                <td class="fw-bold ${r.isUnspecified ? 'text-danger' : 'text-primary'}">${escHtml(r.rawCircle)}</td>
+                                <td class="fw-bold text-dark fs-6">${escHtml(r.rawMouza)}</td>
+                                <td class="fw-bold">${r.indices.length.toLocaleString()}</td>
+                                <td>${statusBadge}</td>
+                                <td>
+                                    <select class="form-select form-select-sm fw-bold border-primary ait-match-row-select" data-row-idx="${idx}">
+                                        ${buildOptionsHtml(r.selectedMasterKey)}
+                                    </select>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
+
+    container.querySelectorAll('.ait-match-row-select').forEach(sel => {
+        sel.addEventListener('change', () => {
+            const idx = parseInt(sel.dataset.rowIdx || '-1', 10);
+            const row = currentAitMouzaMatchRows[idx];
+            if (!row) return;
+            row.selectedMasterKey = sel.value || '';
+            row.checked = Boolean(row.selectedMasterKey);
+            const chk = container.querySelector(`.ait-match-row-check[data-row-idx="${idx}"]`);
+            if (chk) {
+                chk.disabled = !row.selectedMasterKey;
+                chk.checked = row.checked;
+            }
+            updateAitMouzaMatchSelectedCount();
+        });
+    });
+
+    container.querySelectorAll('.ait-match-row-check').forEach(chk => {
+        chk.addEventListener('change', () => {
+            const idx = parseInt(chk.dataset.rowIdx || '-1', 10);
+            const row = currentAitMouzaMatchRows[idx];
+            if (!row) return;
+            row.checked = Boolean(chk.checked && row.selectedMasterKey);
+            updateAitMouzaMatchSelectedCount();
+        });
+    });
+}
+
+function updateAitMouzaMatchSelectedCount() {
+    const el = document.getElementById('aitMouzaMatchSelectedCountText');
+    if (!el) return;
+    const selectedRows = currentAitMouzaMatchRows.filter(r => r.checked && r.selectedMasterKey);
+    const personsCount = selectedRows.reduce((s, r) => s + r.indices.length, 0);
+    el.innerText = `تبدیلی و میچ کے لیے منتخب: ${selectedRows.length} موضع جات (${personsCount.toLocaleString()} افراد)`;
+}
+
+function toggleAllAitMouzaMatchSelections(checked) {
+    currentAitMouzaMatchRows.forEach(r => {
+        r.checked = Boolean(checked && r.selectedMasterKey);
+    });
+    const container = document.getElementById('aitMouzaMatchTableContainer');
+    if (container) {
+        container.querySelectorAll('.ait-match-row-check').forEach(chk => {
+            const idx = parseInt(chk.dataset.rowIdx || '-1', 10);
+            const row = currentAitMouzaMatchRows[idx];
+            chk.checked = Boolean(row && row.checked);
+        });
+    }
+    updateAitMouzaMatchSelectedCount();
+}
+
+async function handleApplyAitMouzaMatches() {
+    const selectedRows = currentAitMouzaMatchRows.filter(r => r.checked && r.selectedMasterKey);
+    if (selectedRows.length === 0) {
+        return alert("براہ کرم کم از کم ایک موضع منتخب کریں جس کے آگے ماسٹر ڈائریکٹری کا صحیح موضع چنا گیا ہو۔");
+    }
+
+    const optByKey = new Map(currentAitMouzaMatchMasterOpts.map(o => [o.normKey, o]));
+    const targetCircle = currentAitMouzaMatchTargetCircle;
+    const canonicalUrduCircle = currentAitMouzaMatchCanonicalUrdu;
+
+    let updatedGroups = 0;
+    let updatedPersons = 0;
+
+    selectedRows.forEach(row => {
+        const opt = optByKey.get(row.selectedMasterKey);
+        if (!opt) return;
+        updatedGroups++;
+        const officialUrduMouza = opt.urduName || opt.village;
+        const lockedKeys = Array.from(new Set([opt.normKey, opt.strippedKey].filter(Boolean)));
+
+        row.indices.forEach(pIdx => {
+            const p = aitTaxpayers[pIdx];
+            if (!p) return;
+            p.mouza = officialUrduMouza;
+            if (!p.circle || p.circle === 'غیر متعین سرکل') {
+                p.circle = canonicalUrduCircle || toUrduName(targetCircle) || targetCircle;
+            } else if (canonicalUrduCircle) {
+                p.circle = canonicalUrduCircle;
+            }
+            p.matchedCircle = targetCircle;
+            p.matchedMouzaKey = opt.normKey;
+            p.matchedMouzaStrippedKey = opt.strippedKey;
+            p.matchedMouzaKeys = lockedKeys;
+            p.matchLocked = true;
+            updatedPersons++;
+        });
+    });
+
+    if (updatedPersons === 0) return;
+
+    await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
+    await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
+
+    populateAitListFilterDropdowns();
+    renderAitModalIfOpen();
+
+    const repCircleSel = document.getElementById('reportCircleSelect');
+    if (repCircleSel) {
+        if (!repCircleSel.value && targetCircle) {
+            repCircleSel.value = targetCircle;
+        }
+        if (repCircleSel.value) {
+            handleGenerateReport();
+        }
+    }
+
+    renderAitMouzaMatchModalBody(true);
+    alert(`✅ ${updatedGroups} موضع جات (${updatedPersons.toLocaleString()} افراد) کامیابی سے ماسٹر ڈائریکٹری کے مطابق درست اور میچ ہو گئے!`);
+}
+
 
 
 

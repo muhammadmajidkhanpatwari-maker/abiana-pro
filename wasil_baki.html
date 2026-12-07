@@ -16,7 +16,19 @@
     <!-- Fast Local Session Hydration -->
     <script>
         (function() {
+            var d = new Date();
+            var todayKey = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
             var isLogged = localStorage.getItem('abiana_logged_in') === 'true';
+            var loginDate = localStorage.getItem('abiana_login_date');
+            if (isLogged && loginDate && loginDate !== todayKey) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.setItem('abiana_daily_signout_notice', '1');
+                isLogged = false;
+            }
             var role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
 
             // Redirect logged-out users to home page immediately
@@ -313,6 +325,9 @@
                             <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
                         </div>
                         <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold d-none" id="btnDeleteSelectedMasterCircle" title="منتخب ریونیو سرکل اور اس کے تمام موضع جات حذف کریں">
+                            🗑️ سرکل حذف کریں
+                        </button>
                         <button type="button" class="btn btn-success btn-sm fw-bold" id="btnOpenManualAddMouzaDir" title="مینوئل ضلع، تحصیل، سرکل اور موضع شامل کریں">
                             ➕ مینوئل شامل کریں
                         </button>
@@ -543,7 +558,10 @@
                         <h5 id="wbReportGeneratorTitle" class="fw-bold text-dark mb-0">📑 خودکار e-Abiana ریکوری رپورٹ جنریٹر (Automated Recovery Report)</h5>
                         <small id="wbReportGeneratorSubtitle" class="text-muted">قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ e-Abiana ریکوری رپورٹ تیار کریں</small>
                     </div>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-outline-primary fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitMouzaMatch" title="1. قانونگوئی / ریونیو سرکل اور ماسٹر ڈائریکٹری سے AIT موضع جات کے نام درست اور میچ کریں">
+                            🔗 موضع میچ کریں (Mouza Match)
+                        </button>
                         <button type="button" class="btn btn-success fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitTaxpayersList">
                             📋 فہرست دیکھیں (See List) <span class="badge bg-light text-success ms-1" id="aitSeeListCountBadge">0</span>
                         </button>
@@ -1200,6 +1218,77 @@
     </div>
 </div>
 
+<!-- ================================================================= -->
+<!-- AIT MOUZA MATCH & SPELLING REPAIR MODAL (From Master Directory)   -->
+<!-- ================================================================= -->
+<div class="modal fade no-print" id="aitMouzaMatchModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h5 class="modal-title fw-bold mb-0">🔗 موضع میچنگ و درستی (ماسٹر ڈائریکٹری سے)</h5>
+                    <span class="badge bg-light text-primary fw-bold" id="aitMouzaMatchSummaryBadge">0 گروپس</span>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info py-2 small mb-2">
+                    یہ ٹول منتخب <strong>1. قانونگوئی / ریونیو سرکل</strong> اور <strong>📋 موضع جات کی فہرست (Master Directory)</strong> کے اصل ناموں سے AIT فہرست کے موضع جات کا موازنہ کر کے چھوٹی موٹی املا یا اسپیس کی غلطیاں (جیسے <em>بیٹ رنوجہ ← بیٹ رنونجہ</em> یا <em>احسانپور مستقل ← احسان پور مستقل</em>) درست اور میچ کرتا ہے۔
+                </div>
+
+                <div class="row g-2 align-items-end mb-2 p-2 bg-light rounded border">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold mb-1">قانونگوئی / ریونیو سرکل:</label>
+                        <select class="form-select form-select-sm fw-bold border-primary" id="aitMatchCircleSelect">
+                            <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" id="aitMatchIncludeUnspecified">
+                            <label class="form-check-label small fw-bold" for="aitMatchIncludeUnspecified">
+                                غیر متعین سرکل کے موضع جات بھی شامل کریں
+                            </label>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" id="aitMatchOnlyPending">
+                            <label class="form-check-label small fw-bold" for="aitMatchOnlyPending">
+                                صرف تصحیح طلب / غیر میچ دکھائیں
+                            </label>
+                        </div>
+                    </div>
+                    <div class="col-md-2 text-end">
+                        <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-bold" id="btnRefreshAitMouzaSuggestions">
+                            🔄 آٹو میچ اسکین
+                        </button>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 mb-2 bg-white rounded border small fw-bold" id="aitMouzaMatchStatsBar">
+                    <span id="aitMouzaMatchStatsText">-</span>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-success fw-bold py-0" id="btnAitMatchSelectAllReady">☑️ تمام منتخب کریں</button>
+                        <button type="button" class="btn btn-outline-secondary fw-bold py-0" id="btnAitMatchDeselectAll">☐ سب ہٹائیں</button>
+                    </div>
+                </div>
+
+                <div id="aitMouzaMatchTableContainer"></div>
+            </div>
+            <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
+                <span class="small fw-bold text-muted" id="aitMouzaMatchSelectedCountText">تبدیلی کے لیے منتخب: 0</span>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                    <button type="button" class="btn btn-success px-4 fw-bold" id="btnApplyAitMouzaMatches">
+                        ✅ منتخب موضع جات درست اور محفوظ کریں
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Dedicated Printable Container for Persons Lists Only -->
 <div id="aitPersonsPrintSheet"></div>
 
@@ -1208,7 +1297,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=8.0"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=8.1"></script>
 
 </body>
 </html>

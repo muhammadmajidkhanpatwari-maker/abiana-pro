@@ -19,7 +19,19 @@
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
+            var d = new Date();
+            var todayKey = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
             var isLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
+            var loginDate = localStorage.getItem('abiana_login_date');
+            if (isLoggedIn && loginDate && loginDate !== todayKey) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.setItem('abiana_daily_signout_notice', '1');
+                isLoggedIn = false;
+            }
             var role = localStorage.getItem('abiana_user_role') || 'patwari';
             if (isLoggedIn && role === 'wasil_baki') {
                 window.location.replace('wasil_baki.html');
@@ -421,7 +433,7 @@
 
 <!-- Abiana Pro Application Scripts -->
 <script src="js/extractor.js?v=6.2"></script>
-<script type="module" src="js/app.js?v=6.4"></script>
+<script type="module" src="js/app.js?v=6.5"></script>
 
 </body>
 </html>

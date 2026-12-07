@@ -960,8 +960,94 @@ function applyTheme(theme) {
 // ==========================================================================
 // AUTHENTICATION MODULE (Email/Password Login & Signup)
 // ==========================================================================
+let interactiveAuthInProgress = false;
+let midnightAutoSignOutTimer = null;
+let midnightCheckIntervalStarted = false;
+
+function getLocalDateKey(d = new Date()) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function isDailySessionExpired() {
+    if (localStorage.getItem('abiana_daily_signout_notice') === '1') return true;
+    const loginDate = localStorage.getItem('abiana_login_date');
+    return Boolean(loginDate && loginDate !== getLocalDateKey());
+}
+
+function showDailySignOutNoticeIfNeeded() {
+    if (localStorage.getItem('abiana_daily_signout_notice') === '1') {
+        localStorage.removeItem('abiana_daily_signout_notice');
+        showAuthAlert("🌙 روزانہ رات 12 بجے آٹو سائن آؤٹ ہو گیا ہے — براہ کرم آج کے کام کے لیے دوبارہ لاگ ان کریں۔", "warning");
+    }
+}
+
+async function performDailyAutoSignOut() {
+    activeUid = null;
+    currentUser = null;
+    resetAppSessionState();
+    clearNonThemeUserStorage();
+    localStorage.removeItem('abiana_logged_in');
+    localStorage.removeItem('abiana_user_email');
+    localStorage.removeItem('abiana_user_role');
+    localStorage.removeItem('abiana_user_uid');
+    localStorage.removeItem('abiana_login_date');
+    localStorage.setItem('abiana_daily_signout_notice', '1');
+    document.documentElement.classList.remove('auth-logged-in');
+    document.documentElement.classList.add('auth-logged-out');
+    applyRoleUI('patwari');
+    try {
+        await signOut(auth);
+    } catch (e) {}
+    if (isManagementPage || (window.location.pathname !== '/' && window.location.pathname !== '' && !window.location.pathname.endsWith('/index.html'))) {
+        window.location.replace('/');
+    } else {
+        showDailySignOutNoticeIfNeeded();
+    }
+}
+
+function scheduleDailyMidnightSignOut() {
+    if (midnightAutoSignOutTimer) {
+        clearTimeout(midnightAutoSignOutTimer);
+        midnightAutoSignOutTimer = null;
+    }
+    const now = new Date();
+    const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1, 0);
+    const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
+    midnightAutoSignOutTimer = setTimeout(() => {
+        if (localStorage.getItem('abiana_logged_in') === 'true' || currentUser) {
+            performDailyAutoSignOut();
+        } else {
+            scheduleDailyMidnightSignOut();
+        }
+    }, delayMs);
+
+    if (!midnightCheckIntervalStarted) {
+        midnightCheckIntervalStarted = true;
+        const checkIfCrossedMidnight = () => {
+            if (interactiveAuthInProgress) return;
+            if ((localStorage.getItem('abiana_logged_in') === 'true' || currentUser) && isDailySessionExpired()) {
+                performDailyAutoSignOut();
+            }
+        };
+        setInterval(checkIfCrossedMidnight, 30000);
+        window.addEventListener('focus', checkIfCrossedMidnight);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) checkIfCrossedMidnight();
+        });
+    }
+}
+
 function setupAuth() {
     purgeLegacyGlobalStorage();
+
+    if (localStorage.getItem('abiana_logged_in') === 'true' && isDailySessionExpired()) {
+        localStorage.removeItem('abiana_logged_in');
+        localStorage.removeItem('abiana_user_email');
+        localStorage.removeItem('abiana_user_role');
+        localStorage.removeItem('abiana_user_uid');
+        localStorage.removeItem('abiana_login_date');
+        localStorage.setItem('abiana_daily_signout_notice', '1');
+    }
 
     // Fast Instant Local Session Hydration (strictly scoped by cached UID)
     const isLocalLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
@@ -971,6 +1057,10 @@ function setupAuth() {
 
     // Apply role UI immediately
     applyRoleUI(cachedRole);
+    scheduleDailyMidnightSignOut();
+    if (!isLocalLoggedIn) {
+        showDailySignOutNoticeIfNeeded();
+    }
 
     if (isLocalLoggedIn && cachedUid) {
         activeUid = cachedUid;
@@ -1071,8 +1161,11 @@ function setupAuth() {
             hideAuthAlert();
 
             try {
+                interactiveAuthInProgress = true;
                 resetAppSessionState();
                 clearNonThemeUserStorage();
+                localStorage.removeItem('abiana_daily_signout_notice');
+                localStorage.setItem('abiana_login_date', getLocalDateKey());
 
                 let userCred;
                 if (authMode === 'login') {
@@ -1113,11 +1206,14 @@ function setupAuth() {
                     activeUid = userCred.user.uid;
                     currentUser = userCred.user;
                     localStorage.setItem('abiana_logged_in', 'true');
+                    localStorage.setItem('abiana_login_date', getLocalDateKey());
+                    localStorage.removeItem('abiana_daily_signout_notice');
                     localStorage.setItem('abiana_user_email', userCred.user.email);
                     localStorage.setItem('abiana_user_role', selectedRole);
                     localStorage.setItem('abiana_user_uid', userCred.user.uid);
                     document.documentElement.classList.add('auth-logged-in');
                     document.documentElement.classList.remove('auth-logged-out');
+                    scheduleDailyMidnightSignOut();
 
                     applyRoleUI(selectedRole);
 
@@ -1139,6 +1235,7 @@ function setupAuth() {
                 }
                 showAuthAlert(msg, "danger");
             } finally {
+                interactiveAuthInProgress = false;
                 setAuthLoading(false);
             }
         };
@@ -1222,6 +1319,8 @@ function setupAuth() {
                 localStorage.removeItem('abiana_user_email');
                 localStorage.removeItem('abiana_user_role');
                 localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_daily_signout_notice');
                 document.documentElement.classList.remove('auth-logged-in');
                 document.documentElement.classList.add('auth-logged-out');
                 applyRoleUI('patwari');
@@ -1241,6 +1340,10 @@ function setupAuth() {
         const activeLogoutBtns = document.querySelectorAll('#btnLogout, #mBtnLogout');
 
         if (user) {
+            if (!interactiveAuthInProgress && isDailySessionExpired()) {
+                await performDailyAutoSignOut();
+                return;
+            }
             if (activeUid && activeUid !== user.uid) {
                 resetAppSessionState();
                 clearNonThemeUserStorage();
@@ -1249,8 +1352,12 @@ function setupAuth() {
             currentUser = user;
             loadUserUrduCache(user.uid);
             localStorage.setItem('abiana_logged_in', 'true');
+            if (!localStorage.getItem('abiana_login_date')) {
+                localStorage.setItem('abiana_login_date', getLocalDateKey());
+            }
             localStorage.setItem('abiana_user_email', user.email);
             localStorage.setItem('abiana_user_uid', user.uid);
+            scheduleDailyMidnightSignOut();
             document.documentElement.classList.add('auth-logged-in');
             document.documentElement.classList.remove('auth-logged-out');
 
