@@ -82,6 +82,9 @@ let aitKnownCloudPackCount = 0;
 let currentAitReportRowDetails = [];
 let activeAitReportRowIdx = -1;
 let activeAitReportMouzaFilter = 'all';
+let dailyRecoveryLedger = {};
+let lastGeneratedReportData = null;
+let lastGeneratedStatementData = null;
 
 function resolveInitialWbMode() {
     try {
@@ -632,6 +635,12 @@ function resetPortalStateAndDOM() {
     currentAitReportRowDetails = [];
     activeAitReportRowIdx = -1;
     activeAitReportMouzaFilter = 'all';
+    dailyRecoveryLedger = {};
+    lastGeneratedReportData = null;
+    lastGeneratedStatementData = null;
+
+    document.getElementById('statementContainer')?.classList.add('d-none');
+    document.getElementById('reportContainer')?.classList.remove('d-none');
 
     const masterInput = document.getElementById('masterExcelFiles');
     if (masterInput) masterInput.value = '';
@@ -674,6 +683,7 @@ function loadCachedDataForUid(uid) {
         patwarMappings = [];
         urduOverrides = {};
         reportRemissions = {};
+        dailyRecoveryLedger = {};
         deletedCircleIds = [];
         deletedMappingIds = [];
         aitTaxpayers = [];
@@ -687,6 +697,10 @@ function loadCachedDataForUid(uid) {
     const cr = localStorage.getItem(getUserStorageKey(uid, 'report_remissions'));
     try { reportRemissions = cr ? (JSON.parse(cr) || {}) : {}; } catch (e) { reportRemissions = {}; }
     if (!reportRemissions || typeof reportRemissions !== 'object') reportRemissions = {};
+
+    const cl = localStorage.getItem(getUserStorageKey(uid, 'daily_ledger'));
+    try { dailyRecoveryLedger = cl ? (JSON.parse(cl) || {}) : {}; } catch (e) { dailyRecoveryLedger = {}; }
+    if (!dailyRecoveryLedger || typeof dailyRecoveryLedger !== 'object') dailyRecoveryLedger = {};
 
     const cm = localStorage.getItem(getUserStorageKey(uid, 'master_mouzas'));
     try { masterMouzas = cm ? JSON.parse(cm) : []; } catch (e) { masterMouzas = []; }
@@ -730,6 +744,7 @@ async function syncUserBackupToCloud(targetMode = activeWbMode) {
         recoveryMode: targetMode,
         urduOverrides: urduOverrides || {},
         reportRemissions: reportRemissions || {},
+        dailyRecoveryLedger: dailyRecoveryLedger || {},
         deletedCircleIds: deletedCircleIds.slice(-200),
         deletedMappingIds: deletedMappingIds.slice(-200),
         updatedAt: nowIso
@@ -829,6 +844,10 @@ function setCloudStatus(text) {
 let wbInteractiveAuthInProgress = false;
 let wbMidnightTimer = null;
 let wbMidnightWatchStarted = false;
+const WB_INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
+let wbInactivityTimer = null;
+let wbInactivityWatchStarted = false;
+let wbLastActivityWriteTs = 0;
 
 function getLocalDateKey(d = new Date()) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -840,8 +859,35 @@ function isWbDailySessionExpired() {
     return Boolean(loginDate && loginDate !== getLocalDateKey());
 }
 
-async function performWbDailyAutoSignOut() {
+function isWbInactivityExpired() {
+    if (localStorage.getItem('abiana_inactivity_signout_notice') === '1') return true;
+    const lastTs = Number(localStorage.getItem('abiana_last_activity_ts') || '0');
+    return lastTs > 0 && (Date.now() - lastTs) >= WB_INACTIVITY_TIMEOUT_MS;
+}
+
+function touchWbActivityTimestamp(force = false) {
+    if (wbInteractiveAuthInProgress) return;
+    if (localStorage.getItem('abiana_logged_in') !== 'true' && !currentUser) return;
+    const now = Date.now();
+    if (!force && wbLastActivityWriteTs > 0 && (now - wbLastActivityWriteTs) < 10000) {
+        return;
+    }
+    wbLastActivityWriteTs = now;
+    try { localStorage.setItem('abiana_last_activity_ts', String(now)); } catch (e) {}
+    if (wbInactivityTimer) clearTimeout(wbInactivityTimer);
+    wbInactivityTimer = setTimeout(() => {
+        if (!wbInteractiveAuthInProgress && (localStorage.getItem('abiana_logged_in') === 'true' || currentUser) && isWbInactivityExpired()) {
+            performWbAutoSignOut('inactivity');
+        }
+    }, WB_INACTIVITY_TIMEOUT_MS + 1000);
+}
+
+async function performWbAutoSignOut(reason = 'daily') {
     unsubscribeAllWbListeners();
+    if (wbInactivityTimer) {
+        clearTimeout(wbInactivityTimer);
+        wbInactivityTimer = null;
+    }
     activeUid = null;
     currentUser = null;
     resetPortalStateAndDOM();
@@ -851,7 +897,14 @@ async function performWbDailyAutoSignOut() {
     localStorage.removeItem('abiana_user_role');
     localStorage.removeItem('abiana_user_uid');
     localStorage.removeItem('abiana_login_date');
-    localStorage.setItem('abiana_daily_signout_notice', '1');
+    localStorage.removeItem('abiana_last_activity_ts');
+    if (reason === 'inactivity') {
+        localStorage.removeItem('abiana_daily_signout_notice');
+        localStorage.setItem('abiana_inactivity_signout_notice', '1');
+    } else {
+        localStorage.removeItem('abiana_inactivity_signout_notice');
+        localStorage.setItem('abiana_daily_signout_notice', '1');
+    }
     document.documentElement.classList.remove('auth-logged-in');
     document.documentElement.classList.add('auth-logged-out');
     document.getElementById('wbMainSection')?.classList.add('d-none');
@@ -860,6 +913,24 @@ async function performWbDailyAutoSignOut() {
         await signOut(auth);
     } catch (e) {}
     window.location.replace('/');
+}
+
+function setupWbInactivityWatch() {
+    touchWbActivityTimestamp(true);
+    if (wbInactivityWatchStarted) return;
+    wbInactivityWatchStarted = true;
+    const onActivity = () => {
+        if (wbInteractiveAuthInProgress) return;
+        if (localStorage.getItem('abiana_logged_in') !== 'true' && !currentUser) return;
+        if (isWbInactivityExpired()) {
+            performWbAutoSignOut('inactivity');
+            return;
+        }
+        touchWbActivityTimestamp(false);
+    };
+    ['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart', 'click'].forEach(evt => {
+        document.addEventListener(evt, onActivity, { passive: true });
+    });
 }
 
 function scheduleWbDailyMidnightSignOut() {
@@ -872,7 +943,7 @@ function scheduleWbDailyMidnightSignOut() {
     const delayMs = Math.max(1000, nextMidnight.getTime() - now.getTime());
     wbMidnightTimer = setTimeout(() => {
         if (localStorage.getItem('abiana_logged_in') === 'true' || currentUser) {
-            performWbDailyAutoSignOut();
+            performWbAutoSignOut('daily');
         } else {
             scheduleWbDailyMidnightSignOut();
         }
@@ -882,8 +953,12 @@ function scheduleWbDailyMidnightSignOut() {
         wbMidnightWatchStarted = true;
         const checkExpiry = () => {
             if (wbInteractiveAuthInProgress) return;
-            if ((localStorage.getItem('abiana_logged_in') === 'true' || currentUser) && isWbDailySessionExpired()) {
-                performWbDailyAutoSignOut();
+            if (localStorage.getItem('abiana_logged_in') === 'true' || currentUser) {
+                if (isWbDailySessionExpired()) {
+                    performWbAutoSignOut('daily');
+                } else if (isWbInactivityExpired()) {
+                    performWbAutoSignOut('inactivity');
+                }
             }
         };
         setInterval(checkExpiry, 30000);
@@ -895,9 +970,15 @@ function scheduleWbDailyMidnightSignOut() {
 }
 
 function setupAuth() {
-    if (localStorage.getItem('abiana_logged_in') === 'true' && isWbDailySessionExpired()) {
-        performWbDailyAutoSignOut();
-        return;
+    if (localStorage.getItem('abiana_logged_in') === 'true') {
+        if (isWbDailySessionExpired()) {
+            performWbAutoSignOut('daily');
+            return;
+        }
+        if (isWbInactivityExpired()) {
+            performWbAutoSignOut('inactivity');
+            return;
+        }
     }
 
     const isLocalLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
@@ -922,6 +1003,7 @@ function setupAuth() {
         localStorage.setItem('abiana_login_date', getLocalDateKey());
     }
     scheduleWbDailyMidnightSignOut();
+    setupWbInactivityWatch();
 
     document.documentElement.classList.add('auth-logged-in');
     document.documentElement.classList.remove('auth-logged-out');
@@ -991,7 +1073,9 @@ function setupAuth() {
                 resetPortalStateAndDOM();
                 clearAllUserDataStorage();
                 localStorage.removeItem('abiana_daily_signout_notice');
+                localStorage.removeItem('abiana_inactivity_signout_notice');
                 localStorage.setItem('abiana_login_date', getLocalDateKey());
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
 
                 let userCred;
                 if (authMode === 'login') {
@@ -1010,11 +1094,14 @@ function setupAuth() {
                 currentUser = userCred.user;
                 localStorage.setItem('abiana_logged_in', 'true');
                 localStorage.setItem('abiana_login_date', getLocalDateKey());
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
                 localStorage.removeItem('abiana_daily_signout_notice');
+                localStorage.removeItem('abiana_inactivity_signout_notice');
                 localStorage.setItem('abiana_user_email', userCred.user.email);
                 localStorage.setItem('abiana_user_role', role);
                 localStorage.setItem('abiana_user_uid', userCred.user.uid);
                 scheduleWbDailyMidnightSignOut();
+                setupWbInactivityWatch();
 
                 if (role === 'patwari') {
                     window.location.replace('/');
@@ -1107,6 +1194,10 @@ function setupAuth() {
         logoutBtn.onclick = async () => {
             if (confirm("کیا آپ لاگ آؤٹ کرنا چاہتے ہیں؟")) {
                 unsubscribeAllWbListeners();
+                if (wbInactivityTimer) {
+                    clearTimeout(wbInactivityTimer);
+                    wbInactivityTimer = null;
+                }
                 activeUid = null;
                 currentUser = null;
                 resetPortalStateAndDOM();
@@ -1116,7 +1207,9 @@ function setupAuth() {
                 localStorage.removeItem('abiana_user_role');
                 localStorage.removeItem('abiana_user_uid');
                 localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
                 localStorage.removeItem('abiana_daily_signout_notice');
+                localStorage.removeItem('abiana_inactivity_signout_notice');
                 document.documentElement.classList.remove('auth-logged-in');
                 document.documentElement.classList.add('auth-logged-out');
                 document.getElementById('wbMainSection')?.classList.add('d-none');
@@ -1131,9 +1224,15 @@ function setupAuth() {
 
     onAuthStateChanged(auth, async (user) => {
         if (user) {
-            if (!wbInteractiveAuthInProgress && isWbDailySessionExpired()) {
-                await performWbDailyAutoSignOut();
-                return;
+            if (!wbInteractiveAuthInProgress) {
+                if (isWbDailySessionExpired()) {
+                    await performWbAutoSignOut('daily');
+                    return;
+                }
+                if (isWbInactivityExpired()) {
+                    await performWbAutoSignOut('inactivity');
+                    return;
+                }
             }
             if (activeUid && activeUid !== user.uid) {
                 unsubscribeAllWbListeners();
@@ -1152,9 +1251,13 @@ function setupAuth() {
             if (!localStorage.getItem('abiana_login_date')) {
                 localStorage.setItem('abiana_login_date', getLocalDateKey());
             }
+            if (!localStorage.getItem('abiana_last_activity_ts')) {
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
+            }
             localStorage.setItem('abiana_user_email', user.email);
             localStorage.setItem('abiana_user_uid', user.uid);
             scheduleWbDailyMidnightSignOut();
+            setupWbInactivityWatch();
 
             let role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
             try {
@@ -1201,6 +1304,7 @@ function setupAuth() {
             localStorage.removeItem('abiana_user_role');
             localStorage.removeItem('abiana_user_uid');
             localStorage.removeItem('abiana_login_date');
+            localStorage.removeItem('abiana_last_activity_ts');
             document.documentElement.classList.remove('auth-logged-in');
             document.documentElement.classList.add('auth-logged-out');
             document.getElementById('wbMainSection')?.classList.add('d-none');
@@ -1298,6 +1402,13 @@ function setupWbEventListeners() {
         }
     });
 
+    // 2c. Bulk Hierarchy Edit Modal
+    document.getElementById('btnOpenBulkHierarchyEdit')?.addEventListener('click', openBulkHierarchyEditModal);
+    document.getElementById('bulkOrigDistrict')?.addEventListener('change', onBulkOrigDistrictChange);
+    document.getElementById('bulkOrigTehsil')?.addEventListener('change', onBulkOrigTehsilChange);
+    document.getElementById('bulkOrigCircle')?.addEventListener('change', updateBulkHierarchyMatchBadge);
+    document.getElementById('btnApplyBulkHierarchyEdit')?.addEventListener('click', handleApplyBulkHierarchyEdit);
+
     // 3. Patwar Circle Creation & Edit Created Circle Modal
     document.getElementById('circleRevenueCircle')?.addEventListener('change', onCircleRevenueCircleChange);
     document.getElementById('mainMouzaSelect')?.addEventListener('change', onMainMouzaSelectChange);
@@ -1347,15 +1458,75 @@ function setupWbEventListeners() {
         handleSaveEditedMapping();
     });
 
-    // 6. Reports Generation & Updating
+    // 6. Reports Generation, Statements, Open Full Page & Daily Ledger
+    initializeReportDateDefaults();
+    updateReportScopeVisibility();
     document.getElementById('btnUpdateReportExcel')?.addEventListener('click', handleUpdateCollectionsExcel);
-    document.getElementById('btnGenerateReport')?.addEventListener('click', handleGenerateReport);
+    document.getElementById('wbReportScope')?.addEventListener('change', updateReportScopeVisibility);
+    document.getElementById('repStatementDistrictSelect')?.addEventListener('change', populateStatementTehsilOptions);
+    document.getElementById('btnGenerateReport')?.addEventListener('click', () => {
+        const scope = document.getElementById('wbReportScope')?.value || 'circle';
+        if (scope === 'tehsil' || scope === 'district') {
+            handleGenerateStatement(scope);
+        } else {
+            handleGenerateReport();
+        }
+    });
+    document.getElementById('btnGenerateTehsilStatement')?.addEventListener('click', () => {
+        const scopeEl = document.getElementById('wbReportScope');
+        if (scopeEl) scopeEl.value = 'tehsil';
+        updateReportScopeVisibility();
+        handleGenerateStatement('tehsil');
+    });
+    document.getElementById('btnGenerateDistrictStatement')?.addEventListener('click', () => {
+        const scopeEl = document.getElementById('wbReportScope');
+        if (scopeEl) scopeEl.value = 'district';
+        updateReportScopeVisibility();
+        handleGenerateStatement('district');
+    });
+    document.getElementById('btnOpenDailyLedgerModal')?.addEventListener('click', openDailyLedgerModal);
+    document.getElementById('btnSaveLedgerEntry')?.addEventListener('click', handleSaveManualLedgerEntry);
+    document.getElementById('ledgerCircleSelect')?.addEventListener('change', renderDailyLedgerTable);
+
     document.getElementById('reportRemissionToggle')?.addEventListener('change', handleGenerateReport);
-    document.getElementById('btnPrintReport')?.addEventListener('click', () => window.print());
+    document.getElementById('btnPrintReport')?.addEventListener('click', () => {
+        const cleanup = () => {
+            document.body.classList.remove('printing-circle-report');
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        document.body.classList.add('printing-circle-report');
+        window.print();
+        setTimeout(cleanup, 1200);
+    });
+    document.getElementById('btnOpenFullPageReport')?.addEventListener('click', handleOpenFullPageReport);
     document.getElementById('btnExportReportExcel')?.addEventListener('click', handleExportReportExcel);
 
-    // 7. AIT Taxpayers Upload, Manual Add & Circle/Mouza/Total List Viewer
-    document.getElementById('btnUploadAitTaxpayers')?.addEventListener('click', handleUploadAitTaxpayers);
+    document.getElementById('btnPrintStatement')?.addEventListener('click', () => {
+        const cleanup = () => {
+            document.body.classList.remove('printing-statement');
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        document.body.classList.add('printing-statement');
+        window.print();
+        setTimeout(cleanup, 1200);
+    });
+    document.getElementById('btnOpenFullPageStatement')?.addEventListener('click', handleOpenFullPageStatement);
+    document.getElementById('btnExportStatementExcel')?.addEventListener('click', handleExportStatementExcel);
+
+    // 7. AIT Taxpayers Upload (Single-Button Picker), Manual Add & Circle/Mouza/Total List Viewer
+    document.getElementById('btnUploadAitTaxpayers')?.addEventListener('click', () => {
+        const inp = document.getElementById('aitTaxpayerExcelInput');
+        if (!inp) return;
+        inp.value = '';
+        inp.click();
+    });
+    document.getElementById('aitTaxpayerExcelInput')?.addEventListener('change', (e) => {
+        if (e.target?.files && e.target.files.length > 0) {
+            handleUploadAitTaxpayers();
+        }
+    });
     document.getElementById('btnOpenAddAitPerson')?.addEventListener('click', () => openAddAitPersonModal());
     document.getElementById('btnAitListManualAdd')?.addEventListener('click', () => openAddAitPersonModal());
     document.getElementById('btnClearAitTaxpayers')?.addEventListener('click', handleClearAitTaxpayers);
@@ -4599,6 +4770,8 @@ async function handleUpdateCollectionsExcel() {
         }
     }
 
+    const beforePaidSnapshot = captureCirclePaidMap();
+
     const aggMap = new Map();
     let totalRowsRead = 0;
     let batchHasPaid = false;
@@ -4835,6 +5008,7 @@ async function handleUpdateCollectionsExcel() {
     });
 
     const updateMode = activeWbMode;
+    recordCirclePaidDeltasIntoLedger(beforePaidSnapshot, captureCirclePaidMap(), getActiveTodayDateKey(), updateMode);
     if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, updateMode);
 
     // Sync updated annual Demand/Paid/Unpaid data strictly under users/{uid}/master_mouzas (scoped by mode)
@@ -4908,20 +5082,34 @@ function handleGenerateReport() {
         return alert("براہ کرم قانونگوئی / ریونیو سرکل منتخب کریں!");
     }
 
+    document.getElementById('statementContainer')?.classList.add('d-none');
+    document.getElementById('reportContainer')?.classList.remove('d-none');
+
     const seasonUrdu = (season === 'Kharif') ? 'خریف' : 'ربیع';
     const urduCircle = toUrduName(circle);
-
-    // Header info (pure Urdu)
-    document.getElementById('repHeadingTitle').innerText = aitActive
+    const deptTitle = aitActive
+        ? 'حکومت پنجاب - اے آئی ٹی ریکوری (AIT Recovery)'
+        : 'حکومت پنجاب - محکمہ انہار و آبپاشی';
+    const headingTitle = aitActive
         ? `AIT Recovery وصولی و بقایا جات رپورٹ برائے سال ${year}`
         : `ای-آبیانہ وصولی و بقایا جات رپورٹ برائے سال ${year} فصل ${seasonUrdu}`;
+    const formNoLabel = aitActive
+        ? 'فارم نمبر 43 (AIT Recovery)'
+        : 'فارم نمبر 43 (محکمہ انہار - e-Abiana)';
+    const dateStr = new Date().toLocaleDateString('ur-PK');
+
+    // Header info (pure Urdu)
+    document.getElementById('repHeadingTitle').innerText = headingTitle;
     document.getElementById('repCircleName').innerText = urduCircle;
-    document.getElementById('repGeneratedDate').innerText = new Date().toLocaleDateString('ur-PK');
+    document.getElementById('repGeneratedDate').innerText = dateStr;
 
     const sampleMouza = masterMouzas.find(m => normalizeEngKey(m.revenueCircle) === normalizeEngKey(circle)) || masterMouzas[0] || {};
-    document.getElementById('repTehsilName').innerText = toUrduName(sampleMouza.tehsil || "Kot Adu");
-    document.getElementById('repDistrictName').innerText = toUrduName(sampleMouza.district || "Muzaffargarh");
-    document.getElementById('repWasilBakiName').innerText = toUrduName(sampleMouza.wasilBaki || "wbnkotaddu");
+    const urduTehsil = toUrduName(sampleMouza.tehsil || "Kot Adu");
+    const urduDistrict = toUrduName(sampleMouza.district || "Muzaffargarh");
+    const urduWasilBaki = toUrduName(sampleMouza.wasilBaki || "wbnkotaddu");
+    document.getElementById('repTehsilName').innerText = urduTehsil;
+    document.getElementById('repDistrictName').innerText = urduDistrict;
+    document.getElementById('repWasilBakiName').innerText = urduWasilBaki;
 
     // Toggle Remission Column & AIT Total Persons Column (auto-inject header if HTML was cached)
     const thRemission = document.getElementById('thRemissionCol');
@@ -4937,6 +5125,7 @@ function handleGenerateReport() {
     if (!tbody || !tfoot) return;
 
     currentAitReportRowDetails = [];
+    lastGeneratedReportData = null;
 
     if (circleMappings.length === 0) {
         tbody.innerHTML = `<tr><td colspan="9" class="text-center py-4 text-muted">اس ریونیو سرکل کے لیے کوئی پٹوار سرکل یا پٹواری تعینات نہیں ہے۔</td></tr>`;
@@ -5002,6 +5191,8 @@ function handleGenerateReport() {
         }
     }
 
+    const structuredReportRows = [];
+
     const reportRowsHtml = groupedPatwaris.map((grp) => {
         const visibleCircleEntries = grp.mappings
             .map(map => ({ map, visibleMouzas: getVisibleMouzasForMapping(map) }))
@@ -5016,6 +5207,7 @@ function handleGenerateReport() {
         let mDemand = 0, mPaid = 0, mUnpaid = 0;
         const countedMouzaKeys = new Set();
         const mouzaMasterObjMap = new Map();
+        const circlesLines = [];
 
         const circlesDisplayHtml = visibleCircleEntries.map(({ map, visibleMouzas }) => {
             visibleMouzas.forEach(v => {
@@ -5070,10 +5262,12 @@ function handleGenerateReport() {
             });
 
             const urduMouzas = visibleMouzas.map(v => toUrduName(v)).join('، ');
+            circlesLines.push(`${map.patwarCircle}: ${urduMouzas}`);
             return `<div class="${visibleCircleEntries.length > 1 ? 'mb-1' : ''}"><span class="fw-bold text-primary">${map.patwarCircle}:</span> <span class="text-muted">${urduMouzas}</span></div>`;
         }).join('');
 
         let aitPersonsColHtml = '';
+        let rowPersonsCount = 0;
         if (aitActive) {
             const mouzaBreakdown = [];
             const seenMouzaKeys = new Set();
@@ -5137,13 +5331,14 @@ function handleGenerateReport() {
                 mouzas: mouzaBreakdown,
                 totalUniquePersons: rowUniquePersons
             });
-            grandPersonsCount += rowUniquePersons.length;
+            rowPersonsCount = rowUniquePersons.length;
+            grandPersonsCount += rowPersonsCount;
 
             aitPersonsColHtml = `
                 <td class="col-ait-persons no-print">
-                    <button type="button" class="btn ${rowUniquePersons.length > 0 ? 'btn-outline-success' : 'btn-outline-secondary'} btn-sm py-0 px-2 fw-bold"
+                    <button type="button" class="btn ${rowPersonsCount > 0 ? 'btn-outline-success' : 'btn-outline-secondary'} btn-sm py-0 px-2 fw-bold"
                         onclick="window.openAitReportRowPersons(${rowDetailIdx})" title="موضع وائز افراد کی فہرست دیکھیں">
-                        👥 ${rowUniquePersons.length.toLocaleString()}
+                        👥 ${rowPersonsCount.toLocaleString()}
                     </button>
                 </td>
             `;
@@ -5162,6 +5357,19 @@ function handleGenerateReport() {
         grandPaid += mPaid;
         grandUnpaid += netUnpaid;
         grandRemission += remission;
+
+        structuredReportRows.push({
+            srNo,
+            patwariName: grp.patwariName,
+            circlesLines,
+            personsCount: rowPersonsCount,
+            demand: mDemand,
+            paid: mPaid,
+            remKey,
+            remission,
+            unpaid: netUnpaid,
+            pct: recoveryPct
+        });
 
         return `
             <tr>
@@ -5197,6 +5405,30 @@ function handleGenerateReport() {
     tbody.innerHTML = reportRowsHtml.join('');
 
     const overallPct = grandDemand > 0 ? Math.round((grandPaid / grandDemand) * 100) : 0;
+
+    lastGeneratedReportData = {
+        mode: activeWbMode,
+        aitActive,
+        circle,
+        urduCircle,
+        tehsil: urduTehsil,
+        district: urduDistrict,
+        wasilBaki: urduWasilBaki,
+        year,
+        season,
+        seasonUrdu,
+        dateStr,
+        deptTitle,
+        headingTitle,
+        formNoLabel,
+        showRemission,
+        rows: structuredReportRows,
+        grandDemand,
+        grandPaid,
+        grandRemission,
+        grandUnpaid,
+        overallPct
+    };
 
     tfoot.innerHTML = `
         <tr class="table-secondary fw-bold">
@@ -5264,6 +5496,16 @@ function recalculateReportRemissionTotals() {
         totalUnpaid += Math.max(0, dem - paid - rem);
     });
 
+    if (lastGeneratedReportData && Array.isArray(lastGeneratedReportData.rows)) {
+        lastGeneratedReportData.rows.forEach(r => {
+            const remVal = Math.max(0, Number(reportRemissions[r.remKey]) || 0);
+            r.remission = remVal;
+            r.unpaid = Math.max(0, r.demand - r.paid - remVal);
+        });
+        lastGeneratedReportData.grandRemission = totalRem;
+        lastGeneratedReportData.grandUnpaid = totalUnpaid;
+    }
+
     const footRem = document.querySelector('#reportTableFoot .report-foot-remission');
     const footUnpaid = document.querySelector('#reportTableFoot .report-foot-unpaid');
     if (footRem) footRem.innerText = totalRem.toLocaleString();
@@ -5275,29 +5517,314 @@ function recalculateReportRemissionTotals() {
     if (sumUnpaid) sumUnpaid.innerText = totalUnpaid.toLocaleString();
 }
 
-function handleExportReportExcel() {
+function downloadBlobFile(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+    }, 1500);
+}
+
+function openFullPageHtmlDocument(htmlContent) {
+    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+        a.remove();
+        URL.revokeObjectURL(url);
+    }, 30000);
+}
+
+function handleOpenFullPageReport() {
+    const reportContainer = document.getElementById('reportContainer');
     const table = document.getElementById('reportMainTable');
-    if (!table) return;
+    if (!reportContainer || !table) return;
 
-    const circle = document.getElementById('reportCircleSelect')?.value || "Circle";
-    const year = document.getElementById('reportYearSelect')?.value || "2025";
-    const season = document.getElementById('reportSeasonSelect')?.value || "Kharif";
+    if (!lastGeneratedReportData || !lastGeneratedReportData.rows || lastGeneratedReportData.rows.length === 0) {
+        const circleVal = document.getElementById('reportCircleSelect')?.value;
+        if (!circleVal) return alert("پہلے رپورٹ تیار کریں!");
+        handleGenerateReport();
+        if (!lastGeneratedReportData || lastGeneratedReportData.rows.length === 0) return;
+    }
 
-    // Clone table so live remission <input> values export cleanly and screen-only columns (.no-print) are omitted
+    const d = lastGeneratedReportData;
     const clonedTable = table.cloneNode(true);
     clonedTable.querySelectorAll('.no-print').forEach(el => el.remove());
+    clonedTable.querySelectorAll('.d-none').forEach(el => {
+        if (!el.classList.contains('d-print-inline')) el.remove();
+    });
     clonedTable.querySelectorAll('.report-remission-input').forEach(inp => {
         const val = Math.max(0, parseFloat(inp.value) || 0);
         const td = inp.closest('td');
         if (td) td.innerText = val.toLocaleString();
     });
 
-    const wb = XLSX.utils.table_to_book(clonedTable, { sheet: "RecoveryReport" });
-    if (isAitMode()) {
-        XLSX.writeFile(wb, `AIT_Recovery_Report_${circle}_${year}.xlsx`);
-    } else {
-        XLSX.writeFile(wb, `e_Abiana_Recovery_Report_${circle}_${year}_${season}.xlsx`);
+    const fullHtml = `<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>${escHtml(d.headingTitle)} - ${escHtml(d.urduCircle)}</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4 portrait; margin: 10mm; }
+  body { font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif; background: #fff; color: #111; margin: 0; padding: 18px 24px; direction: rtl; }
+  .toolbar { display: flex; justify-content: center; gap: 12px; margin-bottom: 14px; }
+  .btn-print { background: #198754; color: #fff; border: 0; padding: 8px 22px; font-size: 15px; font-weight: bold; border-radius: 6px; cursor: pointer; font-family: inherit; }
+  .sheet { max-width: 1050px; margin: 0 auto; border: 2px solid #222; padding: 14px 18px; }
+  .header-row { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #222; padding-bottom: 8px; margin-bottom: 10px; }
+  .header-center { text-align: center; }
+  .header-center h2 { margin: 0; font-size: 22px; }
+  .header-center h3 { margin: 2px 0 0; font-size: 18px; color: #1d4ed8; }
+  .meta-bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 22px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px 12px; margin-bottom: 10px; font-size: 14px; }
+  .summary-grid { display: flex; gap: 10px; margin-bottom: 12px; text-align: center; }
+  .summary-box { flex: 1; border: 1px solid #cbd5e1; border-radius: 6px; padding: 6px; background: #fff; }
+  .summary-box small { display: block; color: #475569; font-size: 12px; }
+  .summary-box strong { font-size: 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { border: 1px solid #1e293b; padding: 6px 8px; text-align: center; vertical-align: middle; }
+  thead th { background: #e2e8f0; font-weight: bold; }
+  tfoot td { background: #e2e8f0; font-weight: bold; }
+  td.col-circle { text-align: right; line-height: 1.6; }
+  .badge { font-weight: bold; }
+  .sign-row { display: flex; justify-content: space-between; margin-top: 24px; font-size: 14px; font-weight: bold; }
+  @media print { .no-print { display: none !important; } body { padding: 0; } .sheet { border: none; max-width: 100%; } }
+</style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <button class="btn-print" onclick="window.print()">🖨️ پرنٹ کریں (Print Report)</button>
+  </div>
+  <div class="sheet">
+    <div class="header-row">
+      <div style="font-size:12px;font-weight:bold;">${escHtml(d.formNoLabel)}</div>
+      <div class="header-center">
+        <h2>${escHtml(d.deptTitle)}</h2>
+        <h3>${escHtml(d.headingTitle)}</h3>
+      </div>
+      <div style="font-size:12px;font-weight:bold;">تاریخ اجرا: ${escHtml(d.dateStr)}</div>
+    </div>
+    <div class="meta-bar">
+      <span><strong>قانونگوئی / سرکل:</strong> ${escHtml(d.urduCircle)}</span>
+      <span><strong>تحصیل:</strong> ${escHtml(d.tehsil)}</span>
+      <span><strong>ضلع:</strong> ${escHtml(d.district)}</span>
+      <span><strong>واصل باقی:</strong> ${escHtml(d.wasilBaki)}</span>
+    </div>
+    <div class="summary-grid">
+      <div class="summary-box"><small>کل ڈیمانڈ</small><strong>${d.grandDemand.toLocaleString()}</strong></div>
+      <div class="summary-box"><small>وصول شدہ رقم</small><strong style="color:#15803d;">${d.grandPaid.toLocaleString()}</strong></div>
+      ${d.showRemission ? `<div class="summary-box"><small>چھوٹ / ری مشن</small><strong style="color:#b45309;">${d.grandRemission.toLocaleString()}</strong></div>` : ''}
+      <div class="summary-box"><small>بقایا رقم</small><strong style="color:#b91c1c;">${d.grandUnpaid.toLocaleString()}</strong></div>
+      <div class="summary-box"><small>ریکوری فیصد</small><strong style="color:#1d4ed8;">${d.overallPct}%</strong></div>
+    </div>
+    <table>${clonedTable.innerHTML}</table>
+    <div class="sign-row">
+      <span>دستخط پٹواری / قانونگو</span>
+      <span>دستخط واصل باقی نویس</span>
+      <span>دستخط تحصیلدار / مجاز افسر</span>
+    </div>
+  </div>
+</body>
+</html>`;
+    openFullPageHtmlDocument(fullHtml);
+}
+
+async function handleExportReportExcel() {
+    if (!lastGeneratedReportData || !lastGeneratedReportData.rows || lastGeneratedReportData.rows.length === 0) {
+        const circleVal = document.getElementById('reportCircleSelect')?.value;
+        if (!circleVal) return alert("براہ کرم پہلے رپورٹ تیار کریں!");
+        handleGenerateReport();
+        if (!lastGeneratedReportData || lastGeneratedReportData.rows.length === 0) return;
     }
+
+    const d = lastGeneratedReportData;
+    const filePrefix = d.aitActive ? `AIT_Recovery_Report_${d.circle}_${d.year}` : `e_Abiana_Recovery_Report_${d.circle}_${d.year}_${d.season}`;
+
+    // Refresh live remission values if toggle is active
+    if (d.showRemission) {
+        recalculateReportRemissionTotals();
+    }
+
+    const ExcelJSRef = (typeof window !== 'undefined' && window.ExcelJS) ? window.ExcelJS : null;
+    if (!ExcelJSRef) {
+        const table = document.getElementById('reportMainTable');
+        if (!table) return;
+        const clonedTable = table.cloneNode(true);
+        clonedTable.querySelectorAll('.no-print, .d-none').forEach(el => {
+            if (!el.classList.contains('d-print-inline')) el.remove();
+        });
+        const wb = XLSX.utils.table_to_book(clonedTable, { sheet: "RecoveryReport" });
+        XLSX.writeFile(wb, `${filePrefix}.xlsx`);
+        return;
+    }
+
+    const wb = new ExcelJSRef.Workbook();
+    wb.creator = 'Abiana Pro';
+    const ws = wb.addWorksheet('RecoveryReport', {
+        views: [{ rightToLeft: true }],
+        pageSetup: {
+            paperSize: 9,
+            orientation: 'portrait',
+            fitToPage: true,
+            fitToWidth: 1,
+            fitToHeight: 1
+        }
+    });
+
+    const totalCols = d.showRemission ? 8 : 7;
+    const endColLetter = String.fromCharCode(64 + totalCols);
+    const URDU_FONT = 'Jameel Noori Nastaleeq';
+    const thinBorder = {
+        top: { style: 'thin', color: { argb: 'FF1E293B' } },
+        left: { style: 'thin', color: { argb: 'FF1E293B' } },
+        bottom: { style: 'thin', color: { argb: 'FF1E293B' } },
+        right: { style: 'thin', color: { argb: 'FF1E293B' } }
+    };
+
+    const colWidths = d.showRemission
+        ? [10, 22, 54, 18, 18, 16, 18, 14]
+        : [10, 22, 56, 18, 18, 18, 14];
+    ws.columns = colWidths.map(w => ({ width: w }));
+
+    // Row 1: Dept Title
+    ws.mergeCells(`A1:${endColLetter}1`);
+    const r1 = ws.getRow(1);
+    r1.getCell(1).value = d.deptTitle;
+    r1.getCell(1).font = { name: URDU_FONT, size: 16, bold: true, color: { argb: 'FF0F172A' } };
+    r1.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    r1.height = 30;
+
+    // Row 2: Heading Title
+    ws.mergeCells(`A2:${endColLetter}2`);
+    const r2 = ws.getRow(2);
+    r2.getCell(1).value = d.headingTitle;
+    r2.getCell(1).font = { name: URDU_FONT, size: 14, bold: true, color: { argb: 'FF1D4ED8' } };
+    r2.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    r2.height = 26;
+
+    // Row 3: Meta strip
+    ws.mergeCells(`A3:${endColLetter}3`);
+    const r3 = ws.getRow(3);
+    r3.getCell(1).value = `قانونگوئی / سرکل: ${d.urduCircle}   |   تحصیل: ${d.tehsil}   |   ضلع: ${d.district}   |   واصل باقی: ${d.wasilBaki}   |   تاریخ: ${d.dateStr}`;
+    r3.getCell(1).font = { name: URDU_FONT, size: 12, bold: true, color: { argb: 'FF1E293B' } };
+    r3.getCell(1).alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    r3.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+    for (let c = 1; c <= totalCols; c++) {
+        r3.getCell(c).border = thinBorder;
+    }
+    r3.height = 24;
+
+    // Row 4: Table Column Headers (Remission strictly excluded when !d.showRemission)
+    const headers = ['نمبر شمار', 'نام پٹواری', 'پٹوار سرکل و شامل موضع جات', 'کل رقم / ڈیمانڈ', 'وصول شدہ رقم'];
+    if (d.showRemission) headers.push('چھوٹ / ری مشن');
+    headers.push('بقایا رقم', 'فیصد وصولی');
+
+    const headerRow = ws.getRow(4);
+    headers.forEach((h, i) => {
+        const cell = headerRow.getCell(i + 1);
+        cell.value = h;
+        cell.font = { name: URDU_FONT, size: 13, bold: true, color: { argb: 'FF0F172A' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E2EC' } };
+        cell.border = thinBorder;
+    });
+    headerRow.height = 28;
+
+    // Data Rows
+    d.rows.forEach((rowObj, idx) => {
+        const r = ws.getRow(5 + idx);
+        const circlesText = (rowObj.circlesLines || []).join('\n');
+        const vals = [
+            rowObj.srNo,
+            rowObj.patwariName,
+            circlesText,
+            Math.round(Number(rowObj.demand) || 0),
+            Math.round(Number(rowObj.paid) || 0)
+        ];
+        if (d.showRemission) {
+            vals.push(Math.round(Number(rowObj.remission) || 0));
+        }
+        vals.push(Math.round(Number(rowObj.unpaid) || 0));
+        vals.push(Math.round(Number(rowObj.pct) || 0));
+
+        const demandIdx = 4;
+        const paidIdx = 5;
+        const remIdx = d.showRemission ? 6 : -1;
+        const unpaidIdx = d.showRemission ? 7 : 6;
+        const pctIdx = totalCols;
+
+        vals.forEach((v, colZeroIdx) => {
+            const cIdx = colZeroIdx + 1;
+            const cell = r.getCell(cIdx);
+            cell.value = v;
+            cell.border = thinBorder;
+            if (cIdx === 3) {
+                cell.font = { name: URDU_FONT, size: 12, color: { argb: 'FF0F172A' } };
+                cell.alignment = { horizontal: 'right', vertical: 'middle', wrapText: true };
+            } else if (cIdx === 2) {
+                cell.font = { name: URDU_FONT, size: 13, bold: true, color: { argb: 'FF0F172A' } };
+                cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+            } else if (cIdx === pctIdx) {
+                cell.font = { name: URDU_FONT, size: 12, bold: true, color: { argb: 'FF0F172A' } };
+                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                cell.numFmt = '0"%"';
+            } else if (cIdx >= demandIdx && cIdx <= unpaidIdx) {
+                const fontColor = cIdx === paidIdx ? 'FF15803D' : (cIdx === unpaidIdx ? 'FFB91C1C' : (cIdx === remIdx ? 'FFB45309' : 'FF0F172A'));
+                cell.font = { name: URDU_FONT, size: 12, bold: true, color: { argb: fontColor } };
+                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                cell.numFmt = '#,##0';
+            } else {
+                cell.font = { name: URDU_FONT, size: 12, bold: true, color: { argb: 'FF0F172A' } };
+                cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            }
+        });
+
+        const explicitLines = Math.max(1, (rowObj.circlesLines || []).length);
+        const charLines = (rowObj.circlesLines || []).reduce((acc, ln) => acc + Math.max(1, Math.ceil(String(ln).length / 46)), 0);
+        r.height = Math.max(28, Math.max(explicitLines, charLines) * 22);
+    });
+
+    // Total Row (میزان کل)
+    const totRowNum = 5 + d.rows.length;
+    const totRow = ws.getRow(totRowNum);
+    ws.mergeCells(`A${totRowNum}:C${totRowNum}`);
+    totRow.getCell(1).value = 'میزان کل';
+    totRow.getCell(4).value = Math.round(Number(d.grandDemand) || 0);
+    totRow.getCell(5).value = Math.round(Number(d.grandPaid) || 0);
+    if (d.showRemission) {
+        totRow.getCell(6).value = Math.round(Number(d.grandRemission) || 0);
+        totRow.getCell(7).value = Math.round(Number(d.grandUnpaid) || 0);
+        totRow.getCell(8).value = Math.round(Number(d.overallPct) || 0);
+    } else {
+        totRow.getCell(6).value = Math.round(Number(d.grandUnpaid) || 0);
+        totRow.getCell(7).value = Math.round(Number(d.overallPct) || 0);
+    }
+
+    for (let c = 1; c <= totalCols; c++) {
+        const cell = totRow.getCell(c);
+        cell.font = { name: URDU_FONT, size: 13, bold: true, color: { argb: 'FF0F172A' } };
+        cell.alignment = { horizontal: c <= 3 ? 'right' : 'center', vertical: 'middle' };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+        cell.border = thinBorder;
+        if (c >= 4 && c < totalCols) cell.numFmt = '#,##0';
+        if (c === totalCols) cell.numFmt = '0"%"';
+    }
+    totRow.height = 28;
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    downloadBlobFile(blob, `${filePrefix}.xlsx`);
 }
 
 // ==========================================================================
@@ -5330,6 +5857,7 @@ function refreshAllUI() {
     // 3. Dropdowns
     populateAllCircleDropdowns();
     populateReportYearDropdown();
+    populateStatementHierarchySelects();
 
     // 4. Tables
     renderAssignmentsTable();
@@ -5413,9 +5941,11 @@ function attachUserFirestoreListeners(uid) {
 
         urduOverrides = (stateData.urduOverrides && typeof stateData.urduOverrides === 'object') ? stateData.urduOverrides : {};
         reportRemissions = (stateData.reportRemissions && typeof stateData.reportRemissions === 'object') ? stateData.reportRemissions : {};
+        dailyRecoveryLedger = (stateData.dailyRecoveryLedger && typeof stateData.dailyRecoveryLedger === 'object') ? stateData.dailyRecoveryLedger : {};
         syncUrduOverridesFromMouzas(uid);
         saveUserCache(uid, 'urdu_overrides', urduOverrides, listenMode);
         saveUserCache(uid, 'report_remissions', reportRemissions, listenMode);
+        saveUserCache(uid, 'daily_ledger', dailyRecoveryLedger, listenMode);
 
         const delCircles = new Set(deletedCircleIds);
         const delMappings = new Set(deletedMappingIds);
@@ -6864,26 +7394,18 @@ function sanitizeAitUploadCardDom() {
             body.classList.add('p-2', 'px-3');
         }
     }
-    const excelInp = document.getElementById('aitTaxpayerExcelInput');
-    if (excelInp) {
-        const col = excelInp.closest('[class*="col-"]');
-        if (col) {
-            col.className = 'col-md-5';
-            const lbl = col.querySelector('label');
-            if (lbl) lbl.innerText = '📥 AIT افراد کی ایکسل فائل منتخب کریں:';
-        }
-        const row = excelInp.closest('.row');
-        if (row) {
-            const upCol = document.getElementById('btnUploadAitTaxpayers')?.closest('[class*="col-"]');
-            const addCol = document.getElementById('btnOpenAddAitPerson')?.closest('[class*="col-"]');
-            if (upCol) upCol.className = 'col-md-3';
-            if (addCol) addCol.className = 'col-md-4';
-            const upBtn = document.getElementById('btnUploadAitTaxpayers');
-            const addBtn = document.getElementById('btnOpenAddAitPerson');
-            if (upBtn) { upBtn.classList.remove('py-2'); upBtn.classList.add('py-1'); }
-            if (addBtn) { addBtn.classList.remove('py-2'); addBtn.classList.add('py-1'); }
-        }
+    const inputCol = document.getElementById('aitTaxpayerUploadInputCol');
+    if (inputCol) {
+        inputCol.className = 'col-md-5 d-none';
     }
+    const upCol = document.getElementById('aitTaxpayerUploadBtnCol') || document.getElementById('btnUploadAitTaxpayers')?.closest('[class*="col-"]');
+    const addCol = document.getElementById('aitTaxpayerAddManualBtnCol') || document.getElementById('btnOpenAddAitPerson')?.closest('[class*="col-"]');
+    if (upCol) upCol.className = 'col-md-6';
+    if (addCol) addCol.className = 'col-md-6';
+    const upBtn = document.getElementById('btnUploadAitTaxpayers');
+    const addBtn = document.getElementById('btnOpenAddAitPerson');
+    if (upBtn) { upBtn.classList.remove('py-1'); upBtn.classList.add('py-2'); }
+    if (addBtn) { addBtn.classList.remove('py-1'); addBtn.classList.add('py-2'); }
     const hintEl = document.getElementById('aitUploadHintText') || document.querySelector('#aitTaxpayerUploadCard small.text-muted');
     if (hintEl) {
         hintEl.innerText = 'ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم) اپلوڈ کریں یا مینوئل شامل کریں';
@@ -7076,11 +7598,15 @@ async function handleSaveAitPerson(keepOpen = false) {
         aitTaxpayers.push(savedPerson);
     }
 
+    const beforePaidSnapshot = captureCirclePaidMap();
     if (savedPerson) {
         resolveAitTaxpayerLinks([savedPerson]);
     }
     await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
     await syncAitMouzaTotalsToMaster();
+    if (editId || beforePaidSnapshot.size > 0) {
+        recordCirclePaidDeltasIntoLedger(beforePaidSnapshot, captureCirclePaidMap(), getActiveTodayDateKey(), 'ait');
+    }
     renderAitModalIfOpen();
     refreshAitReportAndPersonsModalIfActive();
 
@@ -8007,9 +8533,11 @@ async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
         });
     });
 
+    const beforePaidSnapshot = captureCirclePaidMap();
     // Daily CNIC updates only change status & amount — keep existing pre-matched mouza links intact
     await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
     const syncInfo = await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
+    recordCirclePaidDeltasIntoLedger(beforePaidSnapshot, captureCirclePaidMap(), getActiveTodayDateKey(), 'ait');
     renderAitModalIfOpen();
 
     const repCircleSel = document.getElementById('reportCircleSelect');
@@ -9647,6 +10175,1012 @@ async function handleApplyAitMouzaMatches() {
     alert(`✅ ${updatedGroups} موضع جات (${updatedPersons.toLocaleString()} افراد) کامیابی سے محفوظ ہو گئے!`);
 }
 
+// ==========================================================================
+// 7. DAILY RECOVERY LEDGER, TEHSIL / DISTRICT BOR STATEMENTS & BULK EDIT
+// ==========================================================================
+function getActiveTodayDateKey() {
+    const val = (document.getElementById('repTodayDate')?.value || '').trim();
+    return /^\d{4}-\d{2}-\d{2}$/.test(val) ? val : getLocalDateKey();
+}
+
+function initializeReportDateDefaults() {
+    const now = new Date();
+    const todayStr = getLocalDateKey(now);
+    const firstOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    const yest = new Date(now.getTime() - 86400000);
+    const yesterdayStr = (yest.getMonth() === now.getMonth() && yest.getFullYear() === now.getFullYear())
+        ? getLocalDateKey(yest)
+        : firstOfMonth;
+
+    const fromEl = document.getElementById('repFromDate');
+    const toEl = document.getElementById('repToDate');
+    const todayEl = document.getElementById('repTodayDate');
+    if (fromEl && !fromEl.value) fromEl.value = firstOfMonth;
+    if (toEl && !toEl.value) toEl.value = yesterdayStr;
+    if (todayEl && !todayEl.value) todayEl.value = todayStr;
+}
+
+function formatDottedDate(isoDateStr, twoDigitYear = false) {
+    if (!isoDateStr || !/^\d{4}-\d{2}-\d{2}$/.test(isoDateStr)) return String(isoDateStr || '-');
+    const [y, m, d] = isoDateStr.split('-');
+    return `${d}.${m}.${twoDigitYear ? y.slice(2) : y}`;
+}
+
+function makeLedgerKey(circleName, year, season, mode = activeWbMode) {
+    const normC = normalizeEngKey(circleName);
+    const yr = String(year || '2025').trim();
+    const normS = isAitMode(mode) ? 'all' : normalizeEngKey(normalizeSeasonValue(season, 'Kharif'));
+    return `${normC}___${yr}___${normS}`;
+}
+
+function captureCirclePaidMap(mode = activeWbMode) {
+    const map = new Map();
+    const ait = isAitMode(mode);
+    masterMouzas.forEach(m => {
+        if (!m || !m.revenueCircle) return;
+        const key = makeLedgerKey(m.revenueCircle, m.year || '2025', m.season || 'Kharif', mode);
+        map.set(key, (map.get(key) || 0) + (Number(m.paidAmount) || 0));
+    });
+    if (ait && aitTaxpayers.length > 0 && map.size === 0) {
+        const yr = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+        aitTaxpayers.forEach(p => {
+            if (!p || getAitPersonStatus(p) !== 'PAID') return;
+            const c = p.matchedCircle || p.circle;
+            if (!c) return;
+            const key = makeLedgerKey(c, yr, 'all', 'ait');
+            map.set(key, (map.get(key) || 0) + (Number(p.amount) || 0));
+        });
+    }
+    return map;
+}
+
+function recordCirclePaidDeltasIntoLedger(beforeMap, afterMap, dateKey = getActiveTodayDateKey(), mode = activeWbMode) {
+    if (!afterMap || !dateKey) return false;
+    let changed = false;
+    afterMap.forEach((afterVal, key) => {
+        const beforeVal = beforeMap.has(key) ? (beforeMap.get(key) || 0) : 0;
+        const delta = Math.round(afterVal - beforeVal);
+        if (delta === 0) return;
+        if (!dailyRecoveryLedger[key] || typeof dailyRecoveryLedger[key] !== 'object') {
+            dailyRecoveryLedger[key] = {};
+        }
+        const prevDateAmt = Number(dailyRecoveryLedger[key][dateKey]) || 0;
+        const nextAmt = Math.max(0, prevDateAmt + delta);
+        if (nextAmt > 0) {
+            dailyRecoveryLedger[key][dateKey] = nextAmt;
+        } else {
+            delete dailyRecoveryLedger[key][dateKey];
+        }
+        changed = true;
+    });
+    if (changed) {
+        if (activeUid) saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, mode);
+        schedulePortalStateSync();
+    }
+    return changed;
+}
+
+function getCircleDateBreakdown(circleName, year, season, totalPaid, fromDate, toDate, todayDate) {
+    const normC = normalizeEngKey(circleName);
+    const yr = String(year || '2025').trim();
+    const ait = isAitMode();
+    const primaryKey = makeLedgerKey(circleName, yr, season);
+
+    const mergedByDate = {};
+    const collectDates = (entry) => {
+        if (!entry || typeof entry !== 'object') return;
+        Object.keys(entry).forEach(dt => {
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) return;
+            mergedByDate[dt] = (mergedByDate[dt] || 0) + (Number(entry[dt]) || 0);
+        });
+    };
+
+    if (ait) {
+        const prefix = `${normC}___${yr}___`;
+        Object.keys(dailyRecoveryLedger || {}).forEach(k => {
+            if (k.startsWith(prefix)) collectDates(dailyRecoveryLedger[k]);
+        });
+    } else {
+        collectDates(dailyRecoveryLedger[primaryKey]);
+    }
+
+    const lo = (fromDate && toDate && fromDate > toDate) ? toDate : fromDate;
+    const hi = (fromDate && toDate && fromDate > toDate) ? fromDate : toDate;
+
+    let rawToday = 0;
+    let rawRange = 0;
+    Object.keys(mergedByDate).forEach(dt => {
+        const amt = Math.max(0, Number(mergedByDate[dt]) || 0);
+        if (todayDate && dt === todayDate) {
+            rawToday += amt;
+        } else if (lo && hi && dt >= lo && dt <= hi) {
+            rawRange += amt;
+        }
+    });
+
+    const cappedPaid = Math.max(0, Math.round(Number(totalPaid) || 0));
+    const todayRec = Math.min(cappedPaid, Math.round(rawToday));
+    const rangeRec = Math.min(Math.max(0, cappedPaid - todayRec), Math.round(rawRange));
+    const previousRec = Math.max(0, cappedPaid - todayRec - rangeRec);
+
+    return {
+        previousRec,
+        rangeRec,
+        todayRec,
+        totalRec: cappedPaid
+    };
+}
+
+function updateReportScopeVisibility() {
+    const scope = document.getElementById('wbReportScope')?.value || 'circle';
+    const isStatement = (scope === 'tehsil' || scope === 'district');
+
+    document.getElementById('reportCircleCol')?.classList.toggle('d-none', isStatement);
+    document.getElementById('repDistrictFilterCol')?.classList.toggle('d-none', !isStatement);
+    document.getElementById('repTehsilFilterCol')?.classList.toggle('d-none', scope !== 'tehsil');
+    document.getElementById('repStatementTitleRow')?.classList.toggle('d-none', !isStatement);
+
+    const remCol = document.getElementById('reportRemissionCol');
+    if (remCol) remCol.classList.toggle('d-none', isAitMode() || isStatement);
+
+    if (!isStatement) {
+        document.getElementById('statementContainer')?.classList.add('d-none');
+        document.getElementById('reportContainer')?.classList.remove('d-none');
+    }
+}
+
+function populateStatementHierarchySelects() {
+    const distSel = document.getElementById('repStatementDistrictSelect');
+    const tehSel = document.getElementById('repStatementTehsilSelect');
+    if (!distSel || !tehSel) return;
+
+    const prevDist = distSel.value || 'all';
+    const districts = getUniqueDistricts();
+    distSel.innerHTML = '<option value="all">تمام اضلاع (All)</option>' +
+        districts.map(d => `<option value="${escHtml(d)}">${escHtml(d)}</option>`).join('');
+    distSel.value = (prevDist !== 'all' && districts.includes(prevDist)) ? prevDist : 'all';
+
+    populateStatementTehsilOptions();
+}
+
+function populateStatementTehsilOptions() {
+    const dist = document.getElementById('repStatementDistrictSelect')?.value || 'all';
+    const tehSel = document.getElementById('repStatementTehsilSelect');
+    if (!tehSel) return;
+
+    const prevTeh = tehSel.value || 'all';
+    const tehsils = getTehsilsForDistrict(dist);
+    tehSel.innerHTML = '<option value="all">تمام تحصیلیں (All)</option>' +
+        tehsils.map(t => `<option value="${escHtml(t)}">${escHtml(t)}</option>`).join('');
+    tehSel.value = (prevTeh !== 'all' && tehsils.includes(prevTeh)) ? prevTeh : 'all';
+}
+
+function handleGenerateStatement(forceScope = null) {
+    const scopeEl = document.getElementById('wbReportScope');
+    const scope = forceScope || (scopeEl?.value || 'tehsil');
+    if (scope !== 'tehsil' && scope !== 'district') {
+        handleGenerateReport();
+        return;
+    }
+
+    initializeReportDateDefaults();
+    const year = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+    const season = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
+    const aitActive = isAitMode();
+    const selectedDist = document.getElementById('repStatementDistrictSelect')?.value || 'all';
+    const selectedTehsil = scope === 'tehsil'
+        ? (document.getElementById('repStatementTehsilSelect')?.value || 'all')
+        : 'all';
+
+    const fromDate = (document.getElementById('repFromDate')?.value || '').trim();
+    const toDate = (document.getElementById('repToDate')?.value || '').trim();
+    const todayDate = getActiveTodayDateKey();
+
+    // Aggregate per (District, Tehsil, RevenueCircle)
+    const circleAgg = new Map();
+    const seenVillagePerCircle = new Set();
+
+    masterMouzas.forEach(m => {
+        if (!m || !m.revenueCircle) return;
+        const mDist = m.district || 'Muzaffargarh';
+        const mTeh = m.tehsil || 'Kot Adu';
+        if (selectedDist !== 'all' && normalizeEngKey(mDist) !== normalizeEngKey(selectedDist)) return;
+        if (scope === 'tehsil' && selectedTehsil !== 'all' && normalizeEngKey(mTeh) !== normalizeEngKey(selectedTehsil)) return;
+        if (String(m.year || '2025').trim() !== year) return;
+        if (!aitActive && normalizeEngKey(normalizeSeasonValue(m.season, 'Kharif')) !== normalizeEngKey(season)) return;
+
+        // Avoid double-counting same village across seasons in AIT mode
+        if (aitActive) {
+            const vk = `${normalizeEngKey(mDist)}___${normalizeEngKey(mTeh)}___${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.village)}`;
+            if (seenVillagePerCircle.has(vk)) return;
+            seenVillagePerCircle.add(vk);
+        }
+
+        const cKey = `${normalizeEngKey(mDist)}___${normalizeEngKey(mTeh)}___${normalizeEngKey(m.revenueCircle)}`;
+        if (!circleAgg.has(cKey)) {
+            circleAgg.set(cKey, {
+                district: mDist,
+                tehsil: mTeh,
+                revenueCircle: m.revenueCircle,
+                demand: 0,
+                paid: 0,
+                unpaid: 0
+            });
+        }
+        const entry = circleAgg.get(cKey);
+        entry.demand += (Number(m.totalDemand) || 0);
+        entry.paid += (Number(m.paidAmount) || 0);
+        entry.unpaid += (Number(m.unpaidAmount) || 0);
+    });
+
+    // In AIT mode, if any circle in masterMouzas has 0 demand in this year while aitTaxpayers holds linked records, fill from aitTaxpayers
+    if (aitActive && aitTaxpayers.length > 0) {
+        const aitCircleFallback = new Map();
+        aitTaxpayers.forEach(p => {
+            const cName = p?.matchedCircle || p?.circle || '';
+            if (!cName) return;
+            const nc = normalizeEngKey(cName);
+            if (!aitCircleFallback.has(nc)) aitCircleFallback.set(nc, { demand: 0, paid: 0 });
+            const f = aitCircleFallback.get(nc);
+            const amt = Number(p.amount) || 0;
+            f.demand += amt;
+            if (getAitPersonStatus(p) === 'PAID') f.paid += amt;
+        });
+        circleAgg.forEach(entry => {
+            if (entry.demand === 0) {
+                const fb = aitCircleFallback.get(normalizeEngKey(entry.revenueCircle));
+                if (fb && fb.demand > 0) {
+                    entry.demand = fb.demand;
+                    entry.paid = fb.paid;
+                    entry.unpaid = Math.max(0, fb.demand - fb.paid);
+                }
+            }
+        });
+    }
+
+    if (circleAgg.size === 0) {
+        return alert(`منتخب کردہ سال (${year})${aitActive ? '' : ` فصل (${season})`} اور فلٹر کے لیے کوئی ڈیٹا موجود نہیں ہے!`);
+    }
+
+    // Group circles by Tehsil (sorted cleanly)
+    const tehsilGroupsMap = new Map();
+    circleAgg.forEach(item => {
+        const tk = `${item.district}___${item.tehsil}`;
+        if (!tehsilGroupsMap.has(tk)) {
+            tehsilGroupsMap.set(tk, {
+                district: item.district,
+                tehsil: item.tehsil,
+                circles: []
+            });
+        }
+        tehsilGroupsMap.get(tk).circles.push(item);
+    });
+
+    const tehsilGroups = Array.from(tehsilGroupsMap.values()).sort((a, b) =>
+        a.district.localeCompare(b.district) || a.tehsil.localeCompare(b.tehsil)
+    );
+
+    const rows = [];
+    let grand = { demand: 0, prev: 0, range: 0, today: 0, total: 0, balance: 0 };
+
+    tehsilGroups.forEach(tg => {
+        tg.circles.sort((a, b) => a.revenueCircle.localeCompare(b.revenueCircle));
+        const tTot = { demand: 0, prev: 0, range: 0, today: 0, total: 0, balance: 0 };
+        let sr = 0;
+
+        tg.circles.forEach(c => {
+            sr++;
+            const demand = Math.round(c.demand);
+            const totalPaid = Math.round(c.paid);
+            const bd = getCircleDateBreakdown(c.revenueCircle, year, season, totalPaid, fromDate, toDate, todayDate);
+            const balance = Math.max(0, demand - bd.totalRec);
+            const pct = demand > 0 ? Math.round((bd.totalRec / demand) * 100) : 0;
+
+            rows.push({
+                type: 'data',
+                srNo: sr,
+                district: tg.district,
+                tehsil: tg.tehsil,
+                label: c.revenueCircle,
+                demand,
+                prev: bd.previousRec,
+                range: bd.rangeRec,
+                today: bd.todayRec,
+                total: bd.totalRec,
+                pct,
+                balance
+            });
+
+            tTot.demand += demand;
+            tTot.prev += bd.previousRec;
+            tTot.range += bd.rangeRec;
+            tTot.today += bd.todayRec;
+            tTot.total += bd.totalRec;
+            tTot.balance += balance;
+        });
+
+        const tPct = tTot.demand > 0 ? Math.round((tTot.total / tTot.demand) * 100) : 0;
+        const totalLabel = tehsilGroups.length > 1 ? `Total Tehsil ${tg.tehsil}` : 'Total Tehsil';
+        rows.push({
+            type: 'tehsil_total',
+            srNo: '',
+            label: totalLabel,
+            ...tTot,
+            pct: tPct
+        });
+
+        grand.demand += tTot.demand;
+        grand.prev += tTot.prev;
+        grand.range += tTot.range;
+        grand.today += tTot.today;
+        grand.total += tTot.total;
+        grand.balance += tTot.balance;
+    });
+
+    const grandPct = grand.demand > 0 ? Math.round((grand.total / grand.demand) * 100) : 0;
+    const includeGrandRow = (scope === 'district' || tehsilGroups.length > 1);
+    if (includeGrandRow) {
+        const distLabel = selectedDist !== 'all'
+            ? `Total District ${selectedDist}`
+            : 'Grand Total (District)';
+        rows.push({
+            type: 'grand_total',
+            srNo: '',
+            label: distLabel,
+            ...grand,
+            pct: grandPct
+        });
+    }
+
+    const customHeading = (document.getElementById('repStatementTitleInput')?.value || '').trim();
+    const scopeText = scope === 'district'
+        ? (selectedDist === 'all' ? 'DISTRICT RECOVERY STATEMENT' : `DISTRICT ${selectedDist.toUpperCase()} RECOVERY STATEMENT`)
+        : (selectedTehsil === 'all' ? 'TEHSIL RECOVERY STATEMENT' : `TEHSIL ${selectedTehsil.toUpperCase()} RECOVERY STATEMENT`);
+    const autoTitle = aitActive
+        ? `AIT ${scopeText} — YEAR ${year}`
+        : `E-ABIANA ${scopeText} — ${season.toUpperCase()} ${year}`;
+    const mainTitle = customHeading || autoTitle;
+
+    const fromDotted = formatDottedDate(fromDate);
+    const toDotted = formatDottedDate(toDate);
+    const todayShortDotted = formatDottedDate(todayDate, true);
+    const todayFullDotted = formatDottedDate(todayDate, false);
+    const rangeHeader = (fromDate && toDate && fromDate !== toDate)
+        ? `Recovery from\n${fromDotted}\nto ${toDotted}`
+        : `Recovery dated\n${fromDotted || toDotted}`;
+    const todayHeader = `Today Recovery\nDATED:\n${todayShortDotted}`;
+    const col2Header = scope === 'district' ? 'TEHSIL / CIRCLE' : 'TEHSIL';
+
+    const subTitle = `District: ${selectedDist === 'all' ? 'All' : selectedDist} | Tehsil: ${scope === 'tehsil' ? (selectedTehsil === 'all' ? 'All' : selectedTehsil) : 'All Tehsils'} | Report Date: ${todayFullDotted}`;
+
+    lastGeneratedStatementData = {
+        scope,
+        aitActive,
+        year,
+        season,
+        selectedDist,
+        selectedTehsil,
+        fromDate,
+        toDate,
+        todayDate,
+        mainTitle,
+        subTitle,
+        col2Header,
+        rangeHeader,
+        todayHeader,
+        todayFullDotted,
+        rows
+    };
+
+    renderStatementTable(lastGeneratedStatementData);
+    document.getElementById('reportContainer')?.classList.add('d-none');
+    document.getElementById('statementContainer')?.classList.remove('d-none');
+}
+
+function renderStatementTable(stData) {
+    const titleEl = document.getElementById('stmtMainTitle');
+    const subEl = document.getElementById('stmtSubTitle');
+    const thead = document.getElementById('statementTableHead');
+    const tbody = document.getElementById('statementTableBody');
+    const tfoot = document.getElementById('statementTableFoot');
+    if (!thead || !tbody || !tfoot) return;
+
+    if (titleEl) titleEl.innerText = stData.mainTitle;
+    if (subEl) subEl.innerText = stData.subTitle;
+
+    thead.innerHTML = `
+        <tr>
+            <th style="width: 58px;">Sr. No</th>
+            <th style="min-width: 170px;">${escHtml(stData.col2Header)}</th>
+            <th>NET<br>DEMAND</th>
+            <th>Previous<br>Recovery</th>
+            <th>${escHtml(stData.rangeHeader).replace(/\n/g, '<br>')}</th>
+            <th>${escHtml(stData.todayHeader).replace(/\n/g, '<br>')}</th>
+            <th>Total</th>
+            <th>%<br>RECOVERY<br>AGAINST<br>NET<br>DEMAND</th>
+            <th>BALANCE</th>
+        </tr>
+    `;
+
+    const bodyRows = stData.rows.filter(r => r.type !== 'grand_total' && !(stData.rows.length > 0 && stData.rows[stData.rows.length - 1] === r && r.type === 'tehsil_total'));
+    const footRows = stData.rows.filter(r => !bodyRows.includes(r));
+
+    const toRowHtml = (r) => {
+        const cls = r.type === 'grand_total'
+            ? 'bor-row-grand-total'
+            : (r.type === 'tehsil_total' ? 'bor-row-tehsil-total' : '');
+        return `
+            <tr class="${cls}">
+                <td>${r.srNo !== '' ? r.srNo : ''}</td>
+                <td>${escHtml(r.label)}</td>
+                <td>${Number(r.demand || 0).toLocaleString()}</td>
+                <td>${Number(r.prev || 0).toLocaleString()}</td>
+                <td>${Number(r.range || 0).toLocaleString()}</td>
+                <td>${Number(r.today || 0).toLocaleString()}</td>
+                <td>${Number(r.total || 0).toLocaleString()}</td>
+                <td>${Number(r.pct || 0)}</td>
+                <td>${Number(r.balance || 0).toLocaleString()}</td>
+            </tr>
+        `;
+    };
+
+    tbody.innerHTML = bodyRows.map(toRowHtml).join('');
+    tfoot.innerHTML = footRows.map(toRowHtml).join('');
+}
+
+function handleOpenFullPageStatement() {
+    if (!lastGeneratedStatementData) {
+        return alert("پہلے تحصیل یا ضلعی اسٹیٹمنٹ تیار کریں!");
+    }
+    const st = lastGeneratedStatementData;
+    const table = document.getElementById('statementMainTable');
+    if (!table) return;
+
+    const fullHtml = `<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="utf-8">
+<title>${escHtml(st.mainTitle)}</title>
+<style>
+  @page { size: A4 landscape; margin: 10mm; }
+  body { font-family: 'Times New Roman', Times, serif; background: #fff; color: #000; margin: 0; padding: 20px 26px; direction: ltr; }
+  .toolbar { display: flex; justify-content: center; margin-bottom: 14px; }
+  .btn-print { background: #198754; color: #fff; border: 0; padding: 8px 22px; font-size: 14px; font-weight: bold; border-radius: 6px; cursor: pointer; font-family: sans-serif; }
+  h2 { text-align: center; margin: 0 0 4px; font-size: 18px; font-weight: bold; }
+  .sub { text-align: center; margin: 0 0 12px; font-size: 12px; color: #333; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #000; padding: 6px 8px; text-align: center; vertical-align: middle; }
+  thead th { background: #b4b4b4; font-weight: bold; }
+  tr.bor-row-tehsil-total td { background: #d9d9d9; font-weight: bold; }
+  tr.bor-row-grand-total td { background: #bfbfbf; font-weight: bold; }
+  @media print { .no-print { display: none !important; } body { padding: 0; } }
+</style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <button class="btn-print" onclick="window.print()">Print Statement</button>
+  </div>
+  <h2>${escHtml(st.mainTitle)}</h2>
+  <div class="sub">${escHtml(st.subTitle)}</div>
+  <table>${table.innerHTML}</table>
+</body>
+</html>`;
+    openFullPageHtmlDocument(fullHtml);
+}
+
+async function handleExportStatementExcel() {
+    if (!lastGeneratedStatementData) {
+        return alert("پہلے تحصیل یا ضلعی اسٹیٹمنٹ تیار کریں!");
+    }
+    const st = lastGeneratedStatementData;
+    const areaTag = (st.scope === 'tehsil' && st.selectedTehsil !== 'all')
+        ? st.selectedTehsil.replace(/\s+/g, '')
+        : ((st.selectedDist !== 'all') ? st.selectedDist.replace(/\s+/g, '') : st.scope);
+    const fileName = `Daily_Recovery-${areaTag}-${st.todayFullDotted}.xlsx`;
+
+    const ExcelJSRef = (typeof window !== 'undefined' && window.ExcelJS) ? window.ExcelJS : null;
+    if (!ExcelJSRef) {
+        const table = document.getElementById('statementMainTable');
+        if (!table) return;
+        const wb = XLSX.utils.table_to_book(table, { sheet: st.aitActive ? 'AIT Statement' : 'Abiana Statement' });
+        XLSX.writeFile(wb, fileName);
+        return;
+    }
+
+    const wb = new ExcelJSRef.Workbook();
+    wb.creator = 'Abiana Pro';
+    const sheetLabel = st.aitActive ? `AIT ${st.year}` : `${st.season} ${st.year}`;
+    const ws = wb.addWorksheet(sheetLabel, {
+        pageSetup: {
+            paperSize: 9,
+            orientation: 'landscape',
+            fitToPage: true,
+            fitToWidth: 1,
+            fitToHeight: 1
+        }
+    });
+
+    const FONT_NAME = 'Times New Roman';
+    const thinBlack = {
+        top: { style: 'thin', color: { argb: 'FF000000' } },
+        left: { style: 'thin', color: { argb: 'FF000000' } },
+        bottom: { style: 'thin', color: { argb: 'FF000000' } },
+        right: { style: 'thin', color: { argb: 'FF000000' } }
+    };
+
+    ws.columns = [
+        { width: 9 },
+        { width: 24 },
+        { width: 15 },
+        { width: 16 },
+        { width: 18 },
+        { width: 18 },
+        { width: 15 },
+        { width: 18 },
+        { width: 16 }
+    ];
+
+    // Row 1: Main BOR Title
+    ws.mergeCells('A1:I1');
+    const r1 = ws.getRow(1);
+    r1.getCell(1).value = st.mainTitle;
+    r1.getCell(1).font = { name: FONT_NAME, size: 13, bold: true, color: { argb: 'FF000000' } };
+    r1.getCell(1).alignment = { horizontal: 'center', vertical: 'middle' };
+    r1.height = 24;
+
+    // Row 2: Column Headers (#B4B4B4 gray fill, bold, centered wrapText)
+    const headers = [
+        'Sr. No',
+        st.col2Header,
+        'NET\nDEMAND',
+        'Previous\nRecovery',
+        st.rangeHeader,
+        st.todayHeader,
+        'Total',
+        '%\nRECOVERY\nAGAINST\nNET\nDEMAND',
+        'BALANCE'
+    ];
+    const hRow = ws.getRow(2);
+    headers.forEach((h, idx) => {
+        const cell = hRow.getCell(idx + 1);
+        cell.value = h;
+        cell.font = { name: FONT_NAME, size: 11, bold: true, color: { argb: 'FF000000' } };
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFB4B4B4' } };
+        cell.border = thinBlack;
+    });
+    hRow.height = 68;
+
+    // Data, Tehsil Total, and District/Grand Total Rows
+    st.rows.forEach((rObj, idx) => {
+        const r = ws.getRow(3 + idx);
+        const vals = [
+            rObj.srNo !== '' ? Number(rObj.srNo) : '',
+            rObj.label,
+            Number(rObj.demand || 0),
+            Number(rObj.prev || 0),
+            Number(rObj.range || 0),
+            Number(rObj.today || 0),
+            Number(rObj.total || 0),
+            Number(rObj.pct || 0),
+            Number(rObj.balance || 0)
+        ];
+
+        const isGrand = rObj.type === 'grand_total';
+        const isTehsil = rObj.type === 'tehsil_total';
+        const bgArgb = isGrand ? 'FFBFBFBF' : (isTehsil ? 'FFD9D9D9' : null);
+
+        vals.forEach((v, colZero) => {
+            const cIdx = colZero + 1;
+            const cell = r.getCell(cIdx);
+            cell.value = v;
+            cell.font = { name: FONT_NAME, size: 11, bold: isGrand || isTehsil, color: { argb: 'FF000000' } };
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+            cell.border = thinBlack;
+            if (bgArgb) {
+                cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgArgb } };
+            }
+            if (cIdx >= 3 && cIdx !== 8) {
+                cell.numFmt = '#,##0';
+            } else if (cIdx === 8) {
+                cell.numFmt = '0';
+            }
+        });
+        r.height = 22;
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    downloadBlobFile(blob, fileName);
+}
+
+// ==========================================================================
+// DAILY RECOVERY LEDGER MODAL
+// ==========================================================================
+function openDailyLedgerModal() {
+    const cSel = document.getElementById('ledgerCircleSelect');
+    const dtInp = document.getElementById('ledgerEntryDate');
+    const amtInp = document.getElementById('ledgerEntryAmount');
+    if (cSel) {
+        const circles = getUniqueCircles();
+        cSel.innerHTML = circles.map(c => `<option value="${escHtml(c)}">${escHtml(toUrduName(c))} (${escHtml(c)})</option>`).join('');
+        const activeRepCircle = document.getElementById('reportCircleSelect')?.value || '';
+        if (activeRepCircle && circles.includes(activeRepCircle)) {
+            cSel.value = activeRepCircle;
+        }
+    }
+    if (dtInp && !dtInp.value) dtInp.value = getActiveTodayDateKey();
+    if (amtInp) amtInp.value = '';
+    renderDailyLedgerTable();
+
+    const modalEl = document.getElementById('dailyLedgerModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+function renderDailyLedgerTable() {
+    const container = document.getElementById('dailyLedgerTableContainer');
+    const circle = document.getElementById('ledgerCircleSelect')?.value || '';
+    if (!container) return;
+
+    const year = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+    const season = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
+
+    if (!circle) {
+        container.innerHTML = `<div class="text-center py-3 text-muted small">کوئی ریونیو سرکل دستیاب نہیں ہے۔</div>`;
+        return;
+    }
+
+    const normC = normalizeEngKey(circle);
+    const lKey = makeLedgerKey(circle, year, season);
+    const dateAmtMap = {};
+
+    if (isAitMode()) {
+        const prefix = `${normC}___${year}___`;
+        Object.keys(dailyRecoveryLedger || {}).forEach(k => {
+            if (k.startsWith(prefix) && dailyRecoveryLedger[k]) {
+                Object.entries(dailyRecoveryLedger[k]).forEach(([dt, val]) => {
+                    dateAmtMap[dt] = (dateAmtMap[dt] || 0) + (Number(val) || 0);
+                });
+            }
+        });
+    } else if (dailyRecoveryLedger[lKey]) {
+        Object.entries(dailyRecoveryLedger[lKey]).forEach(([dt, val]) => {
+            dateAmtMap[dt] = Number(val) || 0;
+        });
+    }
+
+    const dates = Object.keys(dateAmtMap).sort((a, b) => b.localeCompare(a));
+    if (dates.length === 0) {
+        container.innerHTML = `<div class="text-center py-3 text-muted small fw-bold">اس سرکل (${escHtml(circle)}) کی کوئی تاریخ وار وصولی درج نہیں ہے — تمام موجودہ وصولی "Previous Recovery" شمار ہوگی۔ اوپر سے کسی بھی تاریخ کی وصولی محفوظ کریں۔</div>`;
+        return;
+    }
+
+    container.innerHTML = `
+        <table class="table table-bordered table-sm align-middle text-center small mb-0">
+            <thead class="table-success">
+                <tr>
+                    <th>#</th>
+                    <th>تاریخ (Date)</th>
+                    <th>وصولی رقم (Amount)</th>
+                    <th>ایکشن</th>
+                </tr>
+            </thead>
+            <tbody>
+                ${dates.map((dt, idx) => `
+                    <tr>
+                        <td class="fw-bold">${idx + 1}</td>
+                        <td dir="ltr" class="fw-bold">${escHtml(dt)} (${formatDottedDate(dt)})</td>
+                        <td class="fw-bold text-success">${Math.round(dateAmtMap[dt]).toLocaleString()}</td>
+                        <td>
+                            <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="window.deleteDailyLedgerEntry('${encodeAttrArg(lKey)}', '${encodeAttrArg(dt)}')">🗑️</button>
+                        </td>
+                    </tr>
+                `).join('')}
+            </tbody>
+        </table>
+    `;
+}
+
+function handleSaveManualLedgerEntry() {
+    const circle = (document.getElementById('ledgerCircleSelect')?.value || '').trim();
+    const dt = (document.getElementById('ledgerEntryDate')?.value || '').trim();
+    const amt = Math.max(0, Math.round(parseFloat(document.getElementById('ledgerEntryAmount')?.value || '0') || 0));
+    const year = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+    const season = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
+
+    if (!circle || !/^\d{4}-\d{2}-\d{2}$/.test(dt)) {
+        return alert("براہ کرم سرکل اور درست تاریخ منتخب کریں!");
+    }
+
+    const lKey = makeLedgerKey(circle, year, season);
+    if (!dailyRecoveryLedger[lKey] || typeof dailyRecoveryLedger[lKey] !== 'object') {
+        dailyRecoveryLedger[lKey] = {};
+    }
+    if (amt > 0) {
+        dailyRecoveryLedger[lKey][dt] = amt;
+    } else {
+        delete dailyRecoveryLedger[lKey][dt];
+    }
+
+    if (activeUid) saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger);
+    schedulePortalStateSync();
+    document.getElementById('ledgerEntryAmount').value = '';
+    renderDailyLedgerTable();
+
+    const scope = document.getElementById('wbReportScope')?.value || 'circle';
+    if ((scope === 'tehsil' || scope === 'district') && !document.getElementById('statementContainer')?.classList.contains('d-none')) {
+        handleGenerateStatement(scope);
+    }
+}
+
+window.deleteDailyLedgerEntry = (encKey, encDate) => {
+    const lKey = decodeURIComponent(encKey || '');
+    const dt = decodeURIComponent(encDate || '');
+    if (!dt) return;
+    if (dailyRecoveryLedger[lKey]) {
+        delete dailyRecoveryLedger[lKey][dt];
+    }
+    if (isAitMode()) {
+        const parts = lKey.split('___');
+        const prefix = `${parts[0]}___${parts[1]}___`;
+        Object.keys(dailyRecoveryLedger || {}).forEach(k => {
+            if (k.startsWith(prefix) && dailyRecoveryLedger[k]) {
+                delete dailyRecoveryLedger[k][dt];
+            }
+        });
+    }
+    if (activeUid) saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger);
+    schedulePortalStateSync();
+    renderDailyLedgerTable();
+    const scope = document.getElementById('wbReportScope')?.value || 'circle';
+    if ((scope === 'tehsil' || scope === 'district') && !document.getElementById('statementContainer')?.classList.contains('d-none')) {
+        handleGenerateStatement(scope);
+    }
+};
+
+// ==========================================================================
+// BULK EDIT DISTRICT / TEHSIL / REVENUE CIRCLE MODAL
+// ==========================================================================
+function openBulkHierarchyEditModal() {
+    const distSel = document.getElementById('bulkOrigDistrict');
+    if (!distSel) return;
+
+    const districts = getUniqueDistricts();
+    distSel.innerHTML = '<option value="all">تمام اضلاع (All)</option>' +
+        districts.map(d => `<option value="${escHtml(d)}">${escHtml(d)} (${escHtml(toUrduName(d))})</option>`).join('');
+
+    const curDist = document.getElementById('filterDistrict')?.value || 'all';
+    distSel.value = (curDist !== 'all' && districts.includes(curDist)) ? curDist : 'all';
+
+    onBulkOrigDistrictChange(true);
+
+    ['bulkNewDistrict', 'bulkNewDistrictUrdu', 'bulkNewTehsil', 'bulkNewTehsilUrdu', 'bulkNewCircle', 'bulkNewCircleUrdu'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+
+    const modalEl = document.getElementById('bulkEditHierarchyModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+function onBulkOrigDistrictChange(trySyncFilters = false) {
+    const dist = document.getElementById('bulkOrigDistrict')?.value || 'all';
+    const tehSel = document.getElementById('bulkOrigTehsil');
+    if (!tehSel) return;
+
+    const tehsils = getTehsilsForDistrict(dist);
+    tehSel.innerHTML = '<option value="all">تمام تحصیلیں (All)</option>' +
+        tehsils.map(t => `<option value="${escHtml(t)}">${escHtml(t)} (${escHtml(toUrduName(t))})</option>`).join('');
+
+    const curTeh = trySyncFilters ? (document.getElementById('filterTehsil')?.value || 'all') : 'all';
+    tehSel.value = (curTeh !== 'all' && tehsils.includes(curTeh)) ? curTeh : 'all';
+    onBulkOrigTehsilChange(trySyncFilters);
+}
+
+function onBulkOrigTehsilChange(trySyncFilters = false) {
+    const dist = document.getElementById('bulkOrigDistrict')?.value || 'all';
+    const teh = document.getElementById('bulkOrigTehsil')?.value || 'all';
+    const circSel = document.getElementById('bulkOrigCircle');
+    if (!circSel) return;
+
+    const circles = getCirclesForTehsil(dist, teh);
+    circSel.innerHTML = '<option value="all">تمام ریونیو سرکلز (All)</option>' +
+        circles.map(c => `<option value="${escHtml(c)}">${escHtml(c)} (${escHtml(toUrduName(c))})</option>`).join('');
+
+    const curCirc = trySyncFilters ? (document.getElementById('filterRevenueCircle')?.value || 'all') : 'all';
+    circSel.value = (curCirc !== 'all' && circles.includes(curCirc)) ? curCirc : 'all';
+    updateBulkHierarchyMatchBadge();
+}
+
+function getBulkMatchedMasterRecords() {
+    const dist = document.getElementById('bulkOrigDistrict')?.value || 'all';
+    const teh = document.getElementById('bulkOrigTehsil')?.value || 'all';
+    const circ = document.getElementById('bulkOrigCircle')?.value || 'all';
+    return masterMouzas.filter(m => {
+        if (!m) return false;
+        if (dist !== 'all' && (m.district || 'Muzaffargarh') !== dist) return false;
+        if (teh !== 'all' && (m.tehsil || 'Kot Adu') !== teh) return false;
+        if (circ !== 'all' && m.revenueCircle !== circ) return false;
+        return true;
+    });
+}
+
+function updateBulkHierarchyMatchBadge() {
+    const badge = document.getElementById('bulkMatchedMouzasCountBadge');
+    if (!badge) return;
+    const matched = getBulkMatchedMasterRecords();
+    const uniqueVillages = new Set(matched.map(m => `${normalizeEngKey(m.revenueCircle)}___${normalizeEngKey(m.village)}`)).size;
+    badge.innerText = `متاثر ہونے والے ریکارڈز: ${matched.length} (${uniqueVillages} موضع جات)`;
+}
+
+async function handleApplyBulkHierarchyEdit() {
+    const targets = getBulkMatchedMasterRecords();
+    if (targets.length === 0) {
+        return alert("منتخب فلٹر کے تحت کوئی ریکارڈ موجود نہیں ہے!");
+    }
+
+    const newDist = (document.getElementById('bulkNewDistrict')?.value || '').trim();
+    const newDistUrdu = (document.getElementById('bulkNewDistrictUrdu')?.value || '').trim();
+    const newTeh = (document.getElementById('bulkNewTehsil')?.value || '').trim();
+    const newTehUrdu = (document.getElementById('bulkNewTehsilUrdu')?.value || '').trim();
+    const newCirc = (document.getElementById('bulkNewCircle')?.value || '').trim();
+    const newCircUrdu = (document.getElementById('bulkNewCircleUrdu')?.value || '').trim();
+
+    if (!newDist && !newDistUrdu && !newTeh && !newTehUrdu && !newCirc && !newCircUrdu) {
+        return alert("براہ کرم کم از کم ایک نیا نام (انگریزی یا اردو) درج کریں!");
+    }
+
+    const editMode = activeWbMode;
+    const oldToNewCircleMap = new Map();
+    const oldCircleKeysSet = new Set();
+    const firestoreChanges = [];
+
+    targets.forEach(rec => {
+        const oldDocId = getMasterDocId(rec, editMode);
+        const oldCircle = rec.revenueCircle;
+        if (oldCircle) oldCircleKeysSet.add(normalizeEngKey(oldCircle));
+
+        if (newDist) rec.district = newDist;
+        if (newDistUrdu) {
+            rec.districtUrdu = newDistUrdu;
+            urduOverrides[String(rec.district || '').trim().toLowerCase()] = newDistUrdu;
+        }
+        if (newTeh) rec.tehsil = newTeh;
+        if (newTehUrdu) {
+            rec.tehsilUrdu = newTehUrdu;
+            urduOverrides[String(rec.tehsil || '').trim().toLowerCase()] = newTehUrdu;
+        }
+        if (newCirc) {
+            if (oldCircle && normalizeEngKey(oldCircle) !== normalizeEngKey(newCirc)) {
+                oldToNewCircleMap.set(normalizeEngKey(oldCircle), { oldCircle, newCircle: newCirc });
+            }
+            rec.revenueCircle = newCirc;
+        }
+        if (newCircUrdu) {
+            rec.revenueCircleUrdu = newCircUrdu;
+            urduOverrides[String(rec.revenueCircle || '').trim().toLowerCase()] = newCircUrdu;
+        }
+        rec.recoveryMode = editMode;
+        const newDocId = getMasterDocId(rec, editMode);
+        firestoreChanges.push({ rec, oldDocId, newDocId });
+    });
+
+    // Propagate Revenue Circle rename to Patwar Circles, Mappings, AIT Taxpayers, Remissions & Ledger
+    const modifiedCirclesToSave = [];
+    const modifiedMappingsToSave = [];
+
+    if (oldToNewCircleMap.size > 0) {
+        patwarCircles.forEach(c => {
+            const mapped = oldToNewCircleMap.get(normalizeEngKey(c.revenueCircle));
+            if (mapped) {
+                c.revenueCircle = mapped.newCircle;
+                modifiedCirclesToSave.push(c);
+            }
+        });
+        patwarMappings.forEach(map => {
+            const mapped = oldToNewCircleMap.get(normalizeEngKey(map.revenueCircle));
+            if (mapped) {
+                map.revenueCircle = mapped.newCircle;
+                modifiedMappingsToSave.push(map);
+            }
+        });
+
+        let aitTouched = false;
+        aitTaxpayers.forEach(p => {
+            const mc = p?.matchedCircle ? oldToNewCircleMap.get(normalizeEngKey(p.matchedCircle)) : null;
+            if (mc) {
+                p.matchedCircle = mc.newCircle;
+                if (newCircUrdu) p.circle = newCircUrdu;
+                aitTouched = true;
+            }
+        });
+        if (aitTouched) {
+            await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
+        }
+
+        // Migrate reportRemissions and dailyRecoveryLedger keys for renamed circles
+        oldToNewCircleMap.forEach(({ newCircle }, oldNormC) => {
+            const newNormC = normalizeEngKey(newCircle);
+            Object.keys(reportRemissions || {}).forEach(k => {
+                if (k.startsWith(`${oldNormC}___`)) {
+                    const nk = `${newNormC}___${k.slice(oldNormC.length + 3)}`;
+                    reportRemissions[nk] = (Number(reportRemissions[nk]) || 0) + (Number(reportRemissions[k]) || 0);
+                    delete reportRemissions[k];
+                }
+            });
+            Object.keys(dailyRecoveryLedger || {}).forEach(k => {
+                if (k.startsWith(`${oldNormC}___`)) {
+                    const nk = `${newNormC}___${k.slice(oldNormC.length + 3)}`;
+                    if (!dailyRecoveryLedger[nk]) dailyRecoveryLedger[nk] = {};
+                    Object.entries(dailyRecoveryLedger[k] || {}).forEach(([dt, amt]) => {
+                        dailyRecoveryLedger[nk][dt] = (Number(dailyRecoveryLedger[nk][dt]) || 0) + (Number(amt) || 0);
+                    });
+                    delete dailyRecoveryLedger[k];
+                }
+            });
+        });
+    }
+
+    if (activeUid) {
+        saveUserCache(activeUid, 'master_mouzas', masterMouzas, editMode);
+        saveUserCache(activeUid, 'urdu_overrides', urduOverrides, editMode);
+        saveUserCache(activeUid, 'patwar_circles', patwarCircles, editMode);
+        saveUserCache(activeUid, 'patwari_assignments', patwarMappings, editMode);
+        saveUserCache(activeUid, 'report_remissions', reportRemissions, editMode);
+        saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, editMode);
+    }
+
+    if (currentUser) {
+        const uid = currentUser.uid;
+        setCloudStatus("Saving... 🟡");
+        try {
+            const oldIdsToDelete = Array.from(new Set(
+                firestoreChanges.filter(ch => ch.oldDocId !== ch.newDocId).map(ch => ch.oldDocId)
+            ));
+            for (let i = 0; i < oldIdsToDelete.length; i += 300) {
+                const batch = writeBatch(db);
+                oldIdsToDelete.slice(i, i + 300).forEach(docId => {
+                    batch.delete(doc(db, "users", uid, "master_mouzas", docId));
+                });
+                await batch.commit();
+            }
+            for (let i = 0; i < firestoreChanges.length; i += 300) {
+                const batch = writeBatch(db);
+                firestoreChanges.slice(i, i + 300).forEach(ch => {
+                    batch.set(doc(db, "users", uid, "master_mouzas", ch.newDocId), {
+                        ...ch.rec,
+                        recoveryMode: editMode,
+                        userId: uid,
+                        updatedAt: new Date().toISOString()
+                    });
+                });
+                await batch.commit();
+            }
+            for (const c of modifiedCirclesToSave) {
+                await savePatwarCircleToCloud(c, editMode);
+            }
+            for (const map of modifiedMappingsToSave) {
+                await savePatwarMappingToCloud(map, editMode);
+            }
+            await syncUserBackupToCloud(editMode);
+        } catch (err) {
+            console.warn("Bulk hierarchy update cloud sync warning:", err);
+        }
+        setCloudStatus("Cloud Synced 🟢");
+    }
+
+    const modalEl = document.getElementById('bulkEditHierarchyModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getInstance(modalEl)?.hide();
+    }
+
+    refreshAllUI();
+    alert(`✅ ${targets.length} ریکارڈز کامیابی سے اپڈیٹ ہو گئے!`);
+}
 
 
 

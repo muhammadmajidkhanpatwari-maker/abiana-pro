@@ -697,8 +697,10 @@ html.auth-logged-out #wbAuthSection {
         background: #e9ecef !important;
         color: black !important;
     }
-    #mainTable th:nth-child(4),
-    #mainTable td:nth-child(4),
+    #mainTable th:nth-child(5),
+    #mainTable td:nth-child(5),
+    #mainTable th.col-psid,
+    #mainTable td.col-psid,
     #mAppSection .table-wrapper th:nth-child(4),
     #mAppSection .table-wrapper td:nth-child(4) {
         white-space: nowrap !important;
@@ -709,9 +711,17 @@ html.auth-logged-out #wbAuthSection {
         padding: 1px 6px !important;
         font-size: 7pt !important;
     }
-    /* Official Recovery Report 1-Page A4 Print Fit */
+    /* Official Recovery Report & BOR Statement 1-Page A4 Print Fit */
+    .official-report-card.d-none,
+    #reportContainer.d-none,
+    #statementContainer.d-none,
+    body.printing-statement #reportContainer,
+    body.printing-circle-report #statementContainer {
+        display: none !important;
+    }
     .official-report-card,
-    #reportContainer {
+    #reportContainer,
+    #statementContainer {
         border: none !important;
         box-shadow: none !important;
         padding: 0 !important;
@@ -945,7 +955,9 @@ body.patwari-lang-urdu #mLangFilter,
 }
 
 /* Keep digits & 17-digit PSID crisp even inside Jameel Noori Urdu mode */
-.patwari-compact-table td:nth-child(4) {
+#mTable.patwari-compact-table td:nth-child(4),
+#mainTable.patwari-compact-table td:nth-child(5),
+.patwari-compact-table td.col-psid {
     font-family: 'Segoe UI', Roboto, monospace, sans-serif !important;
     direction: ltr;
     unicode-bidi: isolate;
@@ -975,16 +987,19 @@ body.patwari-lang-urdu #mLangFilter,
     font-size: 0.92rem !important;
     line-height: 1.5;
 }
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(4),
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(5),
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(6),
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(7) {
+.rtl-table-mode.patwari-compact-table tbody td.col-psid,
+.rtl-table-mode.patwari-compact-table tbody td.col-khata,
+.rtl-table-mode.patwari-compact-table tbody td.col-within,
+.rtl-table-mode.patwari-compact-table tbody td.col-after,
+#mTable.rtl-table-mode.patwari-compact-table tbody td:nth-child(4),
+#mTable.rtl-table-mode.patwari-compact-table tbody td:nth-child(5),
+#mTable.rtl-table-mode.patwari-compact-table tbody td:nth-child(6) {
     font-family: 'Segoe UI', Roboto, Arial, sans-serif !important;
     font-size: 0.8rem !important;
     line-height: 1.25;
 }
 
-/* Patwari Compact 10-Column Table (tight spacing, zero wide gaps, all columns visible front & fixed) */
+/* Patwari Compact 11-Column Table (tight spacing, zero wide gaps, all columns visible front & fixed) */
 .patwari-compact-table {
     width: 100%;
     table-layout: auto;
@@ -1016,7 +1031,8 @@ body.patwari-lang-urdu #mLangFilter,
     border-inline-end: 1px solid rgba(15, 23, 42, 0.09);
 }
 .patwari-compact-table tbody td:nth-child(2),
-.patwari-compact-table tbody td:nth-child(3) {
+.patwari-compact-table tbody td:nth-child(3),
+.patwari-compact-table tbody td.col-qaum {
     text-align: center;
     word-break: break-word;
     overflow-wrap: anywhere;
@@ -1027,16 +1043,21 @@ body.patwari-lang-urdu #mLangFilter,
     padding-left: 2px !important;
     padding-right: 2px !important;
 }
-.patwari-compact-table td:nth-child(4) {
+#mTable.patwari-compact-table td:nth-child(4),
+#mainTable.patwari-compact-table td:nth-child(5),
+.patwari-compact-table td.col-psid {
     font-size: 0.72rem !important;
     white-space: nowrap;
 }
-.patwari-compact-table th:nth-child(8),
-.patwari-compact-table td:nth-child(8) {
+#mainTable.patwari-compact-table th:nth-child(9),
+#mainTable.patwari-compact-table td:nth-child(9),
+.patwari-compact-table th.col-area,
+.patwari-compact-table td.col-area {
     white-space: normal;
     font-size: 0.75rem !important;
 }
-.rtl-table-mode.patwari-compact-table td:nth-child(8) {
+#mainTable.rtl-table-mode.patwari-compact-table td:nth-child(9),
+.rtl-table-mode.patwari-compact-table td.col-area {
     font-size: 0.84rem !important;
     line-height: 1.38;
 }
@@ -1237,4 +1258,63 @@ body.patwari-lang-urdu #mLangFilter,
         page-break-after: avoid;
     }
 }
+
+/* BOR English Tehsil & District Statements */
+#statementContainer,
+.bor-statement-table {
+    font-family: 'Times New Roman', Georgia, serif !important;
+    direction: ltr !important;
+    text-align: center;
+}
+.bor-statement-table thead th {
+    position: static !important;
+    background-color: #b4b4b4 !important;
+    color: #000000 !important;
+    font-weight: 700 !important;
+    font-size: 0.86rem !important;
+    line-height: 1.25 !important;
+    vertical-align: middle !important;
+    border: 1px solid #222 !important;
+    padding: 7px 6px !important;
+    white-space: pre-line !important;
+}
+.bor-statement-table tbody td {
+    font-size: 0.88rem !important;
+    color: #000000 !important;
+    border: 1px solid #333 !important;
+    padding: 6px 8px !important;
+    vertical-align: middle !important;
+}
+.bor-statement-table tr.stmt-tehsil-total td {
+    background-color: #d9d9d9 !important;
+    font-weight: 700 !important;
+}
+.bor-statement-table tfoot tr.stmt-grand-total td {
+    background-color: #bfbfbf !important;
+    font-weight: 700 !important;
+    color: #000000 !important;
+    border: 1.5px solid #000 !important;
+}
+@media print {
+    .bor-statement-table thead th,
+    .bor-statement-table tbody td,
+    .bor-statement-table tfoot td {
+        padding: 4px 5px !important;
+        font-size: 8.5pt !important;
+        border: 1px solid #000 !important;
+        color: #000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+    .bor-statement-table thead th {
+        background-color: #b4b4b4 !important;
+    }
+    .bor-statement-table tr.stmt-tehsil-total td {
+        background-color: #d9d9d9 !important;
+    }
+    .bor-statement-table tfoot tr.stmt-grand-total td {
+        background-color: #bfbfbf !important;
+    }
+}
+
 

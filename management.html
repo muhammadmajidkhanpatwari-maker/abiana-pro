@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=6.0">
+    <link rel="stylesheet" href="css/style.css?v=6.7">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -18,14 +18,28 @@
             var todayKey = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
             var isLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
             var loginDate = localStorage.getItem('abiana_login_date');
+            var lastActivityTs = Number(localStorage.getItem('abiana_last_activity_ts') || '0');
+            var INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
             if (isLoggedIn && loginDate && loginDate !== todayKey) {
                 localStorage.removeItem('abiana_logged_in');
                 localStorage.removeItem('abiana_user_email');
                 localStorage.removeItem('abiana_user_role');
                 localStorage.removeItem('abiana_user_uid');
                 localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
                 localStorage.setItem('abiana_daily_signout_notice', '1');
                 isLoggedIn = false;
+            } else if (isLoggedIn && lastActivityTs > 0 && (Date.now() - lastActivityTs) >= INACTIVITY_LIMIT_MS) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
+                localStorage.setItem('abiana_inactivity_signout_notice', '1');
+                isLoggedIn = false;
+            } else if (isLoggedIn && (!lastActivityTs || lastActivityTs <= 0)) {
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
             }
             var role = localStorage.getItem('abiana_user_role') || 'patwari';
             if (!isLoggedIn) {
@@ -632,6 +646,10 @@
                     <input type="text" id="newFather" class="form-control" placeholder="مثال: علی محمد">
                 </div>
                 <div class="mb-2">
+                    <label class="form-label small fw-bold">قوم / Qaum</label>
+                    <input type="text" id="newQaum" class="form-control" placeholder="مثال: گٹ / جٹ / چانڈیہ">
+                </div>
+                <div class="mb-2">
                     <label class="form-label small fw-bold">PSID نمبر</label>
                     <input type="text" id="newPsid" class="form-control" placeholder="17 ہندسوں کا PSID">
                 </div>
@@ -670,6 +688,10 @@
                 <div class="mb-2">
                     <label class="form-label small fw-bold">ولدیت / Father Name</label>
                     <input type="text" id="editConsumerFather" class="form-control">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold">قوم / Qaum</label>
+                    <input type="text" id="editConsumerQaum" class="form-control">
                 </div>
                 <div class="mb-2">
                     <label class="form-label small fw-bold">PSID نمبر</label>
@@ -744,7 +766,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Management Controller Module (Unified Static App Script) -->
-<script type="module" src="js/app.js?v=6.6"></script>
+<script type="module" src="js/app.js?v=6.7"></script>
 
 </body>
 </html>

@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="css/style.css?v=6.6" rel="stylesheet">
+    <link href="css/style.css?v=6.7" rel="stylesheet">
 
     <!-- Fast Local Session Hydration -->
     <script>
@@ -20,14 +20,28 @@
             var todayKey = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
             var isLogged = localStorage.getItem('abiana_logged_in') === 'true';
             var loginDate = localStorage.getItem('abiana_login_date');
+            var lastActivityTs = Number(localStorage.getItem('abiana_last_activity_ts') || '0');
+            var INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
             if (isLogged && loginDate && loginDate !== todayKey) {
                 localStorage.removeItem('abiana_logged_in');
                 localStorage.removeItem('abiana_user_email');
                 localStorage.removeItem('abiana_user_role');
                 localStorage.removeItem('abiana_user_uid');
                 localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
                 localStorage.setItem('abiana_daily_signout_notice', '1');
                 isLogged = false;
+            } else if (isLogged && lastActivityTs > 0 && (Date.now() - lastActivityTs) >= INACTIVITY_LIMIT_MS) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
+                localStorage.setItem('abiana_inactivity_signout_notice', '1');
+                isLogged = false;
+            } else if (isLogged && (!lastActivityTs || lastActivityTs <= 0)) {
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
             }
             var role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
 
@@ -325,6 +339,9 @@
                             <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
                         </div>
                         <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnOpenBulkHierarchyEdit" title="ضلع، تحصیل یا ریونیو سرکل کا نام ایک ساتھ تمام متعلقہ مواضعات کے لیے تبدیل کریں">
+                            ✏️ ضلع / تحصیل / سرکل ایڈٹ کریں
+                        </button>
                         <button type="button" class="btn btn-outline-danger btn-sm fw-bold d-none" id="btnDeleteSelectedMasterCircle" title="منتخب ریونیو سرکل اور اس کے تمام موضع جات حذف کریں">
                             🗑️ سرکل حذف کریں
                         </button>
@@ -534,17 +551,17 @@
                     </div>
                 </div>
                 <div class="row g-2 align-items-end">
-                    <div class="col-md-5">
+                    <div class="col-md-5 d-none" id="aitTaxpayerUploadInputCol">
                         <label id="aitUploadFileLabel" class="form-label small fw-bold mb-1">📥 AIT افراد کی ایکسل فائل منتخب کریں:</label>
                         <input type="file" id="aitTaxpayerExcelInput" class="form-control form-control-sm border-success" multiple accept=".xlsx, .xls, .csv">
                     </div>
-                    <div class="col-md-3">
-                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold py-1" id="btnUploadAitTaxpayers">
+                    <div class="col-md-6" id="aitTaxpayerUploadBtnCol">
+                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold py-2" id="btnUploadAitTaxpayers">
                             ⚡ AIT ایکسل اپلوڈ کریں
                         </button>
                     </div>
-                    <div class="col-md-4">
-                        <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold py-1" id="btnOpenAddAitPerson">
+                    <div class="col-md-6" id="aitTaxpayerAddManualBtnCol">
+                        <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold py-2" id="btnOpenAddAitPerson">
                             ➕ مینوئل بندہ شامل کریں (Add Manual)
                         </button>
                     </div>
@@ -622,6 +639,63 @@
                         <button type="button" class="btn btn-primary w-100 fw-bold py-2 shadow-sm" id="btnGenerateReport">
                             🚀 رپورٹ تیار کریں
                         </button>
+                    </div>
+                </div>
+
+                <!-- Report Scope (Circle / Tehsil Statement / District Statement) & Date Range -->
+                <div class="p-2 mt-3 bg-light rounded border">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">📊 رپورٹ کی قسم (Report Type):</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="wbReportScope">
+                                <option value="circle" selected>قانونگوئی / پٹوار سرکل رپورٹ (Urdu)</option>
+                                <option value="tehsil">تحصیل اسٹیٹمنٹ (Tehsil Statement)</option>
+                                <option value="district">ضلعی اسٹیٹمنٹ (District Statement)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-none" id="repDistrictFilterCol">
+                            <label class="form-label small fw-bold mb-1">ضلع (District):</label>
+                            <select class="form-select form-select-sm fw-bold" id="repStatementDistrictSelect">
+                                <option value="all">تمام اضلاع (All)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-none" id="repTehsilFilterCol">
+                            <label class="form-label small fw-bold mb-1">تحصیل (Tehsil):</label>
+                            <select class="form-select form-select-sm fw-bold" id="repStatementTehsilSelect">
+                                <option value="all">تمام تحصیلیں (All)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">📅 تاریخ از (From Date):</label>
+                            <input type="date" class="form-control form-control-sm fw-bold" id="repFromDate">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">📅 تاریخ تا (To Date):</label>
+                            <input type="date" class="form-control form-control-sm fw-bold" id="repToDate">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">📅 آج کی تاریخ (Today):</label>
+                            <input type="date" class="form-control form-control-sm fw-bold" id="repTodayDate">
+                        </div>
+                        <div class="col-md-3 d-flex gap-1 align-items-end flex-wrap">
+                            <button type="button" class="btn btn-outline-success btn-sm fw-bold flex-fill" id="btnGenerateTehsilStatement" title="تحصیل اسٹیٹمنٹ تیار کریں">
+                                🏛️ تحصیل رپورٹ
+                            </button>
+                            <button type="button" class="btn btn-outline-dark btn-sm fw-bold flex-fill" id="btnGenerateDistrictStatement" title="ضلعی اسٹیٹمنٹ تیار کریں">
+                                🗺️ ضلعی رپورٹ
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm fw-bold" id="btnOpenDailyLedgerModal" title="روزانہ وصولی لیجر اور پرانی وصولی دیکھیں / تبدیل کریں">
+                                📅 لیجر
+                            </button>
+                        </div>
+                    </div>
+                    <div class="row g-2 mt-1 d-none" id="repStatementTitleRow">
+                        <div class="col-md-12">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text fw-bold bg-white">اسٹیٹمنٹ ہیڈنگ (Heading):</span>
+                                <input type="text" dir="ltr" class="form-control fw-bold" id="repStatementTitleInput" placeholder="Auto BOR Heading (e.g. AIT LAND BASE (PREVIOUS) LIST PROVIDED BY BOR YEAR 2025-26 AND 2027)">
+                            </div>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -711,16 +785,47 @@
                     </table>
                 </div>
 
-                <!-- Report Action Buttons (Print & Excel) -->
-                <div class="d-flex justify-content-center gap-3 mt-4 no-print">
+                <!-- Report Action Buttons (Print, Open Full Page & Excel) -->
+                <div class="d-flex flex-wrap justify-content-center gap-3 mt-4 no-print">
                     <button class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="btnPrintReport">
                         🖨️ پرنٹ رپورٹ (1-Page A4 Print)
+                    </button>
+                    <button class="btn btn-info text-white fw-bold px-4 py-2 shadow-sm" id="btnOpenFullPageReport">
+                        🖥️ بڑا پیج کھولیں (Open Full Page)
                     </button>
                     <button class="btn btn-primary fw-bold px-4 py-2 shadow-sm" id="btnExportReportExcel">
                         📊 ایکسل ڈاؤنلوڈ (Export Excel)
                     </button>
                 </div>
 
+            </div>
+
+            <!-- Tehsil & District Official BOR Statement Container (English Times New Roman) -->
+            <div id="statementContainer" class="official-report-card p-4 shadow-sm mb-4 d-none" dir="ltr">
+                <div class="text-center pb-2 mb-3 border-bottom border-2 border-dark">
+                    <h4 class="fw-bold text-dark mb-1" id="stmtMainTitle" style="font-family: 'Times New Roman', serif;">STATEMENT REGARDING RECOVERY</h4>
+                    <div class="small fw-semibold text-muted" id="stmtSubTitle" style="font-family: 'Times New Roman', serif;">-</div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle text-center mb-3 border-dark bor-statement-table" id="statementMainTable">
+                        <thead id="statementTableHead"></thead>
+                        <tbody id="statementTableBody"></tbody>
+                        <tfoot id="statementTableFoot"></tfoot>
+                    </table>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-center gap-3 mt-3 no-print" dir="rtl">
+                    <button class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="btnPrintStatement">
+                        🖨️ پرنٹ اسٹیٹمنٹ (1-Page A4 Print)
+                    </button>
+                    <button class="btn btn-info text-white fw-bold px-4 py-2 shadow-sm" id="btnOpenFullPageStatement">
+                        🖥️ بڑا پیج کھولیں (Open Full Page)
+                    </button>
+                    <button class="btn btn-primary fw-bold px-4 py-2 shadow-sm" id="btnExportStatementExcel">
+                        📊 ایکسل ڈاؤنلوڈ (BOR Styled Excel)
+                    </button>
+                </div>
             </div>
 
         </div>
@@ -1365,12 +1470,122 @@
 <!-- Dedicated Printable Container for Persons Lists Only -->
 <div id="aitPersonsPrintSheet"></div>
 
+<!-- ================================================================= -->
+<!-- BULK EDIT DISTRICT / TEHSIL / REVENUE CIRCLE MODAL                -->
+<!-- ================================================================= -->
+<div class="modal fade" id="bulkEditHierarchyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ ضلع، تحصیل اور ریونیو سرکل ایک ساتھ ایڈٹ کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info py-2 small mb-3">
+                    کسی ایک ضلع، تحصیل یا ریونیو سرکل کو منتخب کریں اور اس کے نئے انگریزی / اردو نام درج کریں — تمام متعلقہ موضع جات، پٹوار سرکلز اور AIT فہرست خودکار اپڈیٹ ہو جائیں گے۔
+                </div>
+                <form id="bulkEditHierarchyForm">
+                    <div class="row g-2 mb-3 p-2 bg-light rounded border">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">موجودہ ضلع (Filter District):</label>
+                            <select class="form-select form-select-sm fw-bold" id="bulkOrigDistrict"></select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">موجودہ تحصیل (Filter Tehsil):</label>
+                            <select class="form-select form-select-sm fw-bold" id="bulkOrigTehsil"></select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">موجودہ ریونیو سرکل (Filter Circle):</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="bulkOrigCircle"></select>
+                        </div>
+                        <div class="col-12">
+                            <span class="badge bg-primary" id="bulkMatchedMouzasCountBadge">متاثر ہونے والے ریکارڈز: 0</span>
+                        </div>
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا نام ضلع (District English - خالی چھوڑیں اگر نہ بدلنا ہو):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="bulkNewDistrict" placeholder="e.g. Muzaffargarh / Kot Addu">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا اردو نام ضلع (District Urdu):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="bulkNewDistrictUrdu" placeholder="مثال: مظفر گڑھ / کوٹ ادو">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا نام تحصیل (Tehsil English - خالی چھوڑیں اگر نہ بدلنا ہو):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="bulkNewTehsil" placeholder="e.g. Kot Addu">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا اردو نام تحصیل (Tehsil Urdu):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="bulkNewTehsilUrdu" placeholder="مثال: کوٹ ادو">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا نام ریونیو سرکل (Circle English - خالی چھوڑیں اگر نہ بدلنا ہو):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="bulkNewCircle" placeholder="e.g. Kot Addu-I">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا اردو نام ریونیو سرکل (Circle Urdu):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="bulkNewCircleUrdu" placeholder="مثال: کوٹ ادو اول">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                <button type="button" class="btn btn-primary fw-bold px-4" id="btnApplyBulkHierarchyEdit">💾 تمام منتخب ریکارڈز اپڈیٹ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- DAILY RECOVERY LEDGER & PREVIOUS BASELINE MODAL                   -->
+<!-- ================================================================= -->
+<div class="modal fade" id="dailyLedgerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title fw-bold">📅 روزانہ وصولی لیجر و سابقہ وصولی (Daily Recovery Ledger)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info py-2 small mb-3">
+                    جب بھی آپ روزانہ ایکسل اپڈیٹ کرتے ہیں یا اسٹیٹس Paid کرتے ہیں تو وصولی کی رقم خودکار آج کی تاریخ میں درج ہو جاتی ہے۔ یہاں سے آپ کسی بھی تاریخ کی وصولی شامل یا درست کر سکتے ہیں۔
+                </div>
+                <div class="row g-2 align-items-end mb-3 p-2 bg-light rounded border">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">ریونیو سرکل:</label>
+                        <select class="form-select form-select-sm fw-bold" id="ledgerCircleSelect"></select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">تاریخ (Date):</label>
+                        <input type="date" class="form-control form-control-sm fw-bold" id="ledgerEntryDate">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">وصولی رقم (Amount):</label>
+                        <input type="number" min="0" step="1" dir="ltr" class="form-control form-control-sm fw-bold" id="ledgerEntryAmount" placeholder="0">
+                    </div>
+                    <div class="col-md-2">
+                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold" id="btnSaveLedgerEntry">💾 محفوظ</button>
+                    </div>
+                </div>
+                <div id="dailyLedgerTableContainer" class="table-responsive"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Essential External Libraries (CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=8.4"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=8.5"></script>
 
 </body>
 </html>

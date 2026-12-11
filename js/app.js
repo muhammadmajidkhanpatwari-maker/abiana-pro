@@ -186,6 +186,7 @@ function sanitizeBillForStorage(bill) {
         khata: String(bill.khata || 'N/A').trim(),
         name: String(bill.name || 'N/A').trim(),
         father: String(bill.father || 'N/A').trim(),
+        qaum: String(bill.qaum || '').trim(),
         amount: String(bill.amount || '0').trim(),
         late: String(bill.late || '0').trim(),
         area: String(bill.area || '').trim(),
@@ -311,10 +312,68 @@ const URDU_WORD_DICTIONARY = {
     'khadija': 'خدیجہ', 'aisha': 'عائشہ', 'zainab': 'زینب', 'sakina': 'سکینہ', 'sughra': 'صغریٰ',
     'kulsom': 'کلثوم', 'kalsoom': 'کلثوم', 'nasreen': 'نسرین', 'parveen': 'پروین', 'shamim': 'شمیم',
     'wife': 'زوجہ', 'daughter': 'دختر', 'son': 'ولد', 'widow': 'بیوہ', 'of': '', 'etc': 'وغیرہ',
-    'sipra': 'سپرا', 'chandia': 'چانڈیہ', 'chandi': 'چانڈیہ', 'noon': 'نون', 'non': 'نون',
-    'ranujh': 'رانوجھ', 'hanjra': 'ہنجرا', 'machi': 'ماچھی', 'kharl': 'کھرل', 'pitafi': 'پتافی',
-    'patafi': 'پتافی', 'ghallu': 'گھلو', 'esran': 'اسران', 'sohla': 'سوہلہ', 'verar': 'ویرڑ',
-    'bakhar': 'بکھر', 'ghaskori': 'گھسکوڑی', 'saoMan': 'ساؤمن', 'saoman': 'ساؤمن', 'gut': 'گٹ', 'angr': 'انگر'
+    'sipra': 'سپرا', 'chandia': 'چانڈیہ', 'chandi': 'چانڈیہ', 'chandio': 'چانڈیہ', 'noon': 'نون', 'non': 'نون',
+    'ranujh': 'رانوجھ', 'ranujha': 'رانوجھا', 'hanjra': 'ہنجرا', 'machi': 'ماچھی', 'machhi': 'ماچھی', 'kharl': 'کھرل', 'kharal': 'کھرل',
+    'pitafi': 'پتافی', 'patafi': 'پتافی', 'ghallu': 'گھلو', 'esran': 'اسران', 'sohla': 'سوہلہ', 'verar': 'ویرڑ',
+    'bakhar': 'بکھر', 'ghaskori': 'گھسکوڑی', 'gishkori': 'گشکوڑی', 'gishkauri': 'گشکوڑی', 'saoman': 'ساؤمن', 'gut': 'گٹ', 'angr': 'انگر',
+    // Extended Punjab & Saraiki castes (قومیں), surnames & honorifics
+    'awan': 'اعوان', 'jatt': 'جٹ', 'jat': 'جٹ', 'jutt': 'جٹ', 'arain': 'آرائیں', 'gujjar': 'گجر', 'gujar': 'گجر',
+    'rajput': 'راجپوت', 'rajpoot': 'راجپوت', 'bhatti': 'بھٹی', 'qureshi': 'قریشی', 'quraishi': 'قریشی', 'hashmi': 'ہاشمی', 'hashemi': 'ہاشمی',
+    'gill': 'گل', 'sidhu': 'سدھو', 'sandhu': 'سندھو', 'warraich': 'وڑائچ', 'cheema': 'چیمہ', 'chattha': 'چٹھہ', 'chatha': 'چٹھہ',
+    'tarar': 'تارڑ', 'gondal': 'گوندل', 'ranjha': 'رانجھا', 'kalyar': 'کلیار', 'sial': 'سیال', 'syal': 'سیال', 'siyal': 'سیال',
+    'langah': 'لنگاہ', 'joya': 'جوئیہ', 'wattoo': 'وٹو', 'bhutta': 'بھٹہ', 'khokhar': 'کھوکھر', 'khakwani': 'خاکوانی',
+    'tareen': 'ترین', 'niazi': 'نیازی', 'pathan': 'پٹھان', 'baloch': 'بلوچ', 'balouch': 'بلوچ', 'rind': 'رند',
+    'leghari': 'لغاری', 'laghari': 'لغاری', 'mazari': 'مزاری', 'buzdar': 'بزدار', 'bozdar': 'بزدار', 'khosa': 'کھوسہ',
+    'lond': 'لوند', 'lund': 'لوند', 'qaisrani': 'قیصرانی', 'qasirani': 'قیصرانی', 'marri': 'مری', 'bugti': 'بگٹی',
+    'lashari': 'لاشارى', 'gabol': 'گبول', 'korai': 'کورائی', 'gopang': 'گوپانگ', 'mastoi': 'مستوئی', 'jatoi': 'جتوئی',
+    'talpur': 'تالپور', 'channar': 'چنڑ', 'chanar': 'چنڑ', 'mahar': 'مہر', 'mahr': 'مہر', 'mehr': 'مہر', 'mehar': 'مہر',
+    'abbasi': 'عباسی', 'ansari': 'انصاری', 'sheikh': 'شیخ', 'shaikh': 'شیخ', 'mughal': 'مغل', 'mirza': 'مرزا',
+    'baig': 'بیگ', 'chughtai': 'چغتائی', 'kamboh': 'کمبوہ', 'meo': 'میو', 'kashmiri': 'کشمیری', 'butt': 'بٹ',
+    'dar': 'ڈار', 'lone': 'لون', 'wani': 'وانی', 'mir': 'میر', 'qazi': 'قاضی', 'kazi': 'قاضی', 'mufti': 'مفتی',
+    'pirzada': 'پیرزادہ', 'makhdoom': 'مخدوم', 'gilani': 'گیلانی', 'gillani': 'گیلانی', 'bokhari': 'بخاری', 'bukhari': 'بخاری',
+    'naqvi': 'نقوی', 'kazmi': 'کاظمی', 'zaidi': 'زیدی', 'jafri': 'جعفری', 'rizvi': 'رضوی', 'gardezi': 'گردیزی', 'gardazi': 'گردیزی',
+    'chishti': 'چشتی', 'farooqi': 'فاروقی', 'siddiqui': 'صدیقی', 'usmani': 'عثمانی', 'alvi': 'علوی', 'dogar': 'ڈوگر',
+    'lodhi': 'لودھی', 'yousafzai': 'یوسفزئی', 'afridi': 'آفریدی', 'khattak': 'خٹک', 'bangash': 'بنگش', 'waziri': 'وزیری',
+    'durrani': 'درانی', 'panwar': 'پنوار', 'solangi': 'سولنگی', 'mallah': 'ملاح', 'mohana': 'مہاݨہ', 'bhutto': 'بھٹو',
+    'jamali': 'جمالی', 'mengal': 'مینگل', 'chohan': 'چوہان', 'chauhan': 'چوہان', 'rathore': 'راٹھور', 'sahu': 'ساہو',
+    'dhillon': 'ڈھلوں', 'bajwa': 'باجوہ', 'ghuman': 'گھمن', 'virk': 'ورک', 'randhawa': 'رندھاوا', 'tiwana': 'ٹوانہ',
+    'dahar': 'ڈاہر', 'lali': 'لالی', 'khichi': 'کھچی', 'daultana': 'دولتانہ', 'sargana': 'سرگانہ', 'hiraj': 'ہراج',
+    'lakhwera': 'لکھیرا', 'bodla': 'بودلہ', 'maneka': 'مانیکا', 'qadri': 'قادری', 'uttara': 'اترا', 'uttra': 'اترا', 'utara': 'اترا',
+    'malana': 'ملانہ', 'kuhawar': 'کہاوڑ', 'kahawar': 'کہاوڑ', 'dona': 'ڈونا', 'hans': 'ہنس', 'mirani': 'میرانی',
+    'chadhar': 'چدھڑ', 'chaddhar': 'چدھڑ', 'wains': 'وینس', 'waince': 'وینس', 'grewal': 'گریوال', 'kulachi': 'کلاچی',
+    'dasti': 'دستی', 'dreshak': 'دریشک', 'khetran': 'کھیتران', 'gorchani': 'گورچانی', 'nutkani': 'نٹکانی', 'kaloi': 'کلوئی',
+    'malghani': 'ملغانی', 'magsi': 'مگسی', 'ghauri': 'غوری', 'ghori': 'غوری', 'janjua': 'جنجوعہ', 'ghakhar': 'گکھڑ',
+    'satti': 'ستی', 'kiani': 'کیانی', 'tanoli': 'تنولی', 'raja': 'راجہ', 'rao': 'راؤ', 'babar': 'بابر', 'shirazi': 'شیرازی',
+    'khawaja': 'خواجہ', 'khwaja': 'خواجہ', 'kumhar': 'کمہار', 'tarkhan': 'ترکھان', 'lohar': 'لوہار', 'julaha': 'جولاہا',
+    'darzi': 'درزی', 'dhobi': 'دھوبی', 'kasai': 'قصائی', 'qasai': 'قصائی', 'nai': 'نائی', 'mochi': 'موچی',
+    // Additional common Pakistani personal & father names
+    'khatoon': 'خاتون', 'begum': 'بیگم', 'sultana': 'سلطانہ', 'perveen': 'پروین', 'shahnaz': 'شہناز', 'shehnaz': 'شہناز',
+    'farzana': 'فرزانہ', 'rizwana': 'رضوانہ', 'yasmin': 'یاسمین', 'yasmeen': 'یاسمین', 'shabnam': 'شبنم', 'tahira': 'طاہرہ',
+    'zahida': 'زاہدہ', 'abida': 'عابدہ', 'hamida': 'حمیدہ', 'rashida': 'رشیدہ', 'sajida': 'ساجدہ', 'majida': 'ماجدہ',
+    'khalida': 'خالدہ', 'jamila': 'جمیلہ', 'samina': 'ثمینہ', 'naseem': 'نسیم', 'nasim': 'نسیم', 'tasleem': 'تسلیم',
+    'salma': 'سلمیٰ', 'azra': 'عذرا', 'bushra': 'بشریٰ', 'nighat': 'نگہت', 'rubina': 'روبینہ', 'sadia': 'سعدیہ',
+    'nadia': 'نادیہ', 'fouzia': 'فوزیہ', 'shazia': 'شازیہ', 'nazia': 'نازیہ', 'asia': 'آسیہ', 'asifa': 'آصفہ',
+    'amjad': 'امجد', 'atif': 'عاطف', 'daud': 'داؤد', 'dawood': 'داؤد', 'ejaz': 'اعجاز', 'faisal': 'فیصل', 'farhan': 'فرحان',
+    'ghaffar': 'غفار', 'ghafar': 'غفار', 'ghani': 'غنی', 'gulzar': 'گلزار', 'habib': 'حبیب', 'hameed': 'حمید', 'hamid': 'حمید',
+    'hanif': 'حنیف', 'hashim': 'ہاشم', 'iftikhar': 'افتخار', 'ihsan': 'احسان', 'ehsan': 'احسان', 'ikram': 'اکرام',
+    'ilahi': 'الٰہی', 'elahi': 'الٰہی', 'irfan': 'عرفان', 'ishaq': 'اسحاق', 'ishtiaq': 'اشتیاق', 'sikandar': 'سکندر',
+    'jabbar': 'جبار', 'jafar': 'جعفر', 'jaffar': 'جعفر', 'jalal': 'جلال', 'jalil': 'جلیل', 'jamil': 'جمیل', 'jameel': 'جمیل',
+    'jahangir': 'جہانگیر', 'kabir': 'کبیر', 'kabeer': 'کبیر', 'qaiser': 'قیصر', 'kaleem': 'کلیم', 'kamal': 'کمال',
+    'kashif': 'کاشف', 'kazim': 'کاظم', 'khair': 'خیر', 'khalil': 'خلیل', 'khurram': 'خرم', 'khurshid': 'خورشید',
+    'luqman': 'لقمان', 'mehboob': 'محبوب', 'mahboob': 'محبوب', 'mansoor': 'منصور', 'maqsood': 'مقصود', 'masood': 'مسعود',
+    'matloob': 'مطلوب', 'mubarak': 'مبارک', 'mubashir': 'مبشر', 'mudassar': 'مدثر', 'mujahid': 'مجاہد', 'munawar': 'منور',
+    'murtaza': 'مرتضیٰ', 'musa': 'موسیٰ', 'mustafa': 'مصطفیٰ', 'muzammil': 'مزمل', 'nadeem': 'ندیم', 'nafees': 'نفیس',
+    'nasir': 'ناصر', 'naseer': 'نصیر', 'nauman': 'نعمان', 'noman': 'نعمان', 'niamat': 'نعمت', 'pervez': 'پرویز',
+    'qamar': 'قمر', 'qurban': 'قربان', 'rafi': 'رفیع', 'rahat': 'راحت', 'raees': 'رئیس', 'rauf': 'رؤف',
+    'razzaq': 'رزاق', 'rehan': 'ریحان', 'rehmat': 'رحمت', 'rizwan': 'رضوان', 'roshan': 'روشن', 'saad': 'سعد',
+    'sabir': 'صابر', 'safdar': 'صفدر', 'saif': 'سیف', 'sajid': 'ساجد', 'salamat': 'سلامت', 'salman': 'سلمان',
+    'sami': 'سمیع', 'sanaullah': 'ثناءاللہ', 'saqib': 'ثاقب', 'sarfraz': 'سرفراز', 'sattar': 'ستار', 'shahbaz': 'شہباز',
+    'shaheen': 'شاہین', 'shahzad': 'شہزاد', 'shakeel': 'شکیل', 'shakir': 'شاکر', 'shams': 'شمس', 'shaukat': 'شوکت',
+    'shiraz': 'شیراز', 'shoaib': 'شعیب', 'sibtain': 'سبطین', 'sohail': 'سہیل', 'subhan': 'سبحان', 'suleman': 'سلیمان',
+    'taj': 'تاج', 'tanveer': 'تنویر', 'tanvir': 'تنویر', 'tauqeer': 'توقیر', 'tayyab': 'طیب', 'tufail': 'طفیل',
+    'ubaid': 'عبید', 'usama': 'اسامہ', 'uzair': 'عزیر', 'waqar': 'وقار', 'waqas': 'وقاص', 'waris': 'وارث',
+    'wazir': 'وزیر', 'yahya': 'یحییٰ', 'yaqoob': 'یعقوب', 'yaqub': 'یعقوب', 'younas': 'یونس', 'younis': 'یونس',
+    'zaheer': 'ظہیر', 'zahir': 'ظاہر', 'zakir': 'ذاکر', 'zaman': 'زمان', 'zeeshan': 'ذیشان', 'zulfiqar': 'ذوالفقار'
 };
 
 function transliterateWordFallback(word) {
@@ -460,6 +519,7 @@ async function translatePatwariNamesInBackground() {
         addCandidate(b.mouza);
         addCandidate(b.name);
         addCandidate(b.father);
+        addCandidate(b.qaum);
     });
 
     if (uncached.length === 0) return;
@@ -644,6 +704,8 @@ function getFilteredExtractorBills() {
         (b.psid && String(b.psid).includes(term)) ||
         (b.father && b.father.toLowerCase().includes(term)) ||
         (b.father && getCachedUrduOnly(b.father).toLowerCase().includes(term)) ||
+        (b.qaum && b.qaum.toLowerCase().includes(term)) ||
+        (b.qaum && getCachedUrduOnly(b.qaum).toLowerCase().includes(term)) ||
         (b.mouza && String(b.mouza).toLowerCase().includes(term)) ||
         (b.mouza && getCachedUrduOnly(b.mouza).toLowerCase().includes(term)) ||
         (b.area && String(b.area).toLowerCase().includes(term))
@@ -711,6 +773,8 @@ function getFilteredManagementBills() {
             (b.name && getCachedUrduOnly(b.name).toLowerCase().includes(term)) ||
             (b.father && b.father.toLowerCase().includes(term)) ||
             (b.father && getCachedUrduOnly(b.father).toLowerCase().includes(term)) ||
+            (b.qaum && b.qaum.toLowerCase().includes(term)) ||
+            (b.qaum && getCachedUrduOnly(b.qaum).toLowerCase().includes(term)) ||
             (b.psid && String(b.psid).toLowerCase().includes(term)) ||
             (b.khata && String(b.khata).toLowerCase().includes(term)) ||
             (b.mouza && String(b.mouza).toLowerCase().includes(term)) ||
@@ -791,15 +855,16 @@ function resetAppSessionState() {
     updateUndoRedoButtons();
 }
 
-// Column definitions for Extractor table (SR, Consumer Name, Father Name, PSID, Khata, Within, After, Area, Action, View Bill)
+// Column definitions for Extractor table (SR, Consumer Name, Father Name, Qaum, PSID, Khata, Within, After, Area, Action, View Bill)
 const columns = [
     { id: 'name', label: 'Consumer Name', urduLabel: 'نام کھاتہ دار', index: 2, visible: true },
     { id: 'father', label: 'Father Name', urduLabel: 'ولدیت', index: 3, visible: true },
-    { id: 'psid', label: 'PSID', urduLabel: 'PSID نمبر', index: 4, visible: true },
-    { id: 'khata', label: 'Khata', urduLabel: 'کھاتہ نمبر', index: 5, visible: true },
-    { id: 'amount', label: 'Within', urduLabel: 'مقررہ تاریخ تک', index: 6, visible: true },
-    { id: 'late', label: 'After', urduLabel: 'بعد از تاریخ', index: 7, visible: true },
-    { id: 'area', label: 'Area', urduLabel: 'رقبہ', index: 8, visible: (localStorage.getItem('abiana_show_area_col') === 'true') }
+    { id: 'qaum', label: 'Qaum', urduLabel: 'قوم', index: 4, visible: (localStorage.getItem('abiana_show_qaum_col') === 'true') },
+    { id: 'psid', label: 'PSID', urduLabel: 'PSID نمبر', index: 5, visible: true },
+    { id: 'khata', label: 'Khata', urduLabel: 'کھاتہ نمبر', index: 6, visible: true },
+    { id: 'amount', label: 'Within', urduLabel: 'مقررہ تاریخ تک', index: 7, visible: true },
+    { id: 'late', label: 'After', urduLabel: 'بعد از تاریخ', index: 8, visible: true },
+    { id: 'area', label: 'Area', urduLabel: 'رقبہ', index: 9, visible: (localStorage.getItem('abiana_show_area_col') === 'true') }
 ];
 
 function setAreaColumnVisible(show) {
@@ -811,6 +876,20 @@ function setAreaColumnVisible(show) {
     const topChk = document.getElementById('topToggleAreaCol');
     if (topChk) topChk.checked = isVisible;
     const sideChk = document.getElementById('chk_area');
+    if (sideChk) sideChk.checked = isVisible;
+
+    applyColumnVisibility();
+}
+
+function setQaumColumnVisible(show) {
+    const isVisible = !!show;
+    const qaumCol = columns.find(c => c.id === 'qaum');
+    if (qaumCol) qaumCol.visible = isVisible;
+    try { localStorage.setItem('abiana_show_qaum_col', isVisible ? 'true' : 'false'); } catch (e) {}
+
+    const topChk = document.getElementById('topToggleQaumCol');
+    if (topChk) topChk.checked = isVisible;
+    const sideChk = document.getElementById('chk_qaum');
     if (sideChk) sideChk.checked = isVisible;
 
     applyColumnVisibility();
@@ -851,8 +930,8 @@ function applyPatwariLanguageUI() {
     if (tableHeadRow) {
         const ths = tableHeadRow.querySelectorAll('th');
         const extLabels = isUrdu
-            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'PSID نمبر', 'کھاتہ نمبر', 'مقررہ تاریخ تک', 'بعد از تاریخ', 'رقبہ', 'اسٹیٹس / ایکشن', 'بل دیکھیں']
-            : ['SR', 'Consumer Name', 'Father Name', 'PSID Number', 'Khata No', 'Within Due', 'After Due', 'Area', 'Action', 'View Bill'];
+            ? ['نمبر شمار', 'نام کھاتہ دار', 'ولدیت', 'قوم', 'PSID نمبر', 'کھاتہ نمبر', 'مقررہ تاریخ تک', 'بعد از تاریخ', 'رقبہ', 'اسٹیٹس / ایکشن', 'بل دیکھیں']
+            : ['SR', 'Consumer Name', 'Father Name', 'Qaum', 'PSID Number', 'Khata No', 'Within Due', 'After Due', 'Area', 'Action', 'View Bill'];
         ths.forEach((th, idx) => {
             if (extLabels[idx]) th.innerText = extLabels[idx];
         });
@@ -905,6 +984,18 @@ function applyPatwariLanguageUI() {
         if (!topChk.dataset.bound) {
             topChk.dataset.bound = '1';
             topChk.onchange = (e) => setAreaColumnVisible(e.target.checked);
+        }
+    }
+
+    const qaumCol = columns.find(c => c.id === 'qaum');
+    const topQaumChk = document.getElementById('topToggleQaumCol');
+    const topQaumLbl = document.getElementById('topToggleQaumLabel');
+    if (topQaumLbl) topQaumLbl.innerText = isUrdu ? 'قوم' : 'Qaum';
+    if (topQaumChk) {
+        topQaumChk.checked = !!(qaumCol && qaumCol.visible);
+        if (!topQaumChk.dataset.bound) {
+            topQaumChk.dataset.bound = '1';
+            topQaumChk.onchange = (e) => setQaumColumnVisible(e.target.checked);
         }
     }
     applyColumnVisibility();
@@ -967,9 +1058,20 @@ function applyTheme(theme) {
 let interactiveAuthInProgress = false;
 let midnightAutoSignOutTimer = null;
 let midnightCheckIntervalStarted = false;
+const INACTIVITY_TIMEOUT_MS = 60 * 60 * 1000;
+let inactivityWatchStarted = false;
+let lastActivityWriteTs = 0;
 
 function getLocalDateKey(d = new Date()) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function touchUserActivityTimestamp(force = false) {
+    if (localStorage.getItem('abiana_logged_in') !== 'true' && !currentUser) return;
+    const now = Date.now();
+    if (!force && (now - lastActivityWriteTs) < 15000) return;
+    lastActivityWriteTs = now;
+    try { localStorage.setItem('abiana_last_activity_ts', String(now)); } catch (e) {}
 }
 
 function isDailySessionExpired() {
@@ -978,14 +1080,25 @@ function isDailySessionExpired() {
     return Boolean(loginDate && loginDate !== getLocalDateKey());
 }
 
+function isInactivitySessionExpired() {
+    if (localStorage.getItem('abiana_inactivity_signout_notice') === '1') return true;
+    const lastTs = Number(localStorage.getItem('abiana_last_activity_ts') || '0');
+    return Boolean(lastTs > 0 && (Date.now() - lastTs) >= INACTIVITY_TIMEOUT_MS);
+}
+
 function showDailySignOutNoticeIfNeeded() {
+    if (localStorage.getItem('abiana_inactivity_signout_notice') === '1') {
+        localStorage.removeItem('abiana_inactivity_signout_notice');
+        showAuthAlert("⏰ 1 گھنٹے تک ویب سائٹ استعمال نہ کرنے کی وجہ سے آٹو لاگ آؤٹ ہو گیا ہے — براہ کرم اپنا ای میل اور پاس ورڈ درج کر کے دوبارہ Sign In کریں۔", "warning");
+        return;
+    }
     if (localStorage.getItem('abiana_daily_signout_notice') === '1') {
         localStorage.removeItem('abiana_daily_signout_notice');
         showAuthAlert("🌙 روزانہ رات 12 بجے آٹو سائن آؤٹ ہو گیا ہے — براہ کرم آج کے کام کے لیے دوبارہ لاگ ان کریں۔", "warning");
     }
 }
 
-async function performDailyAutoSignOut() {
+async function performAutoSignOut(noticeType = 'daily') {
     activeUid = null;
     currentUser = null;
     resetAppSessionState();
@@ -995,7 +1108,14 @@ async function performDailyAutoSignOut() {
     localStorage.removeItem('abiana_user_role');
     localStorage.removeItem('abiana_user_uid');
     localStorage.removeItem('abiana_login_date');
-    localStorage.setItem('abiana_daily_signout_notice', '1');
+    localStorage.removeItem('abiana_last_activity_ts');
+    if (noticeType === 'inactivity') {
+        localStorage.removeItem('abiana_daily_signout_notice');
+        localStorage.setItem('abiana_inactivity_signout_notice', '1');
+    } else {
+        localStorage.removeItem('abiana_inactivity_signout_notice');
+        localStorage.setItem('abiana_daily_signout_notice', '1');
+    }
     document.documentElement.classList.remove('auth-logged-in');
     document.documentElement.classList.add('auth-logged-out');
     applyRoleUI('patwari');
@@ -1007,6 +1127,41 @@ async function performDailyAutoSignOut() {
     } else {
         showDailySignOutNoticeIfNeeded();
     }
+}
+
+async function performDailyAutoSignOut() {
+    return performAutoSignOut('daily');
+}
+
+function setupInactivityAutoLogout() {
+    if (inactivityWatchStarted) return;
+    inactivityWatchStarted = true;
+
+    const recordActivity = () => {
+        if (interactiveAuthInProgress) return;
+        if (localStorage.getItem('abiana_logged_in') !== 'true' && !currentUser) return;
+        if (isInactivitySessionExpired()) {
+            performAutoSignOut('inactivity');
+            return;
+        }
+        touchUserActivityTimestamp(false);
+    };
+
+    ['pointerdown', 'keydown', 'mousemove', 'scroll', 'touchstart'].forEach(evt => {
+        window.addEventListener(evt, recordActivity, { passive: true });
+    });
+
+    const checkInactivity = () => {
+        if (interactiveAuthInProgress) return;
+        if ((localStorage.getItem('abiana_logged_in') === 'true' || currentUser) && isInactivitySessionExpired()) {
+            performAutoSignOut('inactivity');
+        }
+    };
+    setInterval(checkInactivity, 30000);
+    window.addEventListener('focus', checkInactivity);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkInactivity();
+    });
 }
 
 function scheduleDailyMidnightSignOut() {
@@ -1050,7 +1205,16 @@ function setupAuth() {
         localStorage.removeItem('abiana_user_role');
         localStorage.removeItem('abiana_user_uid');
         localStorage.removeItem('abiana_login_date');
+        localStorage.removeItem('abiana_last_activity_ts');
         localStorage.setItem('abiana_daily_signout_notice', '1');
+    } else if (localStorage.getItem('abiana_logged_in') === 'true' && isInactivitySessionExpired()) {
+        localStorage.removeItem('abiana_logged_in');
+        localStorage.removeItem('abiana_user_email');
+        localStorage.removeItem('abiana_user_role');
+        localStorage.removeItem('abiana_user_uid');
+        localStorage.removeItem('abiana_login_date');
+        localStorage.removeItem('abiana_last_activity_ts');
+        localStorage.setItem('abiana_inactivity_signout_notice', '1');
     }
 
     // Fast Instant Local Session Hydration (strictly scoped by cached UID)
@@ -1062,8 +1226,11 @@ function setupAuth() {
     // Apply role UI immediately
     applyRoleUI(cachedRole);
     scheduleDailyMidnightSignOut();
+    setupInactivityAutoLogout();
     if (!isLocalLoggedIn) {
         showDailySignOutNoticeIfNeeded();
+    } else {
+        touchUserActivityTimestamp(true);
     }
 
     if (isLocalLoggedIn && cachedUid) {
@@ -1169,7 +1336,9 @@ function setupAuth() {
                 resetAppSessionState();
                 clearNonThemeUserStorage();
                 localStorage.removeItem('abiana_daily_signout_notice');
+                localStorage.removeItem('abiana_inactivity_signout_notice');
                 localStorage.setItem('abiana_login_date', getLocalDateKey());
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
 
                 let userCred;
                 if (authMode === 'login') {
@@ -1211,7 +1380,9 @@ function setupAuth() {
                     currentUser = userCred.user;
                     localStorage.setItem('abiana_logged_in', 'true');
                     localStorage.setItem('abiana_login_date', getLocalDateKey());
+                    localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
                     localStorage.removeItem('abiana_daily_signout_notice');
+                    localStorage.removeItem('abiana_inactivity_signout_notice');
                     localStorage.setItem('abiana_user_email', userCred.user.email);
                     localStorage.setItem('abiana_user_role', selectedRole);
                     localStorage.setItem('abiana_user_uid', userCred.user.uid);
@@ -1324,7 +1495,9 @@ function setupAuth() {
                 localStorage.removeItem('abiana_user_role');
                 localStorage.removeItem('abiana_user_uid');
                 localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
                 localStorage.removeItem('abiana_daily_signout_notice');
+                localStorage.removeItem('abiana_inactivity_signout_notice');
                 document.documentElement.classList.remove('auth-logged-in');
                 document.documentElement.classList.add('auth-logged-out');
                 applyRoleUI('patwari');
@@ -1348,6 +1521,10 @@ function setupAuth() {
                 await performDailyAutoSignOut();
                 return;
             }
+            if (!interactiveAuthInProgress && isInactivitySessionExpired()) {
+                await performAutoSignOut('inactivity');
+                return;
+            }
             if (activeUid && activeUid !== user.uid) {
                 resetAppSessionState();
                 clearNonThemeUserStorage();
@@ -1359,9 +1536,13 @@ function setupAuth() {
             if (!localStorage.getItem('abiana_login_date')) {
                 localStorage.setItem('abiana_login_date', getLocalDateKey());
             }
+            if (!localStorage.getItem('abiana_last_activity_ts')) {
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
+            }
             localStorage.setItem('abiana_user_email', user.email);
             localStorage.setItem('abiana_user_uid', user.uid);
             scheduleDailyMidnightSignOut();
+            touchUserActivityTimestamp(true);
             document.documentElement.classList.add('auth-logged-in');
             document.documentElement.classList.remove('auth-logged-out');
 
@@ -2176,40 +2357,76 @@ async function resumePendingUpload() {
     }
 }
 
-async function updateBillCell(docId, key, value) {
-    if (!currentUser || !docId) return;
+async function updateBillCell(docId, key, value, rowIdx = -1) {
+    if (!currentUser) return;
+    const item = (docId ? billData.find(b => b.id === docId) : null)
+        || (rowIdx >= 0 && lastRenderedExtractorBills[rowIdx] ? lastRenderedExtractorBills[rowIdx] : null);
+    if (!item) return;
+
     setCloudStatus("Updating...");
+    const nowIso = new Date().toISOString();
     try {
-        const item = billData.find(b => b.id === docId);
-        if (item && item._packDocId && packDocsStore[item._packDocId]) {
-            item[key] = value;
-            item.updatedAt = new Date().toISOString();
+        item[key] = value;
+        item.updatedAt = nowIso;
+
+        if (item._pendingCloud) {
+            if (pendingUploadMeta && Array.isArray(pendingUploadMeta.bills)) {
+                const dKey = getBillDedupeKey(item);
+                const pItem = pendingUploadMeta.bills.find(b => getBillDedupeKey(b) === dKey)
+                    || (Number.isInteger(item._pendingIdx) ? pendingUploadMeta.bills[item._pendingIdx] : null);
+                if (pItem) {
+                    pItem[key] = value;
+                    pItem.updatedAt = nowIso;
+                }
+                await savePendingUploadToVault(currentUser.uid, pendingUploadMeta);
+            }
+            updateDashboard();
+            setCloudStatus("Cloud Synced 🟢");
+            return;
+        }
+
+        if (item._packDocId && packDocsStore[item._packDocId]) {
             const pack = packDocsStore[item._packDocId];
             const updatedBills = pack.bills.slice();
             if (updatedBills[item._packIdx]) {
                 updatedBills[item._packIdx] = {
                     ...updatedBills[item._packIdx],
                     [key]: value,
-                    updatedAt: item.updatedAt
+                    updatedAt: nowIso
                 };
             }
             pack.bills = updatedBills;
+            const cItem = cloudBillData.find(b => b.id === item.id);
+            if (cItem) {
+                cItem[key] = value;
+                cItem.updatedAt = nowIso;
+            }
             const docRef = doc(db, "users", currentUser.uid, "abiana_bills", item._packDocId);
             await updateDoc(docRef, {
                 bills: updatedBills,
-                updatedAt: item.updatedAt
+                updatedAt: nowIso
             });
-            updateDashboard();
-        } else {
-            const docRef = doc(db, "users", currentUser.uid, "abiana_bills", docId);
+        } else if (item.id || docId) {
+            const targetId = item.id || docId;
+            const docRef = doc(db, "users", currentUser.uid, "abiana_bills", targetId);
             await updateDoc(docRef, {
                 [key]: value,
-                updatedAt: new Date().toISOString()
+                updatedAt: nowIso
             });
-            if (item) {
-                item[key] = value;
-                updateDashboard();
+            const cItem = cloudBillData.find(b => b.id === targetId);
+            if (cItem) {
+                cItem[key] = value;
+                cItem.updatedAt = nowIso;
             }
+        }
+
+        const cacheKey = getUserBillsCacheKey(currentUser.uid);
+        if (cacheKey) {
+            try { sessionStorage.setItem(cacheKey, JSON.stringify(cloudBillData)); } catch (e) {}
+        }
+        updateDashboard();
+        if (selectedPatwariLang === 'urdu' && key === 'qaum' && value && /[A-Za-z]/.test(value)) {
+            translatePatwariNamesInBackground();
         }
         setCloudStatus("Cloud Synced 🟢");
     } catch (err) {
@@ -2805,6 +3022,7 @@ function setupExtractorPage() {
             const headerRow = [isUrdu ? 'نمبر شمار' : 'SR'];
             if (isVis('name')) headerRow.push(isUrdu ? 'نام کھاتہ دار' : 'Consumer Name');
             if (isVis('father')) headerRow.push(isUrdu ? 'ولدیت' : 'Father Name');
+            if (isVis('qaum')) headerRow.push(isUrdu ? 'قوم' : 'Qaum');
             if (isVis('psid')) headerRow.push(isUrdu ? 'PSID نمبر' : 'PSID Number');
             if (isVis('khata')) headerRow.push(isUrdu ? 'کھاتہ نمبر' : 'Khata No');
             if (isVis('amount')) headerRow.push(isUrdu ? 'مقررہ تاریخ تک' : 'Within Due');
@@ -2817,6 +3035,7 @@ function setupExtractorPage() {
                 const row = [i + 1];
                 if (isVis('name')) row.push(isUrdu ? getDisplayUrdu(b.name || '') : (b.name || ''));
                 if (isVis('father')) row.push(isUrdu ? getDisplayUrdu(b.father || '') : (b.father || ''));
+                if (isVis('qaum')) row.push(isUrdu ? getDisplayUrdu(b.qaum || '') : (b.qaum || ''));
                 if (isVis('psid')) {
                     const p = String(b.psid || '');
                     row.push((p.length > 10 || /^\d{11,}$/.test(p)) ? { v: p, t: 's' } : p);
@@ -2901,7 +3120,7 @@ function renderExtractorTable(data, forceShowAll = false) {
     if (!data || data.length === 0) {
         const emptyTr = document.createElement('tr');
         emptyTr.innerHTML = `
-            <td colspan="10" class="text-center py-4 text-muted">
+            <td colspan="11" class="text-center py-4 text-muted">
                 <div class="fw-bold fs-6">کوئی ریکارڈ موجود نہیں ہے / No bills available</div>
                 <small>پی ڈی ایف فائل منتخب کر کے کلاؤڈ پر محفوظ کریں یا موضع تبدیل کریں</small>
             </td>
@@ -2923,18 +3142,20 @@ function renderExtractorTable(data, forceShowAll = false) {
         const statusLabel = isUrdu ? (st === 'PAID' ? 'ادا شدہ' : 'غیر ادا شدہ') : st;
         const displayName = isUrdu ? getDisplayUrdu(b.name || '') : (b.name || '');
         const displayFather = isUrdu ? getDisplayUrdu(b.father || '') : (b.father || '');
+        const displayQaum = b.qaum ? (isUrdu ? getDisplayUrdu(b.qaum) : b.qaum) : '';
         const displayArea = formatDisplayArea(b.area || '', isUrdu);
         const psidHtml = isUrdu ? `<span class="psid-ltr">${escapeBillHtml(b.psid || '')}</span>` : escapeBillHtml(b.psid || '');
 
         tr.innerHTML = `
             <td>${i + 1}</td>
-            <td contenteditable="true" class="edit-cell fw-bold" data-id="${escapeBillHtml(b.id || '')}" data-key="name">${escapeBillHtml(displayName)}</td>
-            <td contenteditable="true" class="edit-cell" data-id="${escapeBillHtml(b.id || '')}" data-key="father">${escapeBillHtml(displayFather)}</td>
-            <td contenteditable="true" class="edit-cell" data-id="${escapeBillHtml(b.id || '')}" data-key="psid">${psidHtml}</td>
-            <td contenteditable="true" class="edit-cell" data-id="${escapeBillHtml(b.id || '')}" data-key="khata">${escapeBillHtml(b.khata || '')}</td>
-            <td contenteditable="true" class="edit-cell text-primary fw-bold" data-id="${escapeBillHtml(b.id || '')}" data-key="amount">${escapeBillHtml(b.amount || '0')}</td>
-            <td contenteditable="true" class="edit-cell text-danger fw-bold" data-id="${escapeBillHtml(b.id || '')}" data-key="late">${escapeBillHtml(b.late || '0')}</td>
-            <td contenteditable="true" class="edit-cell fw-semibold" data-id="${escapeBillHtml(b.id || '')}" data-key="area">${escapeBillHtml(displayArea)}</td>
+            <td contenteditable="true" class="edit-cell fw-bold" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="name">${escapeBillHtml(displayName)}</td>
+            <td contenteditable="true" class="edit-cell" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="father">${escapeBillHtml(displayFather)}</td>
+            <td contenteditable="true" class="edit-cell col-qaum fw-semibold" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="qaum">${escapeBillHtml(displayQaum)}</td>
+            <td contenteditable="true" class="edit-cell col-psid" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="psid">${psidHtml}</td>
+            <td contenteditable="true" class="edit-cell col-khata" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="khata">${escapeBillHtml(b.khata || '')}</td>
+            <td contenteditable="true" class="edit-cell col-within text-primary fw-bold" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="amount">${escapeBillHtml(b.amount || '0')}</td>
+            <td contenteditable="true" class="edit-cell col-after text-danger fw-bold" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="late">${escapeBillHtml(b.late || '0')}</td>
+            <td contenteditable="true" class="edit-cell col-area fw-semibold" data-id="${escapeBillHtml(b.id || '')}" data-row-idx="${i}" data-key="area">${escapeBillHtml(displayArea)}</td>
             <td class="no-print">
                 <div class="d-inline-flex align-items-center gap-1 flex-nowrap">
                     <span class="${badgeClass}">${statusLabel}</span>
@@ -2956,7 +3177,7 @@ function renderExtractorTable(data, forceShowAll = false) {
         const moreTr = document.createElement('tr');
         moreTr.className = 'no-print load-more-row table-light';
         moreTr.innerHTML = `
-            <td colspan="10" class="text-center py-3">
+            <td colspan="11" class="text-center py-3">
                 <span class="fw-bold me-2">${isUrdu ? `دکھائے گئے: ${limit.toLocaleString()} از ${data.length.toLocaleString()} بلز` : `Showing ${limit.toLocaleString()} of ${data.length.toLocaleString()} bills`}</span>
                 <button type="button" class="btn btn-sm btn-outline-primary fw-bold me-1" id="btnExtShowMore">${isUrdu ? `مزید ${step} دیکھیں` : `Show +${step}`}</button>
                 <button type="button" class="btn btn-sm btn-primary fw-bold" id="btnExtShowAll">${isUrdu ? `تمام دیکھیں (${data.length.toLocaleString()})` : `Show All (${data.length.toLocaleString()})`}</button>
@@ -2993,14 +3214,15 @@ function renderExtractorTable(data, forceShowAll = false) {
         tableBody.addEventListener('focusout', (e) => {
             const cell = e.target.closest('.edit-cell');
             if (!cell) return;
-            const docId = cell.dataset.id;
+            const docId = cell.dataset.id || '';
+            const rowIdx = Number(cell.dataset.rowIdx ?? -1);
             const key = cell.dataset.key;
             let val = cell.innerText.trim();
             const initial = (cell.dataset.initial || '').trim();
-            if (docId && val !== initial) {
+            if ((docId || rowIdx >= 0) && val !== initial) {
                 cell.dataset.initial = val;
                 if (key === 'area') val = normalizeAreaForStorage(val);
-                updateBillCell(docId, key, val);
+                updateBillCell(docId, key, val, rowIdx);
             }
         });
         tableBody.addEventListener('keydown', (e) => {
@@ -3060,6 +3282,10 @@ function renderColumnToggles() {
         chk.onchange = (e) => {
             if (e.target.dataset.id === 'area') {
                 setAreaColumnVisible(e.target.checked);
+                return;
+            }
+            if (e.target.dataset.id === 'qaum') {
+                setQaumColumnVisible(e.target.checked);
                 return;
             }
             const col = columns.find(c => c.id === e.target.dataset.id);
@@ -3316,6 +3542,7 @@ async function addNewConsumer() {
     const newKhata = document.getElementById('newKhata');
     const newName = document.getElementById('newName');
     const newFather = document.getElementById('newFather');
+    const newQaum = document.getElementById('newQaum');
     const newPsid = document.getElementById('newPsid');
     const newAmount = document.getElementById('newAmount');
     const addModalEl = document.getElementById('addModal');
@@ -3323,6 +3550,7 @@ async function addNewConsumer() {
     const kh = (newKhata.value || '').trim();
     const nm = (newName.value || '').trim();
     const ft = (newFather.value || '').trim();
+    const qm = (newQaum?.value || '').trim();
     const ps = (newPsid.value || '').trim();
     const am = (newAmount.value || '').trim();
 
@@ -3342,6 +3570,7 @@ async function addNewConsumer() {
             khata: kh,
             name: nm,
             father: ft,
+            qaum: qm,
             psid: ps,
             amount: am || "0",
             mouza: activeMouza || "N/A",
@@ -3355,6 +3584,7 @@ async function addNewConsumer() {
         newKhata.value = '';
         newName.value = '';
         newFather.value = '';
+        if (newQaum) newQaum.value = '';
         newPsid.value = '';
         newAmount.value = '';
 
@@ -3481,6 +3711,8 @@ window.openEditConsumerModal = (docId, rowIdx) => {
     document.getElementById('editConsumerKhata').value = item.khata || '';
     document.getElementById('editConsumerName').value = item.name || '';
     document.getElementById('editConsumerFather').value = item.father || '';
+    const qaumEl = document.getElementById('editConsumerQaum');
+    if (qaumEl) qaumEl.value = item.qaum || '';
     document.getElementById('editConsumerPsid').value = item.psid || '';
     document.getElementById('editConsumerAmount').value = item.amount || '0';
     document.getElementById('editConsumerStatus').value = (item.status || 'UNPAID').toUpperCase() === 'PAID' ? 'PAID' : 'UNPAID';
@@ -3499,6 +3731,7 @@ async function saveEditedConsumer() {
     const kh = (document.getElementById('editConsumerKhata')?.value || '').trim();
     const nm = (document.getElementById('editConsumerName')?.value || '').trim();
     const ft = (document.getElementById('editConsumerFather')?.value || '').trim();
+    const qm = (document.getElementById('editConsumerQaum')?.value || '').trim();
     const ps = (document.getElementById('editConsumerPsid')?.value || '').trim();
     const am = (document.getElementById('editConsumerAmount')?.value || '').trim() || '0';
     const st = (document.getElementById('editConsumerStatus')?.value || 'UNPAID').toUpperCase() === 'PAID' ? 'PAID' : 'UNPAID';
@@ -3523,6 +3756,7 @@ async function saveEditedConsumer() {
         khata: kh,
         name: nm,
         father: ft,
+        qaum: qm,
         psid: ps,
         amount: am,
         status: st,
@@ -3767,6 +4001,11 @@ function buildBillSlipHtml(bill, isUrdu) {
                             <th>${isUrdu ? 'ولدیت / سرپرست' : 'Father Name'}</th>
                             <td>${escapeBillHtml(displayFather)}</td>
                         </tr>
+                        ${bill.qaum ? `
+                        <tr>
+                            <th>${isUrdu ? 'قوم' : 'Qaum'}</th>
+                            <td>${escapeBillHtml(isUrdu ? getDisplayUrdu(bill.qaum) : bill.qaum)}</td>
+                        </tr>` : ''}
                         <tr>
                             <th>${isUrdu ? 'موضع / چک' : 'Mouza / Chak'}</th>
                             <td class="fw-bold">${escapeBillHtml(displayMouza)}</td>
