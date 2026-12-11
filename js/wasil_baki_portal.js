@@ -1402,11 +1402,10 @@ function setupWbEventListeners() {
         }
     });
 
-    // 2c. Bulk Hierarchy Edit Modal
+    // 2c. Bulk District / Tehsil Edit Modal
     document.getElementById('btnOpenBulkHierarchyEdit')?.addEventListener('click', openBulkHierarchyEditModal);
-    document.getElementById('bulkOrigDistrict')?.addEventListener('change', onBulkOrigDistrictChange);
-    document.getElementById('bulkOrigTehsil')?.addEventListener('change', onBulkOrigTehsilChange);
-    document.getElementById('bulkOrigCircle')?.addEventListener('change', updateBulkHierarchyMatchBadge);
+    document.getElementById('bulkOrigDistrict')?.addEventListener('change', () => onBulkOrigDistrictChange(false));
+    document.getElementById('bulkOrigTehsil')?.addEventListener('change', () => updateBulkHierarchyMatchBadge());
     document.getElementById('btnApplyBulkHierarchyEdit')?.addEventListener('click', handleApplyBulkHierarchyEdit);
 
     // 3. Patwar Circle Creation & Edit Created Circle Modal
@@ -1964,9 +1963,9 @@ function renderMasterMouzasTable() {
         const distVal = m.district || 'Muzaffargarh';
         const tehVal = m.tehsil || 'Kot Adu';
 
-        const distDisp = isUrduMode ? toUrduName(distVal) : distVal;
-        const tehDisp = isUrduMode ? toUrduName(tehVal) : tehVal;
-        const circleDisp = isUrduMode ? toUrduName(m.revenueCircle) : m.revenueCircle;
+        const distDisp = isUrduMode ? toUrduName(distVal, m.districtUrdu) : distVal;
+        const tehDisp = isUrduMode ? toUrduName(tehVal, m.tehsilUrdu) : tehVal;
+        const circleDisp = isUrduMode ? toUrduName(m.revenueCircle, m.revenueCircleUrdu) : m.revenueCircle;
         const urduVillage = getMouzaUrduName(m);
 
         return `
@@ -5104,8 +5103,8 @@ function handleGenerateReport() {
     document.getElementById('repGeneratedDate').innerText = dateStr;
 
     const sampleMouza = masterMouzas.find(m => normalizeEngKey(m.revenueCircle) === normalizeEngKey(circle)) || masterMouzas[0] || {};
-    const urduTehsil = toUrduName(sampleMouza.tehsil || "Kot Adu");
-    const urduDistrict = toUrduName(sampleMouza.district || "Muzaffargarh");
+    const urduTehsil = toUrduName(sampleMouza.tehsil || "Kot Adu", sampleMouza.tehsilUrdu);
+    const urduDistrict = toUrduName(sampleMouza.district || "Muzaffargarh", sampleMouza.districtUrdu);
     const urduWasilBaki = toUrduName(sampleMouza.wasilBaki || "wbnkotaddu");
     document.getElementById('repTehsilName').innerText = urduTehsil;
     document.getElementById('repDistrictName').innerText = urduDistrict;
@@ -10956,7 +10955,7 @@ function openBulkHierarchyEditModal() {
 
     onBulkOrigDistrictChange(true);
 
-    ['bulkNewDistrict', 'bulkNewDistrictUrdu', 'bulkNewTehsil', 'bulkNewTehsilUrdu', 'bulkNewCircle', 'bulkNewCircleUrdu'].forEach(id => {
+    ['bulkNewDistrict', 'bulkNewDistrictUrdu', 'bulkNewTehsil', 'bulkNewTehsilUrdu'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -10976,35 +10975,18 @@ function onBulkOrigDistrictChange(trySyncFilters = false) {
     tehSel.innerHTML = '<option value="all">تمام تحصیلیں (All)</option>' +
         tehsils.map(t => `<option value="${escHtml(t)}">${escHtml(t)} (${escHtml(toUrduName(t))})</option>`).join('');
 
-    const curTeh = trySyncFilters ? (document.getElementById('filterTehsil')?.value || 'all') : 'all';
+    const curTeh = (trySyncFilters === true) ? (document.getElementById('filterTehsil')?.value || 'all') : 'all';
     tehSel.value = (curTeh !== 'all' && tehsils.includes(curTeh)) ? curTeh : 'all';
-    onBulkOrigTehsilChange(trySyncFilters);
-}
-
-function onBulkOrigTehsilChange(trySyncFilters = false) {
-    const dist = document.getElementById('bulkOrigDistrict')?.value || 'all';
-    const teh = document.getElementById('bulkOrigTehsil')?.value || 'all';
-    const circSel = document.getElementById('bulkOrigCircle');
-    if (!circSel) return;
-
-    const circles = getCirclesForTehsil(dist, teh);
-    circSel.innerHTML = '<option value="all">تمام ریونیو سرکلز (All)</option>' +
-        circles.map(c => `<option value="${escHtml(c)}">${escHtml(c)} (${escHtml(toUrduName(c))})</option>`).join('');
-
-    const curCirc = trySyncFilters ? (document.getElementById('filterRevenueCircle')?.value || 'all') : 'all';
-    circSel.value = (curCirc !== 'all' && circles.includes(curCirc)) ? curCirc : 'all';
     updateBulkHierarchyMatchBadge();
 }
 
 function getBulkMatchedMasterRecords() {
     const dist = document.getElementById('bulkOrigDistrict')?.value || 'all';
     const teh = document.getElementById('bulkOrigTehsil')?.value || 'all';
-    const circ = document.getElementById('bulkOrigCircle')?.value || 'all';
     return masterMouzas.filter(m => {
         if (!m) return false;
         if (dist !== 'all' && (m.district || 'Muzaffargarh') !== dist) return false;
         if (teh !== 'all' && (m.tehsil || 'Kot Adu') !== teh) return false;
-        if (circ !== 'all' && m.revenueCircle !== circ) return false;
         return true;
     });
 }
@@ -11020,155 +11002,74 @@ function updateBulkHierarchyMatchBadge() {
 async function handleApplyBulkHierarchyEdit() {
     const targets = getBulkMatchedMasterRecords();
     if (targets.length === 0) {
-        return alert("منتخب فلٹر کے تحت کوئی ریکارڈ موجود نہیں ہے!");
+        return alert("منتخب ضلع یا تحصیل کے تحت کوئی ریکارڈ موجود نہیں ہے!");
     }
 
     const newDist = (document.getElementById('bulkNewDistrict')?.value || '').trim();
     const newDistUrdu = (document.getElementById('bulkNewDistrictUrdu')?.value || '').trim();
     const newTeh = (document.getElementById('bulkNewTehsil')?.value || '').trim();
     const newTehUrdu = (document.getElementById('bulkNewTehsilUrdu')?.value || '').trim();
-    const newCirc = (document.getElementById('bulkNewCircle')?.value || '').trim();
-    const newCircUrdu = (document.getElementById('bulkNewCircleUrdu')?.value || '').trim();
 
-    if (!newDist && !newDistUrdu && !newTeh && !newTehUrdu && !newCirc && !newCircUrdu) {
-        return alert("براہ کرم کم از کم ایک نیا نام (انگریزی یا اردو) درج کریں!");
+    if (!newDist && !newDistUrdu && !newTeh && !newTehUrdu) {
+        return alert("براہ کرم نیا ضلع یا تحصیل کا نام (انگریزی یا اردو) درج کریں!");
     }
 
     const editMode = activeWbMode;
-    const oldToNewCircleMap = new Map();
-    const oldCircleKeysSet = new Set();
     const firestoreChanges = [];
 
     targets.forEach(rec => {
-        const oldDocId = getMasterDocId(rec, editMode);
-        const oldCircle = rec.revenueCircle;
-        if (oldCircle) oldCircleKeysSet.add(normalizeEngKey(oldCircle));
+        const prevDist = rec.district || 'Muzaffargarh';
+        const prevTeh = rec.tehsil || 'Kot Adu';
 
-        if (newDist) rec.district = newDist;
+        if (newDist) {
+            rec.district = newDist;
+            if (!newDistUrdu && normalizeEngKey(prevDist) !== normalizeEngKey(newDist)) {
+                delete rec.districtUrdu;
+            }
+        }
         if (newDistUrdu) {
             rec.districtUrdu = newDistUrdu;
-            urduOverrides[String(rec.district || '').trim().toLowerCase()] = newDistUrdu;
+            urduOverrides[String(rec.district || 'Muzaffargarh').trim().toLowerCase()] = newDistUrdu;
         }
-        if (newTeh) rec.tehsil = newTeh;
+        if (newTeh) {
+            rec.tehsil = newTeh;
+            if (!newTehUrdu && normalizeEngKey(prevTeh) !== normalizeEngKey(newTeh)) {
+                delete rec.tehsilUrdu;
+            }
+        }
         if (newTehUrdu) {
             rec.tehsilUrdu = newTehUrdu;
-            urduOverrides[String(rec.tehsil || '').trim().toLowerCase()] = newTehUrdu;
-        }
-        if (newCirc) {
-            if (oldCircle && normalizeEngKey(oldCircle) !== normalizeEngKey(newCirc)) {
-                oldToNewCircleMap.set(normalizeEngKey(oldCircle), { oldCircle, newCircle: newCirc });
-            }
-            rec.revenueCircle = newCirc;
-        }
-        if (newCircUrdu) {
-            rec.revenueCircleUrdu = newCircUrdu;
-            urduOverrides[String(rec.revenueCircle || '').trim().toLowerCase()] = newCircUrdu;
+            urduOverrides[String(rec.tehsil || 'Kot Adu').trim().toLowerCase()] = newTehUrdu;
         }
         rec.recoveryMode = editMode;
-        const newDocId = getMasterDocId(rec, editMode);
-        firestoreChanges.push({ rec, oldDocId, newDocId });
+        const docId = getMasterDocId(rec, editMode);
+        firestoreChanges.push({ rec, docId });
     });
-
-    // Propagate Revenue Circle rename to Patwar Circles, Mappings, AIT Taxpayers, Remissions & Ledger
-    const modifiedCirclesToSave = [];
-    const modifiedMappingsToSave = [];
-
-    if (oldToNewCircleMap.size > 0) {
-        patwarCircles.forEach(c => {
-            const mapped = oldToNewCircleMap.get(normalizeEngKey(c.revenueCircle));
-            if (mapped) {
-                c.revenueCircle = mapped.newCircle;
-                modifiedCirclesToSave.push(c);
-            }
-        });
-        patwarMappings.forEach(map => {
-            const mapped = oldToNewCircleMap.get(normalizeEngKey(map.revenueCircle));
-            if (mapped) {
-                map.revenueCircle = mapped.newCircle;
-                modifiedMappingsToSave.push(map);
-            }
-        });
-
-        let aitTouched = false;
-        aitTaxpayers.forEach(p => {
-            const mc = p?.matchedCircle ? oldToNewCircleMap.get(normalizeEngKey(p.matchedCircle)) : null;
-            if (mc) {
-                p.matchedCircle = mc.newCircle;
-                if (newCircUrdu) p.circle = newCircUrdu;
-                aitTouched = true;
-            }
-        });
-        if (aitTouched) {
-            await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
-        }
-
-        // Migrate reportRemissions and dailyRecoveryLedger keys for renamed circles
-        oldToNewCircleMap.forEach(({ newCircle }, oldNormC) => {
-            const newNormC = normalizeEngKey(newCircle);
-            Object.keys(reportRemissions || {}).forEach(k => {
-                if (k.startsWith(`${oldNormC}___`)) {
-                    const nk = `${newNormC}___${k.slice(oldNormC.length + 3)}`;
-                    reportRemissions[nk] = (Number(reportRemissions[nk]) || 0) + (Number(reportRemissions[k]) || 0);
-                    delete reportRemissions[k];
-                }
-            });
-            Object.keys(dailyRecoveryLedger || {}).forEach(k => {
-                if (k.startsWith(`${oldNormC}___`)) {
-                    const nk = `${newNormC}___${k.slice(oldNormC.length + 3)}`;
-                    if (!dailyRecoveryLedger[nk]) dailyRecoveryLedger[nk] = {};
-                    Object.entries(dailyRecoveryLedger[k] || {}).forEach(([dt, amt]) => {
-                        dailyRecoveryLedger[nk][dt] = (Number(dailyRecoveryLedger[nk][dt]) || 0) + (Number(amt) || 0);
-                    });
-                    delete dailyRecoveryLedger[k];
-                }
-            });
-        });
-    }
 
     if (activeUid) {
         saveUserCache(activeUid, 'master_mouzas', masterMouzas, editMode);
         saveUserCache(activeUid, 'urdu_overrides', urduOverrides, editMode);
-        saveUserCache(activeUid, 'patwar_circles', patwarCircles, editMode);
-        saveUserCache(activeUid, 'patwari_assignments', patwarMappings, editMode);
-        saveUserCache(activeUid, 'report_remissions', reportRemissions, editMode);
-        saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, editMode);
     }
 
     if (currentUser) {
         const uid = currentUser.uid;
         setCloudStatus("Saving... 🟡");
         try {
-            const oldIdsToDelete = Array.from(new Set(
-                firestoreChanges.filter(ch => ch.oldDocId !== ch.newDocId).map(ch => ch.oldDocId)
-            ));
-            for (let i = 0; i < oldIdsToDelete.length; i += 300) {
-                const batch = writeBatch(db);
-                oldIdsToDelete.slice(i, i + 300).forEach(docId => {
-                    batch.delete(doc(db, "users", uid, "master_mouzas", docId));
-                });
-                await batch.commit();
-            }
             for (let i = 0; i < firestoreChanges.length; i += 300) {
                 const batch = writeBatch(db);
                 firestoreChanges.slice(i, i + 300).forEach(ch => {
-                    batch.set(doc(db, "users", uid, "master_mouzas", ch.newDocId), {
+                    batch.set(doc(db, "users", uid, "master_mouzas", ch.docId), {
                         ...ch.rec,
                         recoveryMode: editMode,
                         userId: uid,
                         updatedAt: new Date().toISOString()
-                    });
+                    }, { merge: true });
                 });
                 await batch.commit();
             }
-            for (const c of modifiedCirclesToSave) {
-                await savePatwarCircleToCloud(c, editMode);
-            }
-            for (const map of modifiedMappingsToSave) {
-                await savePatwarMappingToCloud(map, editMode);
-            }
             await syncUserBackupToCloud(editMode);
         } catch (err) {
-            console.warn("Bulk hierarchy update cloud sync warning:", err);
+            console.warn("Bulk district/tehsil update cloud sync warning:", err);
         }
         setCloudStatus("Cloud Synced 🟢");
     }
@@ -11179,7 +11080,7 @@ async function handleApplyBulkHierarchyEdit() {
     }
 
     refreshAllUI();
-    alert(`✅ ${targets.length} ریکارڈز کامیابی سے اپڈیٹ ہو گئے!`);
+    alert(`✅ ${targets.length} ریکارڈز میں ضلع / تحصیل کا نام کامیابی سے تبدیل ہو گیا! باقی تمام ڈیٹا مکمل محفوظ ہے۔`);
 }
 
 

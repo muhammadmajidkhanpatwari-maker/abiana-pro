@@ -566,7 +566,32 @@ async function translatePatwariNamesInBackground() {
                     if (changed && selectedPatwariLang === 'urdu' && myGen === urduTranslationGen) {
                         saveUserUrduCache(activeUid);
                         populateMouzaDropdowns();
+                        const activeEl = document.activeElement;
+                        const activeCellMeta = (activeEl && activeEl.classList && activeEl.classList.contains('edit-cell'))
+                            ? {
+                                id: activeEl.dataset.id || '',
+                                rowIdx: activeEl.dataset.rowIdx || '',
+                                key: activeEl.dataset.key || ''
+                            }
+                            : null;
                         renderCurrentPageTable(billData);
+                        if (activeCellMeta && activeCellMeta.key) {
+                            const tbody = document.getElementById('tableBody');
+                            const selector = activeCellMeta.rowIdx !== ''
+                                ? `.edit-cell[data-row-idx="${activeCellMeta.rowIdx}"][data-key="${activeCellMeta.key}"]`
+                                : `.edit-cell[data-id="${activeCellMeta.id}"][data-key="${activeCellMeta.key}"]`;
+                            const targetCell = tbody?.querySelector(selector);
+                            if (targetCell) {
+                                targetCell.focus();
+                                try {
+                                    const r = document.createRange();
+                                    r.selectNodeContents(targetCell);
+                                    r.collapse(false);
+                                    const s = window.getSelection();
+                                    if (s) { s.removeAllRanges(); s.addRange(r); }
+                                } catch (err) {}
+                            }
+                        }
                     }
                 } catch (err) {
                     console.warn("Urdu batch translation fallback:", err);
@@ -3225,10 +3250,64 @@ function renderExtractorTable(data, forceShowAll = false) {
                 updateBillCell(docId, key, val, rowIdx);
             }
         });
+        const moveCaretToCellEnd = (el) => {
+            try {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                range.collapse(false);
+                const sel = window.getSelection();
+                if (sel) {
+                    sel.removeAllRanges();
+                    sel.addRange(range);
+                }
+            } catch (err) {}
+        };
+        const findVerticalEditCell = (currentCell, step) => {
+            const key = currentCell?.dataset?.key;
+            let tr = currentCell?.closest('tr');
+            if (!key || !tr) return null;
+            while (tr) {
+                tr = step > 0 ? tr.nextElementSibling : tr.previousElementSibling;
+                if (!tr) break;
+                const candidate = tr.querySelector(`.edit-cell[data-key="${key}"]`);
+                if (candidate) return candidate;
+            }
+            return null;
+        };
         tableBody.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter' && e.target.classList && e.target.classList.contains('edit-cell')) {
+            const cell = e.target.closest ? e.target.closest('.edit-cell') : null;
+            if (!cell) return;
+            const key = cell.dataset.key || '';
+
+            if (key === 'qaum' && (e.key === 'Tab' || e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                 e.preventDefault();
-                e.target.blur();
+                const step = ((e.key === 'Tab' && e.shiftKey) || e.key === 'ArrowUp') ? -1 : 1;
+                const nextCell = findVerticalEditCell(cell, step);
+                if (nextCell) {
+                    nextCell.focus();
+                    moveCaretToCellEnd(nextCell);
+                    try { nextCell.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) {}
+                } else {
+                    cell.blur();
+                }
+                return;
+            }
+
+            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                const step = (e.key === 'ArrowUp') ? -1 : 1;
+                const nextCell = findVerticalEditCell(cell, step);
+                if (nextCell) {
+                    e.preventDefault();
+                    nextCell.focus();
+                    moveCaretToCellEnd(nextCell);
+                    try { nextCell.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (err) {}
+                }
+                return;
+            }
+
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                cell.blur();
             }
         });
     }

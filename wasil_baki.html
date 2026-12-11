@@ -339,8 +339,8 @@
                             <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
                         </div>
                         <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
-                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnOpenBulkHierarchyEdit" title="ضلع، تحصیل یا ریونیو سرکل کا نام ایک ساتھ تمام متعلقہ مواضعات کے لیے تبدیل کریں">
-                            ✏️ ضلع / تحصیل / سرکل ایڈٹ کریں
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnOpenBulkHierarchyEdit" title="ضلع یا تحصیل کا نام ایک ساتھ تمام متعلقہ مواضعات کے لیے تبدیل کریں">
+                            ✏️ ضلع / تحصیل ایڈٹ کریں
                         </button>
                         <button type="button" class="btn btn-outline-danger btn-sm fw-bold d-none" id="btnDeleteSelectedMasterCircle" title="منتخب ریونیو سرکل اور اس کے تمام موضع جات حذف کریں">
                             🗑️ سرکل حذف کریں
@@ -1477,26 +1477,22 @@
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-primary text-white">
-                <h5 class="modal-title fw-bold">✏️ ضلع، تحصیل اور ریونیو سرکل ایک ساتھ ایڈٹ کریں</h5>
+                <h5 class="modal-title fw-bold">✏️ ضلع اور تحصیل کا نام ایک ساتھ تبدیل کریں</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <div class="modal-body">
                 <div class="alert alert-info py-2 small mb-3">
-                    کسی ایک ضلع، تحصیل یا ریونیو سرکل کو منتخب کریں اور اس کے نئے انگریزی / اردو نام درج کریں — تمام متعلقہ موضع جات، پٹوار سرکلز اور AIT فہرست خودکار اپڈیٹ ہو جائیں گے۔
+                    موجودہ ضلع یا تحصیل منتخب کریں اور نیا انگریزی / اردو نام درج کریں — منتخب ضلع یا تحصیل کے تمام موضع جات میں صرف ضلع / تحصیل کا نام تبدیل ہو گا، باقی تمام ڈیٹا (موضع، سرکل، پٹوار سرکل، AIT اور وصولی) مکمل محفوظ رہے گا۔
                 </div>
                 <form id="bulkEditHierarchyForm">
                     <div class="row g-2 mb-3 p-2 bg-light rounded border">
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">موجودہ ضلع (Filter District):</label>
-                            <select class="form-select form-select-sm fw-bold" id="bulkOrigDistrict"></select>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="bulkOrigDistrict"></select>
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">موجودہ تحصیل (Filter Tehsil):</label>
-                            <select class="form-select form-select-sm fw-bold" id="bulkOrigTehsil"></select>
-                        </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">موجودہ ریونیو سرکل (Filter Circle):</label>
-                            <select class="form-select form-select-sm fw-bold border-primary" id="bulkOrigCircle"></select>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="bulkOrigTehsil"></select>
                         </div>
                         <div class="col-12">
                             <span class="badge bg-primary" id="bulkMatchedMouzasCountBadge">متاثر ہونے والے ریکارڈز: 0</span>
@@ -1519,14 +1515,6 @@
                         <div class="col-md-6">
                             <label class="form-label small fw-bold">نیا اردو نام تحصیل (Tehsil Urdu):</label>
                             <input type="text" class="form-control form-control-sm fw-bold" id="bulkNewTehsilUrdu" placeholder="مثال: کوٹ ادو">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold">نیا نام ریونیو سرکل (Circle English - خالی چھوڑیں اگر نہ بدلنا ہو):</label>
-                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="bulkNewCircle" placeholder="e.g. Kot Addu-I">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold">نیا اردو نام ریونیو سرکل (Circle Urdu):</label>
-                            <input type="text" class="form-control form-control-sm fw-bold" id="bulkNewCircleUrdu" placeholder="مثال: کوٹ ادو اول">
                         </div>
                     </div>
                 </form>
