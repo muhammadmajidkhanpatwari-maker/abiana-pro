@@ -158,13 +158,32 @@ class ExtractionEngine {
         return "N/A";
     }
 
+    extractPsidFromRawText(rawText) {
+        const s = String(rawText || '');
+        const direct = s.match(/(?:^|\D)(\d{17})(?=\D|$)/);
+        if (direct && direct[1]) return direct[1];
+        // Handle PDF.js splitting a 17-digit PSID across adjacent text spans with spaces
+        const spaced = s.match(/(?:^|[^\d])((?:\d[ \t\u00A0]?){16}\d)(?=[^\d]|$)/);
+        if (spaced && spaced[1]) {
+            const digits = spaced[1].replace(/\D/g, '');
+            if (digits.length === 17) return digits;
+        }
+        const fallback = s.match(/\b\d{17}\b/) || s.match(/\d{17}/);
+        return fallback ? fallback[0] : '';
+    }
+
     parse() {
-        // 1. Extract 17-digit PSID
-        const psidMatch = this.rawText.match(/\b\d{17}\b/) || this.rawText.match(/\d{17}/);
-        const psid = psidMatch ? psidMatch[0] : "N/A";
+        // 1. Extract 17-digit PSID (including space-split PDF.js spans)
+        const psid = this.extractPsidFromRawText(this.rawText) || "N/A";
 
         // 2. Identify base anchor row containing PSID
-        let base = this.lines.findIndex(l => l.some(i => i.text.includes(psid)));
+        let base = -1;
+        if (psid !== "N/A") {
+            base = this.lines.findIndex(l => l.some(i => i.text.includes(psid)));
+            if (base === -1) {
+                base = this.lines.findIndex(l => l.map(i => i.text).join('').replace(/\s+/g, '').includes(psid));
+            }
+        }
         if (base === -1) base = 1;
 
         // 2b. Extract Mouza name from top header row 2 (3rd column after Name & District)
@@ -271,11 +290,36 @@ class ExtractionEngine {
 }
 
 const ExtractionService = {
+    async computePdfContentId(arrayBuffer, file) {
+        const byteLen = arrayBuffer ? arrayBuffer.byteLength : ((file && file.size) || 0);
+        try {
+            if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function' && arrayBuffer) {
+                const hashBuf = await crypto.subtle.digest('SHA-256', arrayBuffer);
+                const hashBytes = new Uint8Array(hashBuf);
+                let hex = '';
+                for (let i = 0; i < 12; i++) {
+                    hex += hashBytes[i].toString(16).padStart(2, '0');
+                }
+                return `pdf_sha_${hex}_${byteLen}`;
+            }
+        } catch (e) {}
+        // Deterministic fallback hash over sampled bytes if crypto.subtle unavailable
+        const bytes = arrayBuffer ? new Uint8Array(arrayBuffer) : new Uint8Array(0);
+        let h1 = 2166136261 >>> 0;
+        const step = Math.max(1, Math.floor(bytes.length / 4096));
+        for (let i = 0; i < bytes.length; i += step) {
+            h1 ^= bytes[i];
+            h1 = Math.imul(h1, 16777619) >>> 0;
+        }
+        return `pdf_fp_${h1.toString(16)}_${byteLen}`;
+    },
+
     async processPDF(file) {
         if (!file) throw new Error("No PDF file provided!");
         const arrayBuffer = await file.arrayBuffer();
         const cleanName = String(file.name || 'abiana').replace(/[^a-zA-Z0-9]/g, '').slice(0, 24) || 'abiana';
-        const pdfId = `pdf_${file.size || 0}_${file.lastModified || 0}_${cleanName}`;
+        const legacyPdfId = `pdf_${file.size || 0}_${file.lastModified || 0}_${cleanName}`;
+        const pdfId = await this.computePdfContentId(arrayBuffer, file);
         
         // Ensure pdfjsLib worker is configured
         if (typeof pdfjsLib !== 'undefined' && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
@@ -348,10 +392,12 @@ const ExtractionService = {
 
         results._pdfMeta = {
             pdfId,
+            legacyPdfIds: legacyPdfId !== pdfId ? [legacyPdfId] : [],
             fileName: file.name,
             fileSize: file.size || 0,
             numPages: totalPages,
             mouza: fallbackMouza,
+            mouzas: sortedMouzas.length > 0 ? sortedMouzas : [fallbackMouza],
             arrayBuffer,
             psidPageMap
         };

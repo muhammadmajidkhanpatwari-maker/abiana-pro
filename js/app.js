@@ -43,8 +43,11 @@ import {
     clearUserPdfsFromVault,
     savePendingUploadToVault,
     getPendingUploadFromVault,
-    clearPendingUploadFromVault
-} from "./pdf_vault.js?v=6.4";
+    clearPendingUploadFromVault,
+    syncPdfRecordToCloud,
+    syncUnsyncedLocalPdfsToCloud,
+    normalizePsid
+} from "./pdf_vault.js?v=6.6";
 
 // ==========================================================================
 // FIREBASE CONFIGURATION
@@ -770,6 +773,7 @@ function resetAppSessionState() {
     packDocsStore = {};
     initialCloudBillsLoaded = false;
     isCloudWriteInProgress = false;
+    lastAutoPdfSyncUid = null;
     cloudBillData = [];
     pendingUploadMeta = null;
     billData = [];
@@ -1597,9 +1601,9 @@ function toFirestoreFields(obj) {
     return fields;
 }
 
-async function writeFirestoreDocFast(uid, docId, payload, timeoutMs = 12000) {
+async function writeFirestoreCollectionDocFast(uid, collectionName, docId, payload, timeoutMs = 12000) {
     if (!currentUser) throw new Error("User signed out");
-    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/users/${encodeURIComponent(uid)}/abiana_bills/${encodeURIComponent(docId)}`;
+    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/users/${encodeURIComponent(uid)}/${encodeURIComponent(collectionName)}/${encodeURIComponent(docId)}`;
 
     const attemptRest = async (forceRefresh = false) => {
         const token = await currentUser.getIdToken(forceRefresh);
@@ -1633,13 +1637,60 @@ async function writeFirestoreDocFast(uid, docId, payload, timeoutMs = 12000) {
         return await attemptRest(false);
     } catch (restErr) {
         // Fallback once to SDK setDoc with strict timeout so it never hangs forever
-        const docRef = doc(db, "users", uid, "abiana_bills", docId);
+        const docRef = doc(db, "users", uid, collectionName, docId);
         await Promise.race([
             setDoc(docRef, payload),
             new Promise((_, reject) => setTimeout(() => reject(restErr || new Error("Cloud write timeout")), timeoutMs))
         ]);
         return true;
     }
+}
+
+async function writeFirestoreDocFast(uid, docId, payload, timeoutMs = 12000) {
+    return writeFirestoreCollectionDocFast(uid, "abiana_bills", docId, payload, timeoutMs);
+}
+
+function getPdfCloudContext(uid) {
+    const targetUid = uid || (currentUser && currentUser.uid) || activeUid;
+    if (!targetUid || !db) return null;
+    return {
+        uid: targetUid,
+        db,
+        collection,
+        doc,
+        getDoc,
+        getDocs,
+        setDoc,
+        deleteDoc,
+        writeDocFast: (col, id, payload, ms) => writeFirestoreCollectionDocFast(targetUid, col, id, payload, ms)
+    };
+}
+
+function getMouzaAliases(mouza) {
+    const raw = String(mouza || '').trim();
+    if (!raw || raw === 'N/A') return [];
+    const list = [raw];
+    try {
+        const cached = getCachedUrduOnly(raw);
+        if (cached) list.push(cached);
+        const fb = fallbackToUrduName(raw);
+        if (fb) list.push(fb);
+    } catch (e) {}
+    return Array.from(new Set(list.filter(Boolean)));
+}
+
+let lastAutoPdfSyncUid = null;
+function triggerBackgroundLocalPdfSync(uid) {
+    if (!uid || !currentUser || currentUser.uid !== uid) return;
+    if (lastAutoPdfSyncUid === uid) return;
+    lastAutoPdfSyncUid = uid;
+    setTimeout(() => {
+        if (activeUid !== uid || !currentUser) return;
+        const ctx = getPdfCloudContext(uid);
+        if (ctx) {
+            syncUnsyncedLocalPdfsToCloud(ctx).catch(() => {});
+        }
+    }, 1500);
 }
 
 async function hydratePendingUploadForUser(uid) {
@@ -1719,6 +1770,7 @@ function loadBillsFromFirestore(uid) {
         setCloudStatus(pendingUploadMeta && pendingUploadMeta.remainingBills && pendingUploadMeta.remainingBills.length > 0
             ? "Upload Pending ⚠️"
             : "Cloud Synced 🟢");
+        triggerBackgroundLocalPdfSync(uid);
     }, (err) => {
         console.error("Firestore Load Error:", err);
         setCloudStatus("Sync Error ⚠️");
@@ -1997,8 +2049,119 @@ async function saveBillsToFirestore(newBills, uid, metaInfo = {}) {
     }
 }
 
+async function backfillPdfLinksOnBills(pdfId, psidPageMap, psidAreaMap, uid) {
+    if (!pdfId || !psidPageMap || !uid || !billData || billData.length === 0) return 0;
+
+    const normalizedMap = {};
+    Object.keys(psidPageMap).forEach(k => {
+        const nk = normalizePsid(k);
+        if (nk && psidPageMap[k]) normalizedMap[nk] = psidPageMap[k];
+    });
+    const normalizedAreaMap = {};
+    if (psidAreaMap) {
+        Object.keys(psidAreaMap).forEach(k => {
+            const nk = normalizePsid(k);
+            if (nk && psidAreaMap[k]) normalizedAreaMap[nk] = psidAreaMap[k];
+        });
+    }
+
+    const legacyUpdates = [];
+    const touchedPackIds = new Set();
+    let pendingChanged = false;
+    let linkedCount = 0;
+    const nowIso = new Date().toISOString();
+
+    billData.forEach(b => {
+        const p = normalizePsid(b.psid);
+        const mappedPage = p ? normalizedMap[p] : 0;
+        if (!mappedPage) return;
+
+        let newArea = null;
+        if ((!b.area || b.area === 'N/A' || b.area === '—') && normalizedAreaMap[p]) {
+            newArea = normalizedAreaMap[p];
+        }
+
+        const needsUpdate = (b.pdfId !== pdfId) || (Number(b.pageNumber) !== mappedPage) || !!newArea;
+        if (!needsUpdate) return;
+
+        b.pdfId = pdfId;
+        b.pageNumber = mappedPage;
+        if (newArea) b.area = newArea;
+        linkedCount++;
+
+        if (b._pendingCloud) {
+            pendingChanged = true;
+        } else if (b._packDocId && packDocsStore[b._packDocId]) {
+            const pBills = packDocsStore[b._packDocId].bills;
+            if (pBills[b._packIdx]) {
+                pBills[b._packIdx] = {
+                    ...pBills[b._packIdx],
+                    pdfId,
+                    pageNumber: mappedPage,
+                    ...(newArea ? { area: newArea } : {}),
+                    updatedAt: nowIso
+                };
+                touchedPackIds.add(b._packDocId);
+            }
+        } else if (b.id) {
+            const patch = { id: b.id, pdfId, pageNumber: mappedPage };
+            if (newArea) patch.area = newArea;
+            legacyUpdates.push(patch);
+        }
+    });
+
+    if (pendingChanged && pendingUploadMeta && Array.isArray(pendingUploadMeta.bills)) {
+        pendingUploadMeta.bills.forEach(pb => {
+            const p = normalizePsid(pb.psid);
+            const mappedPage = p ? normalizedMap[p] : 0;
+            if (mappedPage) {
+                pb.pdfId = pdfId;
+                pb.pageNumber = mappedPage;
+                if ((!pb.area || pb.area === 'N/A' || pb.area === '—') && normalizedAreaMap[p]) {
+                    pb.area = normalizedAreaMap[p];
+                }
+            }
+        });
+        await savePendingUploadToVault(uid, pendingUploadMeta).catch(() => {});
+    }
+
+    const ops = [];
+    legacyUpdates.forEach(u => ops.push({ type: 'legacy', ...u }));
+    touchedPackIds.forEach(pid => {
+        if (packDocsStore[pid]) ops.push({ type: 'pack', id: pid, bills: packDocsStore[pid].bills });
+    });
+
+    if (ops.length > 0) {
+        const chunkSize = 150;
+        for (let i = 0; i < ops.length; i += chunkSize) {
+            const batch = writeBatch(db);
+            ops.slice(i, i + chunkSize).forEach(op => {
+                const ref = doc(db, "users", uid, "abiana_bills", op.id);
+                if (op.type === 'pack') {
+                    batch.update(ref, { bills: op.bills, updatedAt: nowIso });
+                } else {
+                    const fields = { pdfId: op.pdfId, pageNumber: op.pageNumber, updatedAt: nowIso };
+                    if (op.area) fields.area = op.area;
+                    batch.update(ref, fields);
+                }
+            });
+            await batch.commit();
+        }
+    }
+
+    const cacheKey = getUserBillsCacheKey(uid);
+    if (cacheKey && linkedCount > 0) {
+        try { sessionStorage.setItem(cacheKey, JSON.stringify(cloudBillData)); } catch (e) {}
+    }
+    return linkedCount;
+}
+
 async function resumePendingUpload() {
     if (!currentUser || !activeUid) return alert("پہلے لاگ ان کریں / Please log in first.");
+    const cloudCtx = getPdfCloudContext(activeUid);
+    if (cloudCtx) {
+        syncUnsyncedLocalPdfsToCloud(cloudCtx).catch(() => {});
+    }
     if (!pendingUploadMeta || !Array.isArray(pendingUploadMeta.remainingBills) || pendingUploadMeta.remainingBills.length === 0) {
         updateResumeUploadBanner();
         return alert("تمام بلز پہلے ہی کلاؤڈ پر محفوظ ہو چکے ہیں!");
@@ -2237,7 +2400,18 @@ async function clearAllBills(mouzaScope = null) {
             } catch (e) {}
         }
         try {
-            await clearUserPdfsFromVault(currentUser.uid, activeScope);
+            const keepPdfIds = [];
+            if (activeScope && activeScope !== 'all') {
+                cloudBillData.forEach(b => { if (b.pdfId) keepPdfIds.push(b.pdfId); });
+                if (pendingUploadMeta && Array.isArray(pendingUploadMeta.bills)) {
+                    pendingUploadMeta.bills.forEach(b => { if (b.pdfId) keepPdfIds.push(b.pdfId); });
+                }
+            }
+            await clearUserPdfsFromVault(currentUser.uid, activeScope, {
+                mouzaAliases: activeScope && activeScope !== 'all' ? getMouzaAliases(activeScope) : [],
+                keepPdfIds,
+                cloudCtx: getPdfCloudContext(currentUser.uid)
+            });
         } catch (e) {}
         extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
         mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
@@ -2424,20 +2598,45 @@ function setupExtractorPage() {
             try {
                 const results = await window.ExtractionService.processPDF(file);
                 if (results && results.length > 0) {
+                    let savedPdfRec = null;
                     if (results._pdfMeta && results._pdfMeta.arrayBuffer) {
                         try {
                             setCloudStatus("Saving Original PDF...");
                             if (extractStatusText) {
                                 extractStatusText.innerText = "📎 اصل PDF محفوظ کی جا رہی ہے...";
                             }
-                            await saveOriginalPdfToVault(
+                            savedPdfRec = await saveOriginalPdfToVault(
                                 currentUser.uid,
                                 results._pdfMeta,
                                 results._pdfMeta.arrayBuffer,
-                                results._pdfMeta.psidPageMap || {}
+                                results._pdfMeta.psidPageMap || {},
+                                { cloudSynced: false }
+                            ).catch(() => null);
+                            const pdfRecForCloud = savedPdfRec || {
+                                pdfId: results._pdfMeta.pdfId,
+                                legacyPdfIds: results._pdfMeta.legacyPdfIds || [],
+                                fileName: results._pdfMeta.fileName || file.name,
+                                mouza: results._pdfMeta.mouza || '',
+                                mouzas: results._pdfMeta.mouzas || [],
+                                numPages: results._pdfMeta.numPages || results.length,
+                                psidPageMap: results._pdfMeta.psidPageMap || {},
+                                data: results._pdfMeta.arrayBuffer
+                            };
+                            if (extractStatusText) {
+                                extractStatusText.innerText = "☁️ اصل PDF کلاؤڈ پر محفوظ ہو رہی ہے... 0%";
+                            }
+                            await syncPdfRecordToCloud(
+                                getPdfCloudContext(currentUser.uid),
+                                pdfRecForCloud,
+                                (pct) => {
+                                    if (extractStatusText) {
+                                        extractStatusText.innerText = `☁️ اصل PDF کلاؤڈ پر محفوظ ہو رہی ہے... ${pct}%`;
+                                    }
+                                    if (progressBar) progressBar.style.width = `${pct}%`;
+                                }
                             );
                         } catch (pdfErr) {
-                            console.warn("Could not store original PDF locally:", pdfErr);
+                            console.warn("Could not store original PDF:", pdfErr);
                         } finally {
                             results._pdfMeta.arrayBuffer = null;
                         }
@@ -2446,6 +2645,15 @@ function setupExtractorPage() {
                         fileName: file.name,
                         mouza: results._pdfMeta ? results._pdfMeta.mouza : ''
                     });
+                    // Backfill PDF link onto any existing cloud bills that skipped duplicate insertion
+                    if (results._pdfMeta && results._pdfMeta.pdfId && results._pdfMeta.psidPageMap) {
+                        await backfillPdfLinksOnBills(
+                            results._pdfMeta.pdfId,
+                            results._pdfMeta.psidPageMap,
+                            null,
+                            currentUser.uid
+                        ).catch(() => {});
+                    }
                 } else {
                     alert("پی ڈی ایف سے کوئی ڈیٹا برآمد نہیں ہو سکا / No valid bills extracted.");
                 }
@@ -3605,13 +3813,13 @@ async function handleModalAttachPdf(file, bill, docId, idx, sourceType) {
         container.innerHTML = `
             <div class="text-center py-5">
                 <div class="spinner-border text-primary mb-2" role="status"></div>
-                <div class="fw-bold">${isUrdu ? 'اصل PDF بلز منسلک کیے جا رہے ہیں...' : 'Linking original PDF pages...'} <span id="modalPdfLinkPct">0%</span></div>
+                <div class="fw-bold" id="modalPdfLinkStatus">${isUrdu ? 'اصل PDF بلز منسلک کیے جا رہے ہیں...' : 'Linking original PDF pages...'} <span id="modalPdfLinkPct">0%</span></div>
             </div>
         `;
     }
 
     try {
-        const { pdfId, psidPageMap, psidAreaMap } = await indexAndSaveAttachedPdf(
+        const { pdfId, psidPageMap, psidAreaMap, pdfRecord } = await indexAndSaveAttachedPdf(
             currentUser.uid,
             file,
             mouzaHint,
@@ -3621,63 +3829,25 @@ async function handleModalAttachPdf(file, bill, docId, idx, sourceType) {
             }
         );
 
-        const legacyUpdates = [];
-        const touchedPackIds = new Set();
-        const nowIso = new Date().toISOString();
-
-        billData.forEach(b => {
-            const p = b.psid ? String(b.psid).trim() : '';
-            if (p && psidPageMap[p]) {
-                b.pdfId = pdfId;
-                b.pageNumber = psidPageMap[p];
-                let newArea = null;
-                if ((!b.area || b.area === 'N/A' || b.area === '—') && psidAreaMap && psidAreaMap[p]) {
-                    b.area = psidAreaMap[p];
-                    newArea = psidAreaMap[p];
-                }
-                if (b._packDocId && packDocsStore[b._packDocId]) {
-                    const pBills = packDocsStore[b._packDocId].bills;
-                    if (pBills[b._packIdx]) {
-                        pBills[b._packIdx] = {
-                            ...pBills[b._packIdx],
-                            pdfId,
-                            pageNumber: psidPageMap[p],
-                            ...(newArea ? { area: newArea } : {}),
-                            updatedAt: nowIso
-                        };
-                        touchedPackIds.add(b._packDocId);
-                    }
-                } else if (b.id) {
-                    const patch = { id: b.id, pdfId, pageNumber: psidPageMap[p] };
-                    if (newArea) patch.area = newArea;
-                    legacyUpdates.push(patch);
-                }
+        const statusEl = document.getElementById('modalPdfLinkStatus');
+        if (pdfRecord) {
+            if (statusEl) {
+                statusEl.innerHTML = `${isUrdu ? '☁️ اصل PDF کلاؤڈ پر محفوظ ہو رہی ہے...' : '☁️ Saving original PDF to Cloud...'} <span id="modalPdfLinkPct">0%</span>`;
             }
-        });
-
-        const ops = [];
-        legacyUpdates.forEach(u => ops.push({ type: 'legacy', ...u }));
-        touchedPackIds.forEach(pid => {
-            if (packDocsStore[pid]) ops.push({ type: 'pack', id: pid, bills: packDocsStore[pid].bills });
-        });
-
-        if (ops.length > 0) {
-            const chunkSize = 150;
-            for (let i = 0; i < ops.length; i += chunkSize) {
-                const batch = writeBatch(db);
-                ops.slice(i, i + chunkSize).forEach(op => {
-                    const ref = doc(db, "users", currentUser.uid, "abiana_bills", op.id);
-                    if (op.type === 'pack') {
-                        batch.update(ref, { bills: op.bills, updatedAt: nowIso });
-                    } else {
-                        const fields = { pdfId: op.pdfId, pageNumber: op.pageNumber };
-                        if (op.area) fields.area = op.area;
-                        batch.update(ref, fields);
-                    }
-                });
-                await batch.commit();
-            }
+            await syncPdfRecordToCloud(
+                getPdfCloudContext(currentUser.uid),
+                pdfRecord,
+                (pct) => {
+                    const el = document.getElementById('modalPdfLinkPct');
+                    if (el) el.innerText = `${pct}%`;
+                }
+            );
         }
+
+        if (statusEl) {
+            statusEl.innerText = isUrdu ? '🔗 تمام کھاتوں سے جوڑا جا رہا ہے...' : '🔗 Linking all matching bills...';
+        }
+        await backfillPdfLinksOnBills(pdfId, psidPageMap, psidAreaMap, currentUser.uid);
 
         renderCurrentPageTable(billData);
         await openBillViewModal(docId, idx, sourceType);
@@ -3689,6 +3859,57 @@ async function handleModalAttachPdf(file, bill, docId, idx, sourceType) {
 }
 
 let activeBillModalRequest = 0;
+
+function renderBillPdfImageView(container, bill, renderedPdf, isUrdu, docId, idx, sourceType) {
+    const slipHtml = buildBillSlipHtml(bill, isUrdu);
+    container.innerHTML = `
+        <div class="no-print d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 px-1">
+            <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                ${isUrdu
+                    ? `✅ اصل PDF بل (صفحہ ${renderedPdf.pageNumber} از ${renderedPdf.numPages})`
+                    : `✅ Original PDF Bill (Page ${renderedPdf.pageNumber} of ${renderedPdf.numPages})`}
+            </span>
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold" id="btnToggleSlipView">
+                    ${isUrdu ? '📋 تفصیلی سلپ دیکھیں' : '📋 Text Slip View'}
+                </button>
+                <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" id="btnChangeOriginalPdf">
+                    ${isUrdu ? '📎 PDF تبدیل کریں' : '📎 Change PDF'}
+                </button>
+                <input type="file" id="modalAttachPdfInput" accept="application/pdf" class="d-none">
+            </div>
+        </div>
+        <div id="originalPdfBillContainer" class="original-bill-pdf-wrap">
+            <img src="${renderedPdf.dataUrl}" alt="Original Abiana Bill Page ${renderedPdf.pageNumber}" class="original-bill-pdf-img">
+        </div>
+        <div id="fallbackSlipContainer" class="d-none">${slipHtml}</div>
+    `;
+
+    const btnToggle = document.getElementById('btnToggleSlipView');
+    const origWrap = document.getElementById('originalPdfBillContainer');
+    const slipWrap = document.getElementById('fallbackSlipContainer');
+    if (btnToggle && origWrap && slipWrap) {
+        btnToggle.onclick = () => {
+            const showingOrig = !origWrap.classList.contains('d-none');
+            origWrap.classList.toggle('d-none', showingOrig);
+            slipWrap.classList.toggle('d-none', !showingOrig);
+            btnToggle.innerText = showingOrig
+                ? (isUrdu ? '📄 اصل PDF بل دیکھیں' : '📄 Original PDF View')
+                : (isUrdu ? '📋 تفصیلی سلپ دیکھیں' : '📋 Text Slip View');
+        };
+    }
+
+    const btnChange = document.getElementById('btnChangeOriginalPdf');
+    const fileInp = document.getElementById('modalAttachPdfInput');
+    if (btnChange && fileInp) {
+        btnChange.onclick = () => fileInp.click();
+        fileInp.onchange = () => {
+            if (fileInp.files && fileInp.files[0]) {
+                handleModalAttachPdf(fileInp.files[0], bill, docId, idx, sourceType);
+            }
+        };
+    }
+}
 
 async function openBillViewModal(docId, idx, sourceType = 'extractor') {
     let bill = null;
@@ -3720,7 +3941,7 @@ async function openBillViewModal(docId, idx, sourceType = 'extractor') {
     container.innerHTML = `
         <div class="text-center py-4">
             <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
-            <span class="fw-bold">${isUrdu ? 'اصل بل لوڈ ہو رہا ہے...' : 'Loading original PDF bill...'}</span>
+            <span class="fw-bold" id="billModalLoadStatus">${isUrdu ? 'اصل بل لوڈ ہو رہا ہے...' : 'Loading original PDF bill...'}</span>
         </div>
     `;
 
@@ -3729,9 +3950,23 @@ async function openBillViewModal(docId, idx, sourceType = 'extractor') {
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }
 
+    let pdfRecord = null;
     let renderedPdf = null;
     try {
-        const pdfRecord = await getPdfRecordForBill(uid, bill, getBillMouza(bill));
+        const mouza = getBillMouza(bill);
+        pdfRecord = await getPdfRecordForBill(uid, bill, mouza, {
+            mouzaAliases: getMouzaAliases(mouza),
+            cloudCtx: getPdfCloudContext(uid),
+            onCloudProgress: (pct) => {
+                if (reqId !== activeBillModalRequest) return;
+                const stEl = document.getElementById('billModalLoadStatus');
+                if (stEl) {
+                    stEl.innerText = isUrdu
+                        ? `☁️ کلاؤڈ سے اصل PDF ڈاؤنلوڈ ہو رہی ہے... ${pct}%`
+                        : `☁️ Downloading original PDF from Cloud... ${pct}%`;
+                }
+            }
+        });
         if (pdfRecord) {
             renderedPdf = await renderOriginalPdfPage(pdfRecord, bill, 2.2);
         }
@@ -3744,47 +3979,47 @@ async function openBillViewModal(docId, idx, sourceType = 'extractor') {
     const slipHtml = buildBillSlipHtml(bill, isUrdu);
 
     if (renderedPdf && renderedPdf.dataUrl) {
+        renderBillPdfImageView(container, bill, renderedPdf, isUrdu, docId, idx, sourceType);
+    } else if (pdfRecord) {
+        const totalPages = pdfRecord.numPages || '?';
         container.innerHTML = `
-            <div class="no-print d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 px-1">
-                <span class="badge bg-success-subtle text-success border border-success-subtle px-2 py-1">
+            <div class="no-print alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-2">
+                <div class="small fw-semibold">
                     ${isUrdu
-                        ? `✅ اصل PDF بل (صفحہ ${renderedPdf.pageNumber} از ${renderedPdf.numPages})`
-                        : `✅ Original PDF Bill (Page ${renderedPdf.pageNumber} of ${renderedPdf.numPages})`}
-                </span>
-                <div class="d-flex align-items-center gap-2">
-                    <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2 fw-bold" id="btnToggleSlipView">
-                        ${isUrdu ? '📋 تفصیلی سلپ دیکھیں' : '📋 Text Slip View'}
-                    </button>
-                    <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" id="btnChangeOriginalPdf">
-                        ${isUrdu ? '📎 PDF تبدیل کریں' : '📎 Change PDF'}
+                        ? `📄 اس موضع کی اصل PDF (${escapeBillHtml(pdfRecord.fileName)}) پہلے سے محفوظ ہے، مگر اس کھاتہ کا صفحہ خودکار میچ نہیں ہو سکا۔`
+                        : `📄 Original PDF (${escapeBillHtml(pdfRecord.fileName)}) is already saved, but this consumer's page could not auto-match.`}
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <div class="input-group input-group-sm" style="width: 155px;">
+                        <input type="number" min="1" max="${totalPages}" id="manualPdfPageInput" class="form-control" placeholder="${isUrdu ? `صفحہ (1-${totalPages})` : `Page (1-${totalPages})`}">
+                        <button type="button" class="btn btn-primary fw-bold" id="btnOpenManualPdfPage">${isUrdu ? 'کھولیں' : 'Open'}</button>
+                    </div>
+                    <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnAttachOriginalPdf">
+                        ${isUrdu ? '📎 دوسری PDF منسلک کریں' : '📎 Attach Other PDF'}
                     </button>
                     <input type="file" id="modalAttachPdfInput" accept="application/pdf" class="d-none">
                 </div>
             </div>
-            <div id="originalPdfBillContainer" class="original-bill-pdf-wrap">
-                <img src="${renderedPdf.dataUrl}" alt="Original Abiana Bill Page ${renderedPdf.pageNumber}" class="original-bill-pdf-img">
-            </div>
-            <div id="fallbackSlipContainer" class="d-none">${slipHtml}</div>
+            ${slipHtml}
         `;
 
-        const btnToggle = document.getElementById('btnToggleSlipView');
-        const origWrap = document.getElementById('originalPdfBillContainer');
-        const slipWrap = document.getElementById('fallbackSlipContainer');
-        if (btnToggle && origWrap && slipWrap) {
-            btnToggle.onclick = () => {
-                const showingOrig = !origWrap.classList.contains('d-none');
-                origWrap.classList.toggle('d-none', showingOrig);
-                slipWrap.classList.toggle('d-none', !showingOrig);
-                btnToggle.innerText = showingOrig
-                    ? (isUrdu ? '📄 اصل PDF بل دیکھیں' : '📄 Original PDF View')
-                    : (isUrdu ? '📋 تفصیلی سلپ دیکھیں' : '📋 Text Slip View');
+        const btnOpenPage = document.getElementById('btnOpenManualPdfPage');
+        const pageInp = document.getElementById('manualPdfPageInput');
+        if (btnOpenPage && pageInp) {
+            btnOpenPage.onclick = async () => {
+                const chosen = parseInt(pageInp.value, 10);
+                if (!chosen || chosen < 1) return;
+                const manualRender = await renderOriginalPdfPage(pdfRecord, bill, 2.2, chosen).catch(() => null);
+                if (manualRender && manualRender.dataUrl) {
+                    renderBillPdfImageView(container, bill, manualRender, isUrdu, docId, idx, sourceType);
+                }
             };
         }
 
-        const btnChange = document.getElementById('btnChangeOriginalPdf');
+        const btnAttach = document.getElementById('btnAttachOriginalPdf');
         const fileInp = document.getElementById('modalAttachPdfInput');
-        if (btnChange && fileInp) {
-            btnChange.onclick = () => fileInp.click();
+        if (btnAttach && fileInp) {
+            btnAttach.onclick = () => fileInp.click();
             fileInp.onchange = () => {
                 if (fileInp.files && fileInp.files[0]) {
                     handleModalAttachPdf(fileInp.files[0], bill, docId, idx, sourceType);
@@ -3796,8 +4031,8 @@ async function openBillViewModal(docId, idx, sourceType = 'extractor') {
             <div class="no-print alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3 mb-2">
                 <div class="small fw-semibold">
                     ${isUrdu
-                        ? '📎 اصل PDF بل دیکھنے کے لیے اپنی ابیانہ PDF فائل ایک بار منسلک کریں (خودکار تمام کھاتوں سے جڑ جائے گی):'
-                        : '📎 Attach your Abiana PDF file once to view & print the original PDF bill page for all consumers:'}
+                        ? '📎 اصل PDF بل دیکھنے کے لیے اپنی ابیانہ PDF فائل ایک بار منسلک کریں (خودکار تمام کھاتوں اور کلاؤڈ سے جڑ جائے گی):'
+                        : '📎 Attach your Abiana PDF file once to view & print the original PDF bill page for all consumers (saves to Cloud):'}
                 </div>
                 <div>
                     <button type="button" class="btn btn-primary btn-sm fw-bold" id="btnAttachOriginalPdf">
