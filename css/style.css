@@ -1347,5 +1347,44 @@ body.patwari-lang-urdu #mLangFilter,
     background-color: rgba(220, 53, 69, 0.26);
 }
 
+.stat-filter-btn {
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    user-select: none;
+}
+
+.stat-filter-btn:hover,
+.stat-filter-btn:focus-visible {
+    background-color: rgba(13, 110, 253, 0.07);
+    border-color: rgba(13, 110, 253, 0.28);
+    outline: none;
+}
+
+.stat-filter-btn.active {
+    background-color: rgba(13, 110, 253, 0.12);
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.18);
+}
+
+[data-bs-theme="dark"] .stat-filter-btn:hover,
+[data-bs-theme="dark"] .stat-filter-btn:focus-visible {
+    background-color: rgba(59, 130, 246, 0.16);
+}
+
+[data-bs-theme="dark"] .stat-filter-btn.active {
+    background-color: rgba(59, 130, 246, 0.24);
+}
+
+.stat-acres-line {
+    font-size: 0.84rem;
+    color: #0f766e;
+}
+
+[data-bs-theme="dark"] .stat-acres-line {
+    color: #5eead4;
+}
+
+
 
 

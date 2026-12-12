@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=6.7">
+    <link rel="stylesheet" href="css/style.css?v=6.9">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -229,25 +229,56 @@
                 <!-- Sidebar -->
                 <div class="col-md-3 no-print">
                     <div class="card p-3 border-start border-4 border-primary shadow-sm stat-card">
-                        <h6 class="fw-bold text-primary border-bottom pb-2 d-flex justify-content-between align-items-center">
+                        <h6 class="fw-bold text-primary border-bottom pb-2 mb-2 d-flex justify-content-between align-items-center">
                             <span>COLLECTION DASHBOARD</span>
                             <span class="badge bg-success-subtle text-success small">Cloud Live</span>
                         </h6>
                         <div class="row g-2">
-                            <div class="col-6 small text-muted">Total Bills:</div>
-                            <div id="mStatTotal" class="col-6 fw-bold text-end">0</div>
-                            
-                            <div class="col-6 small text-muted text-success">Paid Bills:</div>
-                            <div id="mStatPaid" class="col-6 fw-bold text-success text-end">0</div>
-
-                            <div class="col-6 small text-muted text-danger">Unpaid Bills:</div>
-                            <div id="mStatUnpaid" class="col-6 fw-bold text-danger text-end">0</div>
-
-                            <div class="col-6 small text-muted">Recovery %:</div>
-                            <div id="mStatRecovery" class="col-6 fw-bold text-primary text-end">0%</div>
-
-                            <div class="col-12 mt-2 pt-2 border-top">
-                                <div id="mStatAmount" class="fw-bold text-primary fs-5">PKR 0</div>
+                            <div class="col-6">
+                                <div id="btnFilterAllMgmt" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="تمام ریکارڈز دکھائیں / Show All Bills">
+                                    <div class="stat-label" id="mStatTotalLabel">Total Bills</div>
+                                    <div id="mStatTotal" class="stat-value">0</div>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div id="btnFilterDupesMgmt" class="stat-dupe-btn rounded p-1" role="button" tabindex="0" title="ڈپلیکیٹ کھاتہ دار فلٹر کریں (نام، ولدیت اور قوم یکساں) / Click to filter duplicate people">
+                                    <div class="stat-label text-danger d-flex align-items-center justify-content-between gap-1">
+                                        <span id="mStatDupesLabel">Duplicates</span>
+                                        <span id="mStatDupesFilterHint" class="badge bg-danger-subtle text-danger border border-danger-subtle d-none" style="font-size: 0.65rem;">فلٹر</span>
+                                    </div>
+                                    <div class="d-flex align-items-baseline gap-2">
+                                        <div id="mStatDupes" class="stat-value stat-dupe">0</div>
+                                        <small id="mStatDupesSub" class="text-muted fw-semibold d-none" style="font-size: 0.72rem;"></small>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-4 border-top pt-2">
+                                <div id="btnFilterPaidMgmt" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="صرف ادا شدہ بلز دیکھیں / Filter Paid Bills">
+                                    <div class="stat-label text-success" id="mStatPaidLabel">Paid</div>
+                                    <div id="mStatPaid" class="stat-value text-success fs-5">0</div>
+                                </div>
+                            </div>
+                            <div class="col-4 border-top pt-2">
+                                <div id="btnFilterUnpaidMgmt" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="صرف غیر ادا شدہ بلز دیکھیں / Filter Unpaid Bills">
+                                    <div class="stat-label text-danger" id="mStatUnpaidLabel">Unpaid</div>
+                                    <div id="mStatUnpaid" class="stat-value text-danger fs-5">0</div>
+                                </div>
+                            </div>
+                            <div class="col-4 border-top pt-2">
+                                <div class="p-1">
+                                    <div class="stat-label text-primary" id="mStatRecoveryLabel">Recovery %</div>
+                                    <div id="mStatRecovery" class="stat-value text-primary fs-5">0%</div>
+                                </div>
+                            </div>
+                            <div class="col-12 mt-1 border-top pt-2">
+                                <div class="stat-label text-primary" id="mStatAmountLabel">Total Collection (Within)</div>
+                                <div id="mStatAmount" class="stat-value stat-amount">PKR 0</div>
+                                <div id="mStatAmountBreakdown" class="small text-muted fw-semibold d-none" style="font-size: 0.75rem;"></div>
+                            </div>
+                            <div class="col-12 mt-1 border-top pt-2">
+                                <div class="stat-label text-success" id="mStatTotalAreaLabel">کل رقبہ (Total Area)</div>
+                                <div id="mStatTotalArea" class="stat-value text-success fs-5">0 کنال، 0 مرلہ</div>
+                                <div id="mStatTotalAcres" class="stat-acres-line fw-bold small mt-1">0 ایکڑ، 0 کنال، 0 مرلہ (0 ایکڑ)</div>
                             </div>
                         </div>
                     </div>
@@ -367,6 +398,11 @@
                     <div id="addedKhatasFilterBanner" class="alert alert-info py-2 px-3 mb-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
                         <span class="small fw-bold" id="addedKhatasFilterText">✨ نئے ایڈ کیے گئے کھاتے دکھائے جا رہے ہیں — ہر کھاتے کے آگے ✏️ بٹن سے نام، ولدیت، قوم یا رقم تبدیل کریں۔</span>
                         <button type="button" class="btn btn-sm btn-outline-dark fw-bold" id="btnClearAddedKhatasFilter" onclick="window.clearRecentlyAddedKhatasFilter()">تمام ریکارڈز دکھائیں (Show All Records)</button>
+                    </div>
+
+                    <div id="mgmtDupesFilterBanner" class="alert alert-danger py-2 px-3 mb-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
+                        <span class="small fw-bold" id="mgmtDupesFilterText">🔁 ڈپلیکیٹ کھاتہ دار دکھائے جا رہے ہیں (ایک جیسے نام، ولدیت اور قوم)</span>
+                        <button type="button" class="btn btn-sm btn-outline-danger fw-bold" id="btnClearMgmtDupesFilter">تمام ریکارڈز دکھائیں (Show All)</button>
                     </div>
 
                     <!-- Print Header for Management Report -->
@@ -810,7 +846,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Management Controller Module (Unified Static App Script) -->
-<script type="module" src="js/app.js?v=6.7"></script>
+<script type="module" src="js/app.js?v=7.0"></script>
 
 </body>
 </html>

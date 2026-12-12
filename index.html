@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=6.8">
+    <link rel="stylesheet" href="css/style.css?v=6.9">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -264,14 +264,16 @@
 
                 <!-- Live Dashboard Card -->
                 <div class="card stat-card p-3 mb-3">
-                    <div class="fw-bold border-bottom mb-3 pb-2 text-primary d-flex justify-content-between align-items-center">
+                    <div class="fw-bold border-bottom mb-2 pb-2 text-primary d-flex justify-content-between align-items-center">
                         <span>LIVE DASHBOARD</span>
                         <span class="badge bg-success-subtle text-success border">Cloud Online</span>
                     </div>
-                    <div class="row g-3">
+                    <div class="row g-2">
                         <div class="col-6">
-                            <div class="stat-label">Total Bills</div>
-                            <div id="statTotal" class="stat-value">0</div>
+                            <div id="btnFilterAllExtractor" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="تمام ریکارڈز دکھائیں / Show All Bills">
+                                <div class="stat-label" id="statTotalLabel">Total Bills</div>
+                                <div id="statTotal" class="stat-value">0</div>
+                            </div>
                         </div>
                         <div class="col-6">
                             <div id="btnFilterDupes" class="stat-dupe-btn rounded p-1" role="button" tabindex="0" title="ڈپلیکیٹ کھاتہ دار فلٹر کریں (نام، ولدیت اور قوم یکساں) / Click to filter duplicate people">
@@ -285,13 +287,33 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="col-12 mt-2 border-top pt-2">
-                            <div class="stat-label text-primary">Total Collection (Within)</div>
-                            <div id="statTotalAmount" class="stat-value stat-amount">PKR 0</div>
+                        <div class="col-4 border-top pt-2">
+                            <div id="btnFilterPaidExtractor" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="صرف ادا شدہ بلز دیکھیں / Filter Paid Bills">
+                                <div class="stat-label text-success" id="statPaidLabel">Paid</div>
+                                <div id="statPaid" class="stat-value text-success fs-5">0</div>
+                            </div>
                         </div>
-                        <div class="col-12 mt-2 border-top pt-2">
+                        <div class="col-4 border-top pt-2">
+                            <div id="btnFilterUnpaidExtractor" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="صرف غیر ادا شدہ بلز دیکھیں / Filter Unpaid Bills">
+                                <div class="stat-label text-danger" id="statUnpaidLabel">Unpaid</div>
+                                <div id="statUnpaid" class="stat-value text-danger fs-5">0</div>
+                            </div>
+                        </div>
+                        <div class="col-4 border-top pt-2">
+                            <div class="p-1">
+                                <div class="stat-label text-primary" id="statRecoveryLabel">Recovery %</div>
+                                <div id="statRecovery" class="stat-value text-primary fs-5">0%</div>
+                            </div>
+                        </div>
+                        <div class="col-12 mt-1 border-top pt-2">
+                            <div class="stat-label text-primary" id="statTotalAmountLabel">Total Collection (Within)</div>
+                            <div id="statTotalAmount" class="stat-value stat-amount">PKR 0</div>
+                            <div id="statAmountBreakdown" class="small text-muted fw-semibold d-none" style="font-size: 0.75rem;"></div>
+                        </div>
+                        <div class="col-12 mt-1 border-top pt-2">
                             <div class="stat-label text-success" id="statTotalAreaLabel">کل رقبہ (Total Area)</div>
-                            <div id="statTotalArea" class="stat-value text-success">0 کنال، 0 مرلہ</div>
+                            <div id="statTotalArea" class="stat-value text-success fs-5">0 کنال، 0 مرلہ</div>
+                            <div id="statTotalAcres" class="stat-acres-line fw-bold small mt-1">0 ایکڑ، 0 کنال، 0 مرلہ (0 ایکڑ)</div>
                         </div>
                     </div>
                 </div>
@@ -374,6 +396,11 @@
                     <div id="extractorDupesFilterBanner" class="alert alert-danger py-2 px-3 m-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
                         <span class="small fw-bold" id="extractorDupesFilterText">🔁 ڈپلیکیٹ کھاتہ دار دکھائے جا رہے ہیں (ایک جیسے نام، ولدیت اور قوم)</span>
                         <button type="button" class="btn btn-sm btn-outline-danger fw-bold" id="btnClearExtractorDupesFilter">تمام ریکارڈز دکھائیں (Show All)</button>
+                    </div>
+
+                    <div id="extractorStatusFilterBanner" class="alert alert-info py-2 px-3 m-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
+                        <span class="small fw-bold" id="extractorStatusFilterText"></span>
+                        <button type="button" class="btn btn-sm btn-outline-dark fw-bold" id="btnClearExtractorStatusFilter">تمام ریکارڈز دکھائیں (Show All)</button>
                     </div>
 
                     <div id="extractorTableWrapper" class="table-wrapper">
@@ -469,7 +496,7 @@
 
 <!-- Abiana Pro Application Scripts -->
 <script src="js/extractor.js?v=6.3"></script>
-<script type="module" src="js/app.js?v=6.9"></script>
+<script type="module" src="js/app.js?v=7.0"></script>
 
 </body>
 </html>

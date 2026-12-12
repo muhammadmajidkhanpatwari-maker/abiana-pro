@@ -82,6 +82,8 @@ let mMismatchList = [];
 let recentlyAddedKhataIds = new Set();
 let showingOnlyRecentlyAdded = false;
 let showingOnlyExtractorDuplicates = false;
+let showingOnlyMgmtDuplicates = false;
+let extractorStatusFilter = 'all';
 let selectedExtractorMouza = 'all';
 let selectedManagementMouza = 'all';
 let selectedPatwariLang = (localStorage.getItem('abiana_patwari_lang') === 'urdu') ? 'urdu' : 'eng';
@@ -936,6 +938,47 @@ function clearExtractorDuplicatesFilter() {
     renderExtractorTable(getFilteredExtractorBills());
 }
 
+function updateExtractorStatusFilterBanner() {
+    const banner = document.getElementById('extractorStatusFilterBanner');
+    const textEl = document.getElementById('extractorStatusFilterText');
+    const clearBtn = document.getElementById('btnClearExtractorStatusFilter');
+    if (!banner) return;
+
+    const active = (extractorStatusFilter === 'paid' || extractorStatusFilter === 'unpaid');
+    banner.classList.toggle('d-none', !active);
+    banner.classList.toggle('d-flex', active);
+
+    const isUrdu = (selectedPatwariLang === 'urdu');
+    if (active && textEl) {
+        if (extractorStatusFilter === 'paid') {
+            textEl.innerText = isUrdu
+                ? '✅ صرف ادا شدہ (Paid) بلز دکھائے جا رہے ہیں'
+                : '✅ Showing Paid Bills Only';
+        } else {
+            textEl.innerText = isUrdu
+                ? '⏳ صرف غیر ادا شدہ (Unpaid) بلز دکھائے جا رہے ہیں'
+                : '⏳ Showing Unpaid Bills Only';
+        }
+    }
+    if (clearBtn) {
+        clearBtn.innerText = isUrdu ? 'تمام ریکارڈز دکھائیں' : 'Show All Records';
+    }
+}
+
+function toggleExtractorStatusFilter(targetStatus) {
+    extractorStatusFilter = (extractorStatusFilter === targetStatus) ? 'all' : targetStatus;
+    extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
+    renderExtractorTable(getFilteredExtractorBills());
+}
+
+function clearAllExtractorDashboardFilters() {
+    if (!showingOnlyExtractorDuplicates && extractorStatusFilter === 'all') return;
+    showingOnlyExtractorDuplicates = false;
+    extractorStatusFilter = 'all';
+    extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
+    renderExtractorTable(getFilteredExtractorBills());
+}
+
 function getFilteredExtractorBills() {
     const tableSearch = document.getElementById('tableSearch');
     const term = (tableSearch ? tableSearch.value : '').toLowerCase().trim();
@@ -960,6 +1003,10 @@ function getFilteredExtractorBills() {
                 return oa - ob;
             });
         }
+    }
+
+    if (extractorStatusFilter === 'paid' || extractorStatusFilter === 'unpaid') {
+        list = list.filter(b => ((b.status || 'UNPAID').toLowerCase() === extractorStatusFilter));
     }
 
     if (!term) return list;
@@ -1036,9 +1083,80 @@ function formatTotalKanalMarla(totalMarlas, isUrdu) {
         : `${kText} Kanal, ${mText} Marla`;
 }
 
+function formatTotalAcreKanalMarla(totalMarlas, isUrdu) {
+    const rounded = Math.max(0, Math.round((Number(totalMarlas) || 0) * 100) / 100);
+    // 8 Kanals = 1 Acre, 20 Marlas = 1 Kanal => 160 Marlas = 1 Acre
+    let acres = Math.floor(rounded / 160);
+    let remAfterAcres = Math.round((rounded - acres * 160) * 100) / 100;
+    let kanals = Math.floor(remAfterAcres / 20);
+    let marlas = Math.round((remAfterAcres - kanals * 20) * 100) / 100;
+    if (marlas >= 20) {
+        kanals += Math.floor(marlas / 20);
+        marlas = Math.round((marlas % 20) * 100) / 100;
+    }
+    if (kanals >= 8) {
+        acres += Math.floor(kanals / 8);
+        kanals = kanals % 8;
+    }
+    const decimalAcres = (rounded / 160).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+    const aText = acres.toLocaleString();
+    const kText = kanals.toLocaleString();
+    const mText = Number.isInteger(marlas) ? marlas.toLocaleString() : String(marlas);
+
+    return isUrdu
+        ? `${aText} ایکڑ، ${kText} کنال، ${mText} مرلہ (${decimalAcres} ایکڑ)`
+        : `${aText} Acre, ${kText} Kanal, ${mText} Marla (${decimalAcres} Acres)`;
+}
+
 function getMouzaScopedManagementBills() {
     if (!selectedManagementMouza || selectedManagementMouza === 'all') return billData;
     return billData.filter(b => getBillMouza(b) === selectedManagementMouza);
+}
+
+function updateMgmtDupesFilterBanner(dupeInfo) {
+    const banner = document.getElementById('mgmtDupesFilterBanner');
+    const textEl = document.getElementById('mgmtDupesFilterText');
+    const clearBtn = document.getElementById('btnClearMgmtDupesFilter');
+    if (!banner) return;
+
+    const base = (showingOnlyRecentlyAdded && recentlyAddedKhataIds.size > 0)
+        ? billData.filter(b => recentlyAddedKhataIds.has(b.id))
+        : getMouzaScopedManagementBills();
+    const info = dupeInfo || getExtractorDuplicatePersonInfo(base);
+    const active = showingOnlyMgmtDuplicates && info.rowCount > 0;
+    banner.classList.toggle('d-none', !active);
+    banner.classList.toggle('d-flex', active);
+
+    const isUrdu = (selectedPatwariLang === 'urdu');
+    if (active && textEl) {
+        textEl.innerText = isUrdu
+            ? `🔁 ڈپلیکیٹ فلٹر فعال: ${info.rowCount.toLocaleString()} ریکارڈز (${info.groupCount.toLocaleString()} افراد — نام، ولدیت اور قوم یکساں)`
+            : `🔁 Duplicates Filter Active: ${info.rowCount.toLocaleString()} records (${info.groupCount.toLocaleString()} people with same Name, Father & Qaum)`;
+    }
+    if (clearBtn) {
+        clearBtn.innerText = isUrdu ? 'تمام ریکارڈز دکھائیں' : 'Show All Records';
+    }
+}
+
+function toggleMgmtDuplicatesFilter() {
+    const base = (showingOnlyRecentlyAdded && recentlyAddedKhataIds.size > 0)
+        ? billData.filter(b => recentlyAddedKhataIds.has(b.id))
+        : getMouzaScopedManagementBills();
+    const info = getExtractorDuplicatePersonInfo(base);
+    if (!showingOnlyMgmtDuplicates && info.rowCount === 0) return;
+
+    showingOnlyMgmtDuplicates = !showingOnlyMgmtDuplicates;
+    mgmtDisplayLimit = showingOnlyMgmtDuplicates
+        ? Math.max(DEFAULT_TABLE_LIMIT, info.rowCount)
+        : DEFAULT_TABLE_LIMIT;
+    renderManagementTable(getFilteredManagementBills(), showingOnlyMgmtDuplicates);
+}
+
+function clearMgmtDuplicatesFilter() {
+    if (!showingOnlyMgmtDuplicates) return;
+    showingOnlyMgmtDuplicates = false;
+    mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
+    renderManagementTable(getFilteredManagementBills());
 }
 
 function getFilteredManagementBills() {
@@ -1051,9 +1169,29 @@ function getFilteredManagementBills() {
         showingOnlyRecentlyAdded = false;
     }
 
-    const baseList = showingOnlyRecentlyAdded
+    let baseList = showingOnlyRecentlyAdded
         ? billData.filter(b => recentlyAddedKhataIds.has(b.id))
         : getMouzaScopedManagementBills();
+
+    if (showingOnlyMgmtDuplicates) {
+        const dupeInfo = getExtractorDuplicatePersonInfo(baseList);
+        if (dupeInfo.rowCount === 0) {
+            showingOnlyMgmtDuplicates = false;
+        } else {
+            const dupRows = baseList.filter(b => dupeInfo.duplicateBills.has(b));
+            const orderMap = new Map();
+            let nextOrder = 0;
+            dupRows.forEach(b => {
+                const pk = dupeInfo.personKeyByBill.get(b) || '';
+                if (!orderMap.has(pk)) orderMap.set(pk, nextOrder++);
+            });
+            baseList = dupRows.slice().sort((a, b) => {
+                const oa = orderMap.get(dupeInfo.personKeyByBill.get(a) || '') ?? 0;
+                const ob = orderMap.get(dupeInfo.personKeyByBill.get(b) || '') ?? 0;
+                return oa - ob;
+            });
+        }
+    }
 
     return baseList.filter(b => {
         const st = (b.status || 'UNPAID').toLowerCase();
@@ -1292,6 +1430,7 @@ function applyPatwariLanguageUI() {
     }
     applyColumnVisibility();
     updateDashboard();
+    updateManagementDashboard();
 }
 
 // ==========================================================================
@@ -3236,6 +3375,7 @@ function setupExtractorPage() {
                 e.preventDefault();
                 selectedExtractorMouza = selBtn.getAttribute('data-mouza') || 'all';
                 showingOnlyExtractorDuplicates = false;
+                extractorStatusFilter = 'all';
                 extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
                 const savedKey = getUserSelectedMouzaKey(activeUid);
                 if (savedKey) {
@@ -3287,10 +3427,56 @@ function setupExtractorPage() {
         };
     }
 
+    const btnFilterAllExt = document.getElementById('btnFilterAllExtractor');
+    if (btnFilterAllExt && !btnFilterAllExt.dataset.bound) {
+        btnFilterAllExt.dataset.bound = '1';
+        btnFilterAllExt.onclick = () => clearAllExtractorDashboardFilters();
+        btnFilterAllExt.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                clearAllExtractorDashboardFilters();
+            }
+        };
+    }
+
+    const btnFilterPaidExt = document.getElementById('btnFilterPaidExtractor');
+    if (btnFilterPaidExt && !btnFilterPaidExt.dataset.bound) {
+        btnFilterPaidExt.dataset.bound = '1';
+        btnFilterPaidExt.onclick = () => toggleExtractorStatusFilter('paid');
+        btnFilterPaidExt.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleExtractorStatusFilter('paid');
+            }
+        };
+    }
+
+    const btnFilterUnpaidExt = document.getElementById('btnFilterUnpaidExtractor');
+    if (btnFilterUnpaidExt && !btnFilterUnpaidExt.dataset.bound) {
+        btnFilterUnpaidExt.dataset.bound = '1';
+        btnFilterUnpaidExt.onclick = () => toggleExtractorStatusFilter('unpaid');
+        btnFilterUnpaidExt.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleExtractorStatusFilter('unpaid');
+            }
+        };
+    }
+
     const btnClearDupesFilter = document.getElementById('btnClearExtractorDupesFilter');
     if (btnClearDupesFilter && !btnClearDupesFilter.dataset.bound) {
         btnClearDupesFilter.dataset.bound = '1';
         btnClearDupesFilter.onclick = () => clearExtractorDuplicatesFilter();
+    }
+
+    const btnClearStatusFilter = document.getElementById('btnClearExtractorStatusFilter');
+    if (btnClearStatusFilter && !btnClearStatusFilter.dataset.bound) {
+        btnClearStatusFilter.dataset.bound = '1';
+        btnClearStatusFilter.onclick = () => {
+            extractorStatusFilter = 'all';
+            extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
+            renderExtractorTable(getFilteredExtractorBills());
+        };
     }
 
     document.querySelectorAll('#mainTable th.sortable').forEach(th => {
@@ -3607,70 +3793,195 @@ window.appDeleteRow = (docId, idx) => {
     deleteBill(docId, idx);
 };
 
-function updateDashboard() {
-    const statTotal = document.getElementById('statTotal');
-    const statTotalAmount = document.getElementById('statTotalAmount');
-    const statTotalArea = document.getElementById('statTotalArea');
-    const statTotalAreaLabel = document.getElementById('statTotalAreaLabel');
-    const statDupes = document.getElementById('statDupes');
-    const statDupesSub = document.getElementById('statDupesSub');
-    const statDupesFilterHint = document.getElementById('statDupesFilterHint');
-    const statDupesLabel = document.getElementById('statDupesLabel');
-    const btnFilterDupes = document.getElementById('btnFilterDupes');
-
-    const scoped = getMouzaScopedExtractorBills();
-    const total = scoped.length;
-    let sum = 0;
+function computeDashboardMetrics(scopedBills) {
+    const list = Array.isArray(scopedBills) ? scopedBills : [];
+    let totalAmount = 0;
+    let paidAmount = 0;
+    let paidCount = 0;
     let totalMarlas = 0;
 
-    scoped.forEach(b => {
+    for (let i = 0; i < list.length; i++) {
+        const b = list[i];
         const amt = parseFloat(String(b.amount || '0').replace(/,/g, '')) || 0;
-        sum += amt;
+        totalAmount += amt;
+        if ((b.status || '').toUpperCase() === 'PAID') {
+            paidCount++;
+            paidAmount += amt;
+        }
         totalMarlas += parseAreaToMarlas(b.area);
-    });
-
-    const dupeInfo = getExtractorDuplicatePersonInfo(scoped);
-    if (showingOnlyExtractorDuplicates && dupeInfo.rowCount === 0) {
-        showingOnlyExtractorDuplicates = false;
     }
 
+    const totalCount = list.length;
+    const unpaidCount = totalCount - paidCount;
+    const unpaidAmount = Math.max(0, totalAmount - paidAmount);
+    const recoveryPct = totalCount > 0
+        ? Number(((paidCount / totalCount) * 100).toFixed(1))
+        : 0;
+    const dupeInfo = getExtractorDuplicatePersonInfo(list);
+
+    return {
+        totalCount,
+        paidCount,
+        unpaidCount,
+        recoveryPct,
+        totalAmount,
+        paidAmount,
+        unpaidAmount,
+        totalMarlas,
+        dupeInfo
+    };
+}
+
+function applyUnifiedDashboardValues(cfg) {
+    const {
+        scopedBills,
+        ids,
+        dupesActive,
+        activeStatusFilter
+    } = cfg;
+
+    const metrics = computeDashboardMetrics(scopedBills);
     const isUrdu = (selectedPatwariLang === 'urdu');
-    if (statTotal) statTotal.innerText = total.toLocaleString();
-    if (statTotalAmount) statTotalAmount.innerText = "PKR " + sum.toLocaleString();
-    if (statTotalAreaLabel) statTotalAreaLabel.innerText = isUrdu ? 'کل رقبہ (Total Area)' : 'Total Area (Raqba)';
-    if (statTotalArea) {
-        statTotalArea.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
-        statTotalArea.innerText = formatTotalKanalMarla(totalMarlas, isUrdu);
-    }
-    if (statDupes) statDupes.innerText = dupeInfo.rowCount.toLocaleString();
-    if (statDupesLabel) statDupesLabel.innerText = isUrdu ? 'ڈپلیکیٹس (Duplicates)' : 'Duplicates';
 
-    if (statDupesSub) {
-        if (dupeInfo.groupCount > 0) {
-            statDupesSub.innerText = isUrdu
-                ? `(${dupeInfo.groupCount.toLocaleString()} افراد)`
-                : `(${dupeInfo.groupCount.toLocaleString()} people)`;
-            statDupesSub.classList.remove('d-none');
+    const totalEl = document.getElementById(ids.total);
+    const totalLbl = document.getElementById(ids.totalLabel);
+    const paidEl = document.getElementById(ids.paid);
+    const paidLbl = document.getElementById(ids.paidLabel);
+    const unpaidEl = document.getElementById(ids.unpaid);
+    const unpaidLbl = document.getElementById(ids.unpaidLabel);
+    const recoveryEl = document.getElementById(ids.recovery);
+    const recoveryLbl = document.getElementById(ids.recoveryLabel);
+    const amountEl = document.getElementById(ids.amount);
+    const amountLbl = document.getElementById(ids.amountLabel);
+    const amountBreakEl = document.getElementById(ids.amountBreakdown);
+    const areaEl = document.getElementById(ids.area);
+    const areaLbl = document.getElementById(ids.areaLabel);
+    const acresEl = document.getElementById(ids.acres);
+    const dupesEl = document.getElementById(ids.dupes);
+    const dupesLbl = document.getElementById(ids.dupesLabel);
+    const dupesSubEl = document.getElementById(ids.dupesSub);
+    const dupesHintEl = document.getElementById(ids.dupesHint);
+    const btnDupes = document.getElementById(ids.btnDupes);
+    const btnPaid = document.getElementById(ids.btnPaid);
+    const btnUnpaid = document.getElementById(ids.btnUnpaid);
+
+    if (totalLbl) totalLbl.innerText = isUrdu ? 'کل بلز (Total Bills)' : 'Total Bills';
+    if (totalEl) totalEl.innerText = metrics.totalCount.toLocaleString();
+
+    if (paidLbl) paidLbl.innerText = isUrdu ? 'ادائیگی شدہ' : 'Paid';
+    if (paidEl) paidEl.innerText = metrics.paidCount.toLocaleString();
+
+    if (unpaidLbl) unpaidLbl.innerText = isUrdu ? 'بقایا / غیر ادا' : 'Unpaid';
+    if (unpaidEl) unpaidEl.innerText = metrics.unpaidCount.toLocaleString();
+
+    if (recoveryLbl) recoveryLbl.innerText = isUrdu ? 'ریکوری فیصد' : 'Recovery %';
+    if (recoveryEl) recoveryEl.innerText = `${metrics.recoveryPct}%`;
+
+    if (amountLbl) amountLbl.innerText = isUrdu ? 'کل رقم (مقررہ تاریخ تک)' : 'Total Collection (Within)';
+    if (amountEl) amountEl.innerText = "PKR " + metrics.totalAmount.toLocaleString();
+    if (amountBreakEl) {
+        if (metrics.totalAmount > 0) {
+            amountBreakEl.innerText = isUrdu
+                ? `وصول شدہ: PKR ${metrics.paidAmount.toLocaleString()} | بقایا: PKR ${metrics.unpaidAmount.toLocaleString()}`
+                : `Paid: PKR ${metrics.paidAmount.toLocaleString()} | Unpaid: PKR ${metrics.unpaidAmount.toLocaleString()}`;
+            amountBreakEl.classList.remove('d-none');
         } else {
-            statDupesSub.innerText = '';
-            statDupesSub.classList.add('d-none');
+            amountBreakEl.innerText = '';
+            amountBreakEl.classList.add('d-none');
         }
     }
 
-    if (statDupesFilterHint) {
-        statDupesFilterHint.classList.toggle('d-none', dupeInfo.rowCount === 0);
-        statDupesFilterHint.innerText = showingOnlyExtractorDuplicates
+    if (areaLbl) areaLbl.innerText = isUrdu ? 'کل رقبہ (Total Area)' : 'Total Area (Raqba)';
+    if (areaEl) {
+        areaEl.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+        areaEl.innerText = formatTotalKanalMarla(metrics.totalMarlas, isUrdu);
+    }
+    if (acresEl) {
+        acresEl.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+        acresEl.innerText = formatTotalAcreKanalMarla(metrics.totalMarlas, isUrdu);
+    }
+
+    if (dupesLbl) dupesLbl.innerText = isUrdu ? 'ڈپلیکیٹس (Duplicates)' : 'Duplicates';
+    if (dupesEl) dupesEl.innerText = metrics.dupeInfo.rowCount.toLocaleString();
+    if (dupesSubEl) {
+        if (metrics.dupeInfo.groupCount > 0) {
+            dupesSubEl.innerText = isUrdu
+                ? `(${metrics.dupeInfo.groupCount.toLocaleString()} افراد)`
+                : `(${metrics.dupeInfo.groupCount.toLocaleString()} people)`;
+            dupesSubEl.classList.remove('d-none');
+        } else {
+            dupesSubEl.innerText = '';
+            dupesSubEl.classList.add('d-none');
+        }
+    }
+
+    const dupesFilterOn = !!(dupesActive && metrics.dupeInfo.rowCount > 0);
+    if (dupesHintEl) {
+        dupesHintEl.classList.toggle('d-none', metrics.dupeInfo.rowCount === 0);
+        dupesHintEl.innerText = dupesFilterOn
             ? (isUrdu ? 'تمام دکھائیں' : 'Show All')
             : (isUrdu ? 'فلٹر' : 'Filter');
     }
 
-    if (btnFilterDupes) {
-        btnFilterDupes.classList.toggle('has-dupes', dupeInfo.rowCount > 0);
-        btnFilterDupes.classList.toggle('active', showingOnlyExtractorDuplicates && dupeInfo.rowCount > 0);
-        btnFilterDupes.setAttribute('aria-pressed', String(showingOnlyExtractorDuplicates && dupeInfo.rowCount > 0));
+    if (btnDupes) {
+        btnDupes.classList.toggle('has-dupes', metrics.dupeInfo.rowCount > 0);
+        btnDupes.classList.toggle('active', dupesFilterOn);
+        btnDupes.setAttribute('aria-pressed', String(dupesFilterOn));
     }
 
-    updateExtractorDupesFilterBanner(dupeInfo);
+    if (btnPaid) {
+        const isPaidActive = activeStatusFilter === 'paid';
+        btnPaid.classList.toggle('active', isPaidActive);
+        btnPaid.setAttribute('aria-pressed', String(isPaidActive));
+    }
+    if (btnUnpaid) {
+        const isUnpaidActive = activeStatusFilter === 'unpaid';
+        btnUnpaid.classList.toggle('active', isUnpaidActive);
+        btnUnpaid.setAttribute('aria-pressed', String(isUnpaidActive));
+    }
+
+    return metrics;
+}
+
+function updateDashboard() {
+    if (!document.getElementById('statTotal')) return;
+    const scoped = getMouzaScopedExtractorBills();
+    const preDupe = getExtractorDuplicatePersonInfo(scoped);
+    if (showingOnlyExtractorDuplicates && preDupe.rowCount === 0) {
+        showingOnlyExtractorDuplicates = false;
+    }
+
+    const metrics = applyUnifiedDashboardValues({
+        scopedBills: scoped,
+        dupesActive: showingOnlyExtractorDuplicates,
+        activeStatusFilter: extractorStatusFilter,
+        ids: {
+            total: 'statTotal',
+            totalLabel: 'statTotalLabel',
+            paid: 'statPaid',
+            paidLabel: 'statPaidLabel',
+            unpaid: 'statUnpaid',
+            unpaidLabel: 'statUnpaidLabel',
+            recovery: 'statRecovery',
+            recoveryLabel: 'statRecoveryLabel',
+            amount: 'statTotalAmount',
+            amountLabel: 'statTotalAmountLabel',
+            amountBreakdown: 'statAmountBreakdown',
+            area: 'statTotalArea',
+            areaLabel: 'statTotalAreaLabel',
+            acres: 'statTotalAcres',
+            dupes: 'statDupes',
+            dupesLabel: 'statDupesLabel',
+            dupesSub: 'statDupesSub',
+            dupesHint: 'statDupesFilterHint',
+            btnDupes: 'btnFilterDupes',
+            btnPaid: 'btnFilterPaidExtractor',
+            btnUnpaid: 'btnFilterUnpaidExtractor'
+        }
+    });
+
+    updateExtractorDupesFilterBanner(metrics.dupeInfo);
+    updateExtractorStatusFilterBanner();
 }
 
 function renderColumnToggles() {
@@ -3782,6 +4093,7 @@ function setupManagementPage() {
                 e.preventDefault();
                 selectedManagementMouza = selBtn.getAttribute('data-mouza') || 'all';
                 showingOnlyRecentlyAdded = false;
+                showingOnlyMgmtDuplicates = false;
                 updateAddedKhatasFilterBanner();
                 mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
                 const savedKey = getUserSelectedMouzaKey(activeUid);
@@ -3810,6 +4122,80 @@ function setupManagementPage() {
             mFilter();
             if (selectedPatwariLang === 'urdu') {
                 translatePatwariNamesInBackground();
+            }
+        };
+    }
+
+    const btnFilterDupesMgmt = document.getElementById('btnFilterDupesMgmt');
+    if (btnFilterDupesMgmt && !btnFilterDupesMgmt.dataset.bound) {
+        btnFilterDupesMgmt.dataset.bound = '1';
+        btnFilterDupesMgmt.onclick = () => toggleMgmtDuplicatesFilter();
+        btnFilterDupesMgmt.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleMgmtDuplicatesFilter();
+            }
+        };
+    }
+
+    const btnClearMgmtDupes = document.getElementById('btnClearMgmtDupesFilter');
+    if (btnClearMgmtDupes && !btnClearMgmtDupes.dataset.bound) {
+        btnClearMgmtDupes.dataset.bound = '1';
+        btnClearMgmtDupes.onclick = () => clearMgmtDuplicatesFilter();
+    }
+
+    const btnFilterAllMgmt = document.getElementById('btnFilterAllMgmt');
+    if (btnFilterAllMgmt && !btnFilterAllMgmt.dataset.bound) {
+        btnFilterAllMgmt.dataset.bound = '1';
+        const resetMgmtView = () => {
+            showingOnlyMgmtDuplicates = false;
+            showingOnlyRecentlyAdded = false;
+            if (mStatusFilter) mStatusFilter.value = 'all';
+            mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
+            updateAddedKhatasFilterBanner();
+            mFilter();
+        };
+        btnFilterAllMgmt.onclick = resetMgmtView;
+        btnFilterAllMgmt.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                resetMgmtView();
+            }
+        };
+    }
+
+    const btnFilterPaidMgmt = document.getElementById('btnFilterPaidMgmt');
+    if (btnFilterPaidMgmt && !btnFilterPaidMgmt.dataset.bound) {
+        btnFilterPaidMgmt.dataset.bound = '1';
+        const togglePaidMgmt = () => {
+            if (!mStatusFilter) return;
+            mStatusFilter.value = (mStatusFilter.value === 'paid') ? 'all' : 'paid';
+            mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
+            mFilter();
+        };
+        btnFilterPaidMgmt.onclick = togglePaidMgmt;
+        btnFilterPaidMgmt.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                togglePaidMgmt();
+            }
+        };
+    }
+
+    const btnFilterUnpaidMgmt = document.getElementById('btnFilterUnpaidMgmt');
+    if (btnFilterUnpaidMgmt && !btnFilterUnpaidMgmt.dataset.bound) {
+        btnFilterUnpaidMgmt.dataset.bound = '1';
+        const toggleUnpaidMgmt = () => {
+            if (!mStatusFilter) return;
+            mStatusFilter.value = (mStatusFilter.value === 'unpaid') ? 'all' : 'unpaid';
+            mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
+            mFilter();
+        };
+        btnFilterUnpaidMgmt.onclick = toggleUnpaidMgmt;
+        btnFilterUnpaidMgmt.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleUnpaidMgmt();
             }
         };
     }
@@ -4650,29 +5036,46 @@ async function saveEditedConsumer() {
 }
 
 function updateManagementDashboard() {
-    const mStatTotal = document.getElementById('mStatTotal');
-    const mStatPaid = document.getElementById('mStatPaid');
-    const mStatUnpaid = document.getElementById('mStatUnpaid');
-    const mStatAmount = document.getElementById('mStatAmount');
-    const mStatRecovery = document.getElementById('mStatRecovery');
-
+    if (!document.getElementById('mStatTotal')) return;
     const scoped = getMouzaScopedManagementBills();
-    let sum = 0, paidCount = 0;
-    scoped.forEach(b => {
-        const amt = parseFloat(String(b.amount || '0').replace(/,/g, '')) || 0;
-        sum += amt;
-        if ((b.status || '').toUpperCase() === 'PAID') paidCount++;
+    const preDupe = getExtractorDuplicatePersonInfo(scoped);
+    if (showingOnlyMgmtDuplicates && preDupe.rowCount === 0) {
+        showingOnlyMgmtDuplicates = false;
+    }
+
+    const mStatusFilter = document.getElementById('mStatusFilter');
+    const activeStatus = mStatusFilter ? mStatusFilter.value : 'all';
+
+    const metrics = applyUnifiedDashboardValues({
+        scopedBills: scoped,
+        dupesActive: showingOnlyMgmtDuplicates,
+        activeStatusFilter: activeStatus,
+        ids: {
+            total: 'mStatTotal',
+            totalLabel: 'mStatTotalLabel',
+            paid: 'mStatPaid',
+            paidLabel: 'mStatPaidLabel',
+            unpaid: 'mStatUnpaid',
+            unpaidLabel: 'mStatUnpaidLabel',
+            recovery: 'mStatRecovery',
+            recoveryLabel: 'mStatRecoveryLabel',
+            amount: 'mStatAmount',
+            amountLabel: 'mStatAmountLabel',
+            amountBreakdown: 'mStatAmountBreakdown',
+            area: 'mStatTotalArea',
+            areaLabel: 'mStatTotalAreaLabel',
+            acres: 'mStatTotalAcres',
+            dupes: 'mStatDupes',
+            dupesLabel: 'mStatDupesLabel',
+            dupesSub: 'mStatDupesSub',
+            dupesHint: 'mStatDupesFilterHint',
+            btnDupes: 'btnFilterDupesMgmt',
+            btnPaid: 'btnFilterPaidMgmt',
+            btnUnpaid: 'btnFilterUnpaidMgmt'
+        }
     });
 
-    const totalCount = scoped.length;
-    const unpaidCount = totalCount - paidCount;
-    const recoveryPct = totalCount > 0 ? Math.round((paidCount / totalCount) * 100) : 0;
-
-    if (mStatTotal) mStatTotal.innerText = totalCount.toLocaleString();
-    if (mStatPaid) mStatPaid.innerText = paidCount.toLocaleString();
-    if (mStatUnpaid) mStatUnpaid.innerText = unpaidCount.toLocaleString();
-    if (mStatAmount) mStatAmount.innerText = "Total: PKR " + sum.toLocaleString();
-    if (mStatRecovery) mStatRecovery.innerText = `${recoveryPct}%`;
+    updateMgmtDupesFilterBanner(metrics.dupeInfo);
 }
 
 function mFilter() {
