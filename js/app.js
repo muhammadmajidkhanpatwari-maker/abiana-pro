@@ -3416,8 +3416,9 @@ function setupManagementPage() {
 
     applyPatwariLanguageUI();
     populateMouzaDropdowns();
+    setupGovExtensionBridge();
 
-    if (btnProcessExcel) btnProcessExcel.onclick = processExcelFile;
+    if (btnProcessExcel) btnProcessExcel.onclick = () => processExcelFile(null);
     if (mSearchInput) {
         mSearchInput.oninput = () => {
             mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
@@ -3490,130 +3491,305 @@ function cleanVal(val) {
     return s.replace(/^0+/, '') || "0";
 }
 
-async function processExcelFile() {
+// ==========================================================================
+// GOV PORTAL CHROME EXTENSION BRIDGE (management.html)
+// ==========================================================================
+const EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/YOUR_EXTENSION_ID';
+let isExtensionInstalled = false;
+let govExtensionBridgeBound = false;
+let govFetchInFlight = false;
+let govFetchTimeoutId = null;
+
+function setGovExtensionStatusAlert(text, variant = 'info') {
+    const alertEl = document.getElementById('govExtStatusAlert');
+    if (!alertEl) return;
+    if (!text) {
+        alertEl.className = 'alert py-2 px-3 small fw-semibold mt-2 mb-0 d-none';
+        alertEl.innerText = '';
+        return;
+    }
+    alertEl.className = `alert alert-${variant} py-2 px-3 small fw-semibold mt-2 mb-0`;
+    alertEl.innerText = text;
+}
+
+function setGovFetchLoadingState(isLoading) {
+    govFetchInFlight = !!isLoading;
+    const btn = document.getElementById('btnFetchSyncGovData');
+    const loadingBox = document.getElementById('govExtLoadingBox');
+    if (btn) btn.disabled = !!isLoading;
+    if (loadingBox) {
+        loadingBox.classList.toggle('d-none', !isLoading);
+        loadingBox.classList.toggle('d-flex', !!isLoading);
+    }
+}
+
+function updateGovExtensionBridgeUI() {
+    const notInstalledView = document.getElementById('govExtNotInstalledView');
+    const installedView = document.getElementById('govExtInstalledView');
+    const installLink = document.getElementById('btnInstallGovExtension');
+    const badge = document.getElementById('govExtBadge');
+
+    if (installLink) {
+        installLink.href = EXTENSION_STORE_URL;
+    }
+    if (notInstalledView) {
+        notInstalledView.classList.toggle('d-none', isExtensionInstalled);
+    }
+    if (installedView) {
+        installedView.classList.toggle('d-none', !isExtensionInstalled);
+    }
+    if (badge) {
+        if (isExtensionInstalled) {
+            badge.className = 'badge bg-success-subtle text-success border border-success align-self-start align-self-md-center';
+            badge.innerText = 'Extension Active ✓';
+        } else {
+            badge.className = 'badge bg-warning-subtle text-warning-emphasis border align-self-start align-self-md-center';
+            badge.innerText = 'Extension Required';
+        }
+    }
+}
+
+function base64ToExcelFile(base64Str, fileName = 'gov_recovery.xlsx') {
+    const cleanBase64 = String(base64Str || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    const binaryStr = atob(cleanBase64);
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+    }
+    const safeName = String(fileName || 'gov_recovery.xlsx').trim() || 'gov_recovery.xlsx';
+    const lowerName = safeName.toLowerCase();
+    const mimeType = lowerName.endsWith('.csv')
+        ? 'text/csv'
+        : lowerName.endsWith('.xls')
+            ? 'application/vnd.ms-excel'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    return new File([bytes], safeName, { type: mimeType });
+}
+
+async function handleGovExtensionMessage(event) {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'ABIANA_EXT_PONG') {
+        isExtensionInstalled = true;
+        updateGovExtensionBridgeUI();
+        return;
+    }
+
+    if (msg.type === 'ABIANA_GOV_DATA_RESULT') {
+        if (govFetchTimeoutId) {
+            clearTimeout(govFetchTimeoutId);
+            govFetchTimeoutId = null;
+        }
+        setGovFetchLoadingState(false);
+
+        if (msg.success === true && msg.fileBase64) {
+            try {
+                const govFile = base64ToExcelFile(msg.fileBase64, msg.fileName || 'gov_recovery.xlsx');
+                setGovExtensionStatusAlert('📥 گورنمنٹ پورٹل کی فائل موصول ہو گئی، کلاؤڈ سنک جاری ہے...', 'info');
+                const syncResult = await processExcelFile(govFile);
+                if (syncResult && typeof syncResult.updates === 'number') {
+                    setGovExtensionStatusAlert(
+                        `✅ گورنمنٹ سائٹ سے سنکرونائزیشن مکمل! اپڈیٹ شدہ کھاتہ جات: ${syncResult.updates.toLocaleString()} | کھاتہ نہ ملا: ${(syncResult.mismatched || 0).toLocaleString()}`,
+                        'success'
+                    );
+                }
+            } catch (err) {
+                console.error('Gov extension file sync error:', err);
+                const errMsg = "گورنمنٹ پورٹل کی فائل پراسیس کرنے میں خرابی: " + (err?.message || err);
+                setGovExtensionStatusAlert(errMsg, 'danger');
+                alert(errMsg);
+            }
+            return;
+        }
+
+        const errMsg = (msg.errorCode === 'NO_GOV_TAB')
+            ? "برائے مہربانی دوسرے ٹیب میں eabiana-irrigation.punjab.gov.pk کا Recovery صفحہ کھول کر Year, Season اور Village منتخب کر کے Filter دبائیں، پھر دوبارہ کوشش کریں۔"
+            : (msg.message || "گورنمنٹ پورٹل سے ڈیٹا حاصل کرنے میں خرابی پیش آئی۔");
+        setGovExtensionStatusAlert(errMsg, 'danger');
+        alert(errMsg);
+    }
+}
+
+function handleFetchSyncFromGovSite() {
     if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+    if (govFetchInFlight) return;
+
+    setGovExtensionStatusAlert('', 'info');
+    setGovFetchLoadingState(true);
+
+    if (govFetchTimeoutId) {
+        clearTimeout(govFetchTimeoutId);
+    }
+    govFetchTimeoutId = setTimeout(() => {
+        govFetchTimeoutId = null;
+        if (!govFetchInFlight) return;
+        setGovFetchLoadingState(false);
+        const timeoutMsg = "گورنمنٹ پورٹل سے 20 سیکنڈ میں جواب موصول نہیں ہوا۔ براہ کرم یقینی بنائیں کہ ایکسٹینشن فعال ہے اور گورنمنٹ پورٹل کا Recovery صفحہ کھلا ہوا ہے۔";
+        setGovExtensionStatusAlert(timeoutMsg, 'warning');
+        alert(timeoutMsg);
+    }, 20000);
+
+    window.postMessage({ type: 'ABIANA_FETCH_GOV_DATA' }, '*');
+}
+
+function setupGovExtensionBridge() {
+    const card = document.getElementById('govAutoFetchCard');
+    if (!card) return;
+
+    const btnFetch = document.getElementById('btnFetchSyncGovData');
+    if (btnFetch) {
+        btnFetch.onclick = handleFetchSyncFromGovSite;
+    }
+    const installLink = document.getElementById('btnInstallGovExtension');
+    if (installLink) {
+        installLink.href = EXTENSION_STORE_URL;
+    }
+
+    if (!govExtensionBridgeBound) {
+        govExtensionBridgeBound = true;
+        window.addEventListener('message', handleGovExtensionMessage);
+    }
+
+    updateGovExtensionBridgeUI();
+    window.postMessage({ type: 'ABIANA_EXT_PING' }, '*');
+    setTimeout(() => {
+        if (!isExtensionInstalled) {
+            window.postMessage({ type: 'ABIANA_EXT_PING' }, '*');
+        }
+    }, 1000);
+}
+
+async function processExcelFile(providedFile = null) {
+    if (!currentUser) {
+        alert("پہلے لاگ ان کریں / Please log in first.");
+        return null;
+    }
     const mExcelFile = document.getElementById('mExcelFile');
     const excelSyncProgress = document.getElementById('excelSyncProgress');
-    const file = mExcelFile ? mExcelFile.files[0] : null;
-    if (!file) return alert("براہ کرم ایکسل فائل منتخب کریں / Select Excel file!");
+    const customFile = (providedFile && typeof providedFile.arrayBuffer === 'function') ? providedFile : null;
+    const file = customFile || (mExcelFile ? mExcelFile.files[0] : null);
+    if (!file) {
+        alert("براہ کرم ایکسل فائل منتخب کریں / Select Excel file!");
+        return null;
+    }
 
     if (excelSyncProgress) excelSyncProgress.classList.remove('d-none');
     setCloudStatus("Reading Excel...");
 
-    const reader = new FileReader();
-    reader.onload = async function(e) {
-        try {
-            const data = new Uint8Array(e.target.result);
-            const workbook = XLSX.read(data, { type: 'array' });
-            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+    try {
+        const buffer = await file.arrayBuffer();
+        const data = new Uint8Array(buffer);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
 
-            const scopedBills = getMouzaScopedManagementBills();
-            const khataMap = new Map();
-            scopedBills.forEach(item => {
-                const k = cleanVal(item.khata);
-                if (k) {
-                    if (!khataMap.has(k)) khataMap.set(k, []);
-                    khataMap.get(k).push(item);
-                }
-            });
+        const scopedBills = getMouzaScopedManagementBills();
+        const khataMap = new Map();
+        scopedBills.forEach(item => {
+            const k = cleanVal(item.khata);
+            if (k) {
+                if (!khataMap.has(k)) khataMap.set(k, []);
+                khataMap.get(k).push(item);
+            }
+        });
 
-            let updates = 0;
-            mMismatchList = [];
-            const legacyUpdates = [];
-            const touchedPackIds = new Set();
-            const nowIso = new Date().toISOString();
+        let updates = 0;
+        mMismatchList = [];
+        const legacyUpdates = [];
+        const touchedPackIds = new Set();
+        const nowIso = new Date().toISOString();
 
-            for (let i = 1; i < rows.length; i++) {
-                const row = rows[i];
-                if (!row || row.length < 4) continue;
+        for (let i = 1; i < rows.length; i++) {
+            const row = rows[i];
+            if (!row || row.length < 4) continue;
 
-                const khataEx = cleanVal(row[3]); // Col D
-                const statusEx = String(row[14] || "").toUpperCase().trim(); // Col O
+            const khataEx = cleanVal(row[3]); // Col D
+            const statusEx = String(row[14] || "").toUpperCase().trim(); // Col O
 
-                if (!khataEx) continue;
+            if (!khataEx) continue;
 
-                let finalStatus = "UNPAID";
-                if (statusEx.includes("UNPAID")) {
-                    finalStatus = "UNPAID";
-                } else if (statusEx.includes("PAID")) {
-                    finalStatus = "PAID";
-                }
+            let finalStatus = "UNPAID";
+            if (statusEx.includes("UNPAID")) {
+                finalStatus = "UNPAID";
+            } else if (statusEx.includes("PAID")) {
+                finalStatus = "PAID";
+            }
 
-                const matches = khataMap.get(khataEx);
-                if (matches && matches.length > 0) {
-                    matches.forEach(match => {
-                        if (match.status !== finalStatus) {
-                            match.status = finalStatus;
-                            match.updatedAt = nowIso;
-                            if (match._packDocId && packDocsStore[match._packDocId]) {
-                                const pBills = packDocsStore[match._packDocId].bills;
-                                if (pBills[match._packIdx]) {
-                                    pBills[match._packIdx] = {
-                                        ...pBills[match._packIdx],
-                                        status: finalStatus,
-                                        updatedAt: nowIso
-                                    };
-                                    touchedPackIds.add(match._packDocId);
-                                }
-                            } else if (match.id) {
-                                legacyUpdates.push({ id: match.id, status: finalStatus });
+            const matches = khataMap.get(khataEx);
+            if (matches && matches.length > 0) {
+                matches.forEach(match => {
+                    if (match.status !== finalStatus) {
+                        match.status = finalStatus;
+                        match.updatedAt = nowIso;
+                        if (match._packDocId && packDocsStore[match._packDocId]) {
+                            const pBills = packDocsStore[match._packDocId].bills;
+                            if (pBills[match._packIdx]) {
+                                pBills[match._packIdx] = {
+                                    ...pBills[match._packIdx],
+                                    status: finalStatus,
+                                    updatedAt: nowIso
+                                };
+                                touchedPackIds.add(match._packDocId);
                             }
-                            updates++;
+                        } else if (match.id) {
+                            legacyUpdates.push({ id: match.id, status: finalStatus });
                         }
-                    });
-                } else {
-                    mMismatchList.push({ Khata: khataEx, Status: finalStatus });
-                }
+                        updates++;
+                    }
+                });
+            } else {
+                mMismatchList.push({ Khata: khataEx, Status: finalStatus });
             }
-
-            const ops = [];
-            legacyUpdates.forEach(u => ops.push({ type: 'legacy', id: u.id, status: u.status }));
-            touchedPackIds.forEach(pid => {
-                if (packDocsStore[pid]) {
-                    ops.push({ type: 'pack', id: pid, bills: packDocsStore[pid].bills });
-                }
-            });
-
-            if (ops.length > 0) {
-                setCloudStatus("Updating Cloud Records...");
-                const chunkSize = 150;
-                for (let i = 0; i < ops.length; i += chunkSize) {
-                    const chunk = ops.slice(i, i + chunkSize);
-                    const batch = writeBatch(db);
-                    chunk.forEach(op => {
-                        const docRef = doc(db, "users", currentUser.uid, "abiana_bills", op.id);
-                        if (op.type === 'pack') {
-                            batch.update(docRef, {
-                                bills: op.bills,
-                                updatedAt: nowIso
-                            });
-                        } else {
-                            batch.update(docRef, {
-                                status: op.status,
-                                updatedAt: nowIso
-                            });
-                        }
-                    });
-                    await batch.commit();
-                }
-            }
-
-            recordHistorySnapshot();
-            renderManagementTable(getFilteredManagementBills());
-            updateMismatchUI();
-            setCloudStatus("Cloud Connected 🟢");
-
-            alert(`✅ سنکرونائزیشن مکمل ہو گئی!\nUpdated: ${updates.toLocaleString()}\nMismatched (کھاتہ نہ ملا): ${mMismatchList.length}`);
-        } catch (err) {
-            console.error("Excel process error:", err);
-            alert("ایکسل فائل پراسیس کرنے میں خرابی / Error processing Excel file: " + err.message);
-        } finally {
-            if (excelSyncProgress) excelSyncProgress.classList.add('d-none');
-            setCloudStatus("Cloud Connected 🟢");
         }
-    };
-    reader.readAsArrayBuffer(file);
+
+        const ops = [];
+        legacyUpdates.forEach(u => ops.push({ type: 'legacy', id: u.id, status: u.status }));
+        touchedPackIds.forEach(pid => {
+            if (packDocsStore[pid]) {
+                ops.push({ type: 'pack', id: pid, bills: packDocsStore[pid].bills });
+            }
+        });
+
+        if (ops.length > 0) {
+            setCloudStatus("Updating Cloud Records...");
+            const chunkSize = 150;
+            for (let i = 0; i < ops.length; i += chunkSize) {
+                const chunk = ops.slice(i, i + chunkSize);
+                const batch = writeBatch(db);
+                chunk.forEach(op => {
+                    const docRef = doc(db, "users", currentUser.uid, "abiana_bills", op.id);
+                    if (op.type === 'pack') {
+                        batch.update(docRef, {
+                            bills: op.bills,
+                            updatedAt: nowIso
+                        });
+                    } else {
+                        batch.update(docRef, {
+                            status: op.status,
+                            updatedAt: nowIso
+                        });
+                    }
+                });
+                await batch.commit();
+            }
+        }
+
+        recordHistorySnapshot();
+        renderManagementTable(getFilteredManagementBills());
+        updateMismatchUI();
+        setCloudStatus("Cloud Connected 🟢");
+
+        alert(`✅ سنکرونائزیشن مکمل ہو گئی!\nUpdated: ${updates.toLocaleString()}\nMismatched (کھاتہ نہ ملا): ${mMismatchList.length}`);
+        return { updates, mismatched: mMismatchList.length };
+    } catch (err) {
+        console.error("Excel process error:", err);
+        alert("ایکسل فائل پراسیس کرنے میں خرابی / Error processing Excel file: " + err.message);
+        return null;
+    } finally {
+        if (excelSyncProgress) excelSyncProgress.classList.add('d-none');
+        setCloudStatus("Cloud Connected 🟢");
+    }
 }
 
 async function addNewConsumer() {

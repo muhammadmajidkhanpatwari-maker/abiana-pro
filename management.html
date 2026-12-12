@@ -288,6 +288,42 @@
                         </div>
                     </div>
 
+                    <!-- Auto Fetch from Gov Website (Extension Bridge) Card -->
+                    <div class="card p-3 mt-2 no-print border border-2 border-primary-subtle shadow-sm bg-white" id="govAutoFetchCard">
+                        <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-2">
+                            <div>
+                                <h6 class="fw-bold text-primary mb-1">🌐 Auto Fetch from Gov Website (گورنمنٹ ویب سائٹ سے خودکار ڈیٹا حاصل کریں)</h6>
+                                <p class="text-muted small mb-0">ایکسٹینشن کے ذریعے پنجاب آبیانہ گورنمنٹ پورٹل سے براہِ راست ایکسل ڈیٹا اٹھا کر کلاؤڈ سنک کریں۔</p>
+                            </div>
+                            <span class="badge bg-secondary-subtle text-secondary border align-self-start align-self-md-center" id="govExtBadge">Extension Checking...</span>
+                        </div>
+
+                        <!-- State 1: Extension Not Installed -->
+                        <div id="govExtNotInstalledView" class="p-3 rounded bg-light border text-center">
+                            <a id="btnInstallGovExtension" href="https://chromewebstore.google.com/detail/YOUR_EXTENSION_ID" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary fw-bold px-4 py-2 shadow-sm">
+                                🧩 Install Helper Extension (ہیلپر ایکسٹینشن انسٹال کریں)
+                            </a>
+                            <p class="text-muted small fw-semibold mb-0 mt-2">
+                                گورنمنٹ ویب سائٹ سے براہِ راست ڈیٹا اٹھانے کے لیے ایک بار ایکسٹینشن انسٹال کریں۔
+                            </p>
+                        </div>
+
+                        <!-- State 2: Extension Installed -->
+                        <div id="govExtInstalledView" class="d-none">
+                            <div class="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2">
+                                <button type="button" class="btn btn-primary fw-bold px-4 py-2 shadow-sm flex-grow-1" id="btnFetchSyncGovData" style="background: linear-gradient(135deg, #0d6efd 0%, #198754 100%); border: none;">
+                                    ⚡ Fetch &amp; Sync from Gov Site (گورنمنٹ سائٹ سے براہِ راست سنک کریں)
+                                </button>
+                            </div>
+                            <div id="govExtLoadingBox" class="d-none mt-2 p-2 rounded bg-info-subtle text-primary-emphasis border border-info-subtle align-items-center justify-content-center gap-2 small fw-bold">
+                                <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                                <span>گورنمنٹ پورٹل سے ڈیٹا حاصل کیا جا رہا ہے...</span>
+                            </div>
+                        </div>
+
+                        <div id="govExtStatusAlert" class="alert py-2 px-3 small fw-semibold mt-2 mb-0 d-none" role="alert"></div>
+                    </div>
+
                     <!-- ADSTERRA IN-CONTENT BANNER (468x60) -->
                     <div class="adsterra-banner-container text-center no-print my-2">
                         <script>
