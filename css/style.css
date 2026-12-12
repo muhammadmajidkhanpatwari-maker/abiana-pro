@@ -1317,4 +1317,35 @@ body.patwari-lang-urdu #mLangFilter,
     }
 }
 
+/* Clickable Duplicate Stat Filter Tile */
+.stat-dupe-btn {
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    user-select: none;
+}
+
+.stat-dupe-btn.has-dupes:hover,
+.stat-dupe-btn.has-dupes:focus-visible {
+    background-color: rgba(220, 53, 69, 0.08);
+    border-color: rgba(220, 53, 69, 0.35);
+    outline: none;
+}
+
+.stat-dupe-btn.active {
+    background-color: rgba(220, 53, 69, 0.14);
+    border-color: var(--danger-color);
+    box-shadow: 0 0 0 2px rgba(220, 53, 69, 0.2);
+}
+
+[data-bs-theme="dark"] .stat-dupe-btn.has-dupes:hover,
+[data-bs-theme="dark"] .stat-dupe-btn.has-dupes:focus-visible {
+    background-color: rgba(220, 53, 69, 0.18);
+}
+
+[data-bs-theme="dark"] .stat-dupe-btn.active {
+    background-color: rgba(220, 53, 69, 0.26);
+}
+
+
 

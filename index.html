@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=6.7">
+    <link rel="stylesheet" href="css/style.css?v=6.8">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -274,12 +274,24 @@
                             <div id="statTotal" class="stat-value">0</div>
                         </div>
                         <div class="col-6">
-                            <div class="stat-label text-danger">Duplicates</div>
-                            <div id="statDupes" class="stat-value stat-dupe">0</div>
+                            <div id="btnFilterDupes" class="stat-dupe-btn rounded p-1" role="button" tabindex="0" title="ڈپلیکیٹ کھاتہ دار فلٹر کریں (نام، ولدیت اور قوم یکساں) / Click to filter duplicate people">
+                                <div class="stat-label text-danger d-flex align-items-center justify-content-between gap-1">
+                                    <span id="statDupesLabel">Duplicates</span>
+                                    <span id="statDupesFilterHint" class="badge bg-danger-subtle text-danger border border-danger-subtle d-none" style="font-size: 0.65rem;">فلٹر</span>
+                                </div>
+                                <div class="d-flex align-items-baseline gap-2">
+                                    <div id="statDupes" class="stat-value stat-dupe">0</div>
+                                    <small id="statDupesSub" class="text-muted fw-semibold d-none" style="font-size: 0.72rem;"></small>
+                                </div>
+                            </div>
                         </div>
                         <div class="col-12 mt-2 border-top pt-2">
                             <div class="stat-label text-primary">Total Collection (Within)</div>
                             <div id="statTotalAmount" class="stat-value stat-amount">PKR 0</div>
+                        </div>
+                        <div class="col-12 mt-2 border-top pt-2">
+                            <div class="stat-label text-success" id="statTotalAreaLabel">کل رقبہ (Total Area)</div>
+                            <div id="statTotalArea" class="stat-value text-success">0 کنال، 0 مرلہ</div>
                         </div>
                     </div>
                 </div>
@@ -357,6 +369,11 @@
                         <h4 id="reportMouzaDisplay" class="fw-bold text-dark mb-1"></h4>
                         <p class="fw-bold mb-2"><span id="reportSubTitlePrefix">Detailed Recovery &amp; Consumer Report | Date:</span> <span id="reportDateDisplay"></span></p>
                         <hr>
+                    </div>
+
+                    <div id="extractorDupesFilterBanner" class="alert alert-danger py-2 px-3 m-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
+                        <span class="small fw-bold" id="extractorDupesFilterText">🔁 ڈپلیکیٹ کھاتہ دار دکھائے جا رہے ہیں (ایک جیسے نام، ولدیت اور قوم)</span>
+                        <button type="button" class="btn btn-sm btn-outline-danger fw-bold" id="btnClearExtractorDupesFilter">تمام ریکارڈز دکھائیں (Show All)</button>
                     </div>
 
                     <div id="extractorTableWrapper" class="table-wrapper">
@@ -452,7 +469,7 @@
 
 <!-- Abiana Pro Application Scripts -->
 <script src="js/extractor.js?v=6.3"></script>
-<script type="module" src="js/app.js?v=6.7"></script>
+<script type="module" src="js/app.js?v=6.9"></script>
 
 </body>
 </html>

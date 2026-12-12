@@ -81,6 +81,7 @@ let authMode = 'login';
 let mMismatchList = [];
 let recentlyAddedKhataIds = new Set();
 let showingOnlyRecentlyAdded = false;
+let showingOnlyExtractorDuplicates = false;
 let selectedExtractorMouza = 'all';
 let selectedManagementMouza = 'all';
 let selectedPatwariLang = (localStorage.getItem('abiana_patwari_lang') === 'urdu') ? 'urdu' : 'eng';
@@ -817,12 +818,152 @@ function getMouzaScopedExtractorBills() {
     return billData.filter(b => getBillMouza(b) === selectedExtractorMouza);
 }
 
+function normalizePersonDupeToken(val) {
+    return String(val == null ? '' : val)
+        .replace(/[\u200B-\u200F\uFEFF\u064B-\u065F\u0670]/g, '')
+        .replace(/ي/g, 'ی')
+        .replace(/ك/g, 'ک')
+        .replace(/عبدال\s+/g, 'عبدال')
+        .replace(/[.,،\-_\/\\()\[\]{}'"`]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+}
+
+function getCanonPersonDupeField(val) {
+    const raw = String(val == null ? '' : val).trim();
+    if (!raw || raw === 'N/A' || raw === '-' || raw === '—') return '';
+    if (/[A-Za-z]/.test(raw)) {
+        const urduHit = getCachedUrduOnly(raw) || tryExactDictionaryUrdu(raw);
+        if (urduHit) return normalizePersonDupeToken(urduHit);
+        return normalizePersonDupeToken(expandPatwariAbbreviations(raw) || raw);
+    }
+    return normalizePersonDupeToken(raw);
+}
+
+function getExtractorPersonSignature(bill) {
+    if (!bill) return '';
+    const nameKey = getCanonPersonDupeField(bill.name);
+    if (!nameKey) return '';
+
+    const fatherKey = getCanonPersonDupeField(bill.father).replace(/^(?:ولد|s\/o|w\/o|d\/o)\s+/i, '').trim();
+    const qaumKey = getCanonPersonDupeField(bill.qaum);
+    let parentQaumKey = '';
+    if (fatherKey && qaumKey) {
+        parentQaumKey = (fatherKey === qaumKey || fatherKey.endsWith(' ' + qaumKey))
+            ? fatherKey
+            : `${fatherKey} ${qaumKey}`;
+    } else {
+        parentQaumKey = fatherKey || qaumKey;
+    }
+
+    if (!parentQaumKey) return '';
+    return `${nameKey}||${parentQaumKey}`;
+}
+
+function getExtractorDuplicatePersonInfo(scopedBills) {
+    const groups = new Map();
+    const personKeyByBill = new Map();
+    const duplicateBills = new Set();
+    const list = Array.isArray(scopedBills) ? scopedBills : [];
+
+    for (let i = 0; i < list.length; i++) {
+        const bill = list[i];
+        const sig = getExtractorPersonSignature(bill);
+        if (!sig) continue;
+        personKeyByBill.set(bill, sig);
+        let arr = groups.get(sig);
+        if (!arr) {
+            arr = [];
+            groups.set(sig, arr);
+        }
+        arr.push(bill);
+    }
+
+    let groupCount = 0;
+    let rowCount = 0;
+    groups.forEach((arr) => {
+        if (arr.length >= 2) {
+            groupCount++;
+            rowCount += arr.length;
+            for (let i = 0; i < arr.length; i++) {
+                duplicateBills.add(arr[i]);
+            }
+        }
+    });
+
+    return { duplicateBills, personKeyByBill, groupCount, rowCount };
+}
+
+function updateExtractorDupesFilterBanner(dupeInfo) {
+    const banner = document.getElementById('extractorDupesFilterBanner');
+    const textEl = document.getElementById('extractorDupesFilterText');
+    const clearBtn = document.getElementById('btnClearExtractorDupesFilter');
+    if (!banner) return;
+
+    const info = dupeInfo || getExtractorDuplicatePersonInfo(getMouzaScopedExtractorBills());
+    const active = showingOnlyExtractorDuplicates && info.rowCount > 0;
+    banner.classList.toggle('d-none', !active);
+    banner.classList.toggle('d-flex', active);
+
+    const isUrdu = (selectedPatwariLang === 'urdu');
+    if (active && textEl) {
+        textEl.innerText = isUrdu
+            ? `🔁 ڈپلیکیٹ فلٹر فعال: ${info.rowCount.toLocaleString()} ریکارڈز (${info.groupCount.toLocaleString()} افراد — نام، ولدیت اور قوم یکساں)`
+            : `🔁 Duplicates Filter Active: ${info.rowCount.toLocaleString()} records (${info.groupCount.toLocaleString()} people with same Name, Father & Qaum)`;
+    }
+    if (clearBtn) {
+        clearBtn.innerText = isUrdu ? 'تمام ریکارڈز دکھائیں' : 'Show All Records';
+    }
+}
+
+function toggleExtractorDuplicatesFilter() {
+    const scoped = getMouzaScopedExtractorBills();
+    const info = getExtractorDuplicatePersonInfo(scoped);
+    if (!showingOnlyExtractorDuplicates && info.rowCount === 0) return;
+
+    showingOnlyExtractorDuplicates = !showingOnlyExtractorDuplicates;
+    extractorDisplayLimit = showingOnlyExtractorDuplicates
+        ? Math.max(DEFAULT_TABLE_LIMIT, info.rowCount)
+        : DEFAULT_TABLE_LIMIT;
+    renderExtractorTable(getFilteredExtractorBills(), showingOnlyExtractorDuplicates);
+}
+
+function clearExtractorDuplicatesFilter() {
+    if (!showingOnlyExtractorDuplicates) return;
+    showingOnlyExtractorDuplicates = false;
+    extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
+    renderExtractorTable(getFilteredExtractorBills());
+}
+
 function getFilteredExtractorBills() {
     const tableSearch = document.getElementById('tableSearch');
     const term = (tableSearch ? tableSearch.value : '').toLowerCase().trim();
     const scoped = getMouzaScopedExtractorBills();
-    if (!term) return scoped;
-    return scoped.filter(b =>
+    let list = scoped;
+
+    if (showingOnlyExtractorDuplicates) {
+        const dupeInfo = getExtractorDuplicatePersonInfo(scoped);
+        if (dupeInfo.rowCount === 0) {
+            showingOnlyExtractorDuplicates = false;
+        } else {
+            const dupRows = scoped.filter(b => dupeInfo.duplicateBills.has(b));
+            const orderMap = new Map();
+            let nextOrder = 0;
+            dupRows.forEach(b => {
+                const pk = dupeInfo.personKeyByBill.get(b) || '';
+                if (!orderMap.has(pk)) orderMap.set(pk, nextOrder++);
+            });
+            list = dupRows.slice().sort((a, b) => {
+                const oa = orderMap.get(dupeInfo.personKeyByBill.get(a) || '') ?? 0;
+                const ob = orderMap.get(dupeInfo.personKeyByBill.get(b) || '') ?? 0;
+                return oa - ob;
+            });
+        }
+    }
+
+    if (!term) return list;
+    return list.filter(b =>
         (b.name && b.name.toLowerCase().includes(term)) ||
         (b.name && getCachedUrduOnly(b.name).toLowerCase().includes(term)) ||
         (b.khata && String(b.khata).toLowerCase().includes(term)) ||
@@ -850,13 +991,16 @@ function formatDisplayArea(areaVal, isUrdu) {
 }
 
 function normalizeAreaForStorage(areaVal) {
-    const raw = String(areaVal == null ? '' : areaVal).trim();
+    const raw = String(areaVal == null ? '' : areaVal)
+        .replace(/[۰-۹]/g, d => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+        .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))
+        .trim();
     if (!raw || raw === '—') return '';
     return raw
-        .replace(/ایکڑ/g, 'Acre')
-        .replace(/کنال/g, 'Kanal')
-        .replace(/مرلہ/g, 'Marla')
-        .replace(/سرسائی/g, 'Sarsai')
+        .replace(/ایکڑز?/g, 'Acre')
+        .replace(/کنالز?/g, 'Kanal')
+        .replace(/مرل(?:ہ|ے|وں)?/g, 'Marla')
+        .replace(/سرسائی(?:اں)?/g, 'Sarsai')
         .replace(/\s*،\s*/g, ', ')
         .replace(/\s+/g, ' ')
         .trim();
@@ -875,6 +1019,21 @@ function parseAreaToMarlas(areaVal) {
     if (marla) total += (parseFloat(marla[1]) || 0);
     if (sarsai) total += (parseFloat(sarsai[1]) || 0) / 9;
     return total;
+}
+
+function formatTotalKanalMarla(totalMarlas, isUrdu) {
+    const rounded = Math.max(0, Math.round((Number(totalMarlas) || 0) * 100) / 100);
+    let kanals = Math.floor(rounded / 20);
+    let marlas = Math.round((rounded - kanals * 20) * 100) / 100;
+    if (marlas >= 20) {
+        kanals += Math.floor(marlas / 20);
+        marlas = Math.round((marlas % 20) * 100) / 100;
+    }
+    const kText = kanals.toLocaleString();
+    const mText = Number.isInteger(marlas) ? marlas.toLocaleString() : String(marlas);
+    return isUrdu
+        ? `${kText} کنال، ${mText} مرلہ`
+        : `${kText} Kanal, ${mText} Marla`;
 }
 
 function getMouzaScopedManagementBills() {
@@ -1132,6 +1291,7 @@ function applyPatwariLanguageUI() {
         }
     }
     applyColumnVisibility();
+    updateDashboard();
 }
 
 // ==========================================================================
@@ -3075,6 +3235,7 @@ function setupExtractorPage() {
             if (selBtn) {
                 e.preventDefault();
                 selectedExtractorMouza = selBtn.getAttribute('data-mouza') || 'all';
+                showingOnlyExtractorDuplicates = false;
                 extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
                 const savedKey = getUserSelectedMouzaKey(activeUid);
                 if (savedKey) {
@@ -3112,6 +3273,24 @@ function setupExtractorPage() {
             extractorDisplayLimit = DEFAULT_TABLE_LIMIT;
             renderExtractorTable(getFilteredExtractorBills());
         };
+    }
+
+    const btnFilterDupes = document.getElementById('btnFilterDupes');
+    if (btnFilterDupes && !btnFilterDupes.dataset.bound) {
+        btnFilterDupes.dataset.bound = '1';
+        btnFilterDupes.onclick = () => toggleExtractorDuplicatesFilter();
+        btnFilterDupes.onkeydown = (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                toggleExtractorDuplicatesFilter();
+            }
+        };
+    }
+
+    const btnClearDupesFilter = document.getElementById('btnClearExtractorDupesFilter');
+    if (btnClearDupesFilter && !btnClearDupesFilter.dataset.bound) {
+        btnClearDupesFilter.dataset.bound = '1';
+        btnClearDupesFilter.onclick = () => clearExtractorDuplicatesFilter();
     }
 
     document.querySelectorAll('#mainTable th.sortable').forEach(th => {
@@ -3431,25 +3610,67 @@ window.appDeleteRow = (docId, idx) => {
 function updateDashboard() {
     const statTotal = document.getElementById('statTotal');
     const statTotalAmount = document.getElementById('statTotalAmount');
+    const statTotalArea = document.getElementById('statTotalArea');
+    const statTotalAreaLabel = document.getElementById('statTotalAreaLabel');
     const statDupes = document.getElementById('statDupes');
+    const statDupesSub = document.getElementById('statDupesSub');
+    const statDupesFilterHint = document.getElementById('statDupesFilterHint');
+    const statDupesLabel = document.getElementById('statDupesLabel');
+    const btnFilterDupes = document.getElementById('btnFilterDupes');
 
     const scoped = getMouzaScopedExtractorBills();
     const total = scoped.length;
-    let sum = 0, dupes = 0;
-    const psids = new Set();
+    let sum = 0;
+    let totalMarlas = 0;
 
     scoped.forEach(b => {
         const amt = parseFloat(String(b.amount || '0').replace(/,/g, '')) || 0;
         sum += amt;
-        if (b.psid && b.psid !== "N/A") {
-            if (psids.has(b.psid)) dupes++;
-            psids.add(b.psid);
-        }
+        totalMarlas += parseAreaToMarlas(b.area);
     });
 
+    const dupeInfo = getExtractorDuplicatePersonInfo(scoped);
+    if (showingOnlyExtractorDuplicates && dupeInfo.rowCount === 0) {
+        showingOnlyExtractorDuplicates = false;
+    }
+
+    const isUrdu = (selectedPatwariLang === 'urdu');
     if (statTotal) statTotal.innerText = total.toLocaleString();
     if (statTotalAmount) statTotalAmount.innerText = "PKR " + sum.toLocaleString();
-    if (statDupes) statDupes.innerText = dupes;
+    if (statTotalAreaLabel) statTotalAreaLabel.innerText = isUrdu ? 'کل رقبہ (Total Area)' : 'Total Area (Raqba)';
+    if (statTotalArea) {
+        statTotalArea.setAttribute('dir', isUrdu ? 'rtl' : 'ltr');
+        statTotalArea.innerText = formatTotalKanalMarla(totalMarlas, isUrdu);
+    }
+    if (statDupes) statDupes.innerText = dupeInfo.rowCount.toLocaleString();
+    if (statDupesLabel) statDupesLabel.innerText = isUrdu ? 'ڈپلیکیٹس (Duplicates)' : 'Duplicates';
+
+    if (statDupesSub) {
+        if (dupeInfo.groupCount > 0) {
+            statDupesSub.innerText = isUrdu
+                ? `(${dupeInfo.groupCount.toLocaleString()} افراد)`
+                : `(${dupeInfo.groupCount.toLocaleString()} people)`;
+            statDupesSub.classList.remove('d-none');
+        } else {
+            statDupesSub.innerText = '';
+            statDupesSub.classList.add('d-none');
+        }
+    }
+
+    if (statDupesFilterHint) {
+        statDupesFilterHint.classList.toggle('d-none', dupeInfo.rowCount === 0);
+        statDupesFilterHint.innerText = showingOnlyExtractorDuplicates
+            ? (isUrdu ? 'تمام دکھائیں' : 'Show All')
+            : (isUrdu ? 'فلٹر' : 'Filter');
+    }
+
+    if (btnFilterDupes) {
+        btnFilterDupes.classList.toggle('has-dupes', dupeInfo.rowCount > 0);
+        btnFilterDupes.classList.toggle('active', showingOnlyExtractorDuplicates && dupeInfo.rowCount > 0);
+        btnFilterDupes.setAttribute('aria-pressed', String(showingOnlyExtractorDuplicates && dupeInfo.rowCount > 0));
+    }
+
+    updateExtractorDupesFilterBanner(dupeInfo);
 }
 
 function renderColumnToggles() {
