@@ -569,7 +569,7 @@
             </div>
 
             <!-- Report Controls Card -->
-            <div class="card p-3 shadow-sm mb-3 border-info no-print">
+            <div class="card p-3 shadow-sm mb-3 border-info no-print" id="reportGeneratorCard">
                 <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
                     <div>
                         <h5 id="wbReportGeneratorTitle" class="fw-bold text-dark mb-0">📑 خودکار e-Abiana ریکوری رپورٹ جنریٹر (Automated Recovery Report)</h5>
@@ -599,6 +599,37 @@
                                 🔄 سالانہ ڈیمانڈ اور وصولی اپڈیٹ کریں (Update Demand &amp; Paid/Unpaid)
                             </button>
                         </div>
+                    </div>
+
+                    <!-- Auto Fetch from Gov Website (Chrome Extension Bridge - e-Abiana & AIT Modes) -->
+                    <div class="mt-2 pt-2 border-top d-flex flex-column gap-2" id="wbGovAutoFetchBox">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div class="small fw-bold text-primary" id="wbGovAutoFetchTitle">
+                                🌐 Auto Fetch from Gov Website (گورنمنٹ ویب سائٹ سے خودکار ڈیٹا حاصل کریں)
+                            </div>
+                            <span class="badge bg-secondary-subtle text-secondary border" id="wbGovExtBadge">Extension Checking...</span>
+                        </div>
+
+                        <!-- State 1: Extension Not Installed -->
+                        <div id="wbGovExtNotInstalledView" class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded bg-white border">
+                            <small class="text-muted fw-semibold mb-0">گورنمنٹ ویب سائٹ سے براہِ راست ڈیٹا اٹھانے کے لیے ایک بار ہیلپر ایکسٹینشن انسٹال کریں۔</small>
+                            <a id="btnWbInstallGovExtension" href="https://chromewebstore.google.com/detail/YOUR_EXTENSION_ID" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm fw-bold px-3 shadow-sm">
+                                🧩 Install Helper Extension (ہیلپر ایکسٹینشن انسٹال کریں)
+                            </a>
+                        </div>
+
+                        <!-- State 2: Extension Installed -->
+                        <div id="wbGovExtInstalledView" class="d-none">
+                            <button type="button" class="btn btn-primary btn-sm w-100 fw-bold py-2 shadow-sm" id="btnWbFetchGovData" style="background: linear-gradient(135deg, #0d6efd 0%, #198754 100%); border: none;">
+                                ⚡ Auto Fetch from Gov Website (گورنمنٹ ویب سائٹ سے خودکار ڈیٹا حاصل کریں)
+                            </button>
+                            <div id="wbGovExtLoadingBox" class="d-none mt-2 p-2 rounded bg-info-subtle text-primary-emphasis border border-info-subtle align-items-center justify-content-center gap-2 small fw-bold">
+                                <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                                <span id="wbGovExtLoadingText">گورنمنٹ پورٹل سے تمام ریکارڈز حاصل کیے جا رہے ہیں...</span>
+                            </div>
+                        </div>
+
+                        <div id="wbGovExtStatusAlert" class="alert py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
                     </div>
                 </div>
 

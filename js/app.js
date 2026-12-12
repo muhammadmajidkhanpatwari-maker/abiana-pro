@@ -79,6 +79,8 @@ let redoStack = [];
 let currentSort = { col: '', dir: 'asc' };
 let authMode = 'login';
 let mMismatchList = [];
+let recentlyAddedKhataIds = new Set();
+let showingOnlyRecentlyAdded = false;
 let selectedExtractorMouza = 'all';
 let selectedManagementMouza = 'all';
 let selectedPatwariLang = (localStorage.getItem('abiana_patwari_lang') === 'urdu') ? 'urdu' : 'eng';
@@ -242,6 +244,27 @@ function isUrduScriptText(text) {
     return /[\u0600-\u06FF]/.test(s) && !/[A-Za-z]/.test(s);
 }
 
+function normalizePatwariEnglishSpellings(text) {
+    let s = normalizeTranslationKey(text);
+    if (!s) return '';
+    // Clean common Patwari spelling quirks so dictionary + Google Translate produce pure Urdu
+    s = s.replace(/\bBaks[h]?\b/gi, 'Bakhsh');
+    s = s.replace(/\bBukhsh\b/gi, 'Bakhsh');
+    s = s.replace(/\bGulam\b/gi, 'Ghulam');
+    s = s.replace(/\bEll?ahi\b/gi, 'Elahi');
+    s = s.replace(/\bZaeer\b/gi, 'Zaheer');
+    s = s.replace(/\bAhamad\b/gi, 'Ahmad');
+    s = s.replace(/\bMuhamad\b/gi, 'Muhammad');
+    s = s.replace(/\bMohamad\b/gi, 'Muhammad');
+    s = s.replace(/\bHader\b/gi, 'Haider');
+    s = s.replace(/\bHakem\b/gi, 'Hakeem');
+    s = s.replace(/\bShabeer\b/gi, 'Shabbir');
+    s = s.replace(/\bBasheer\b/gi, 'Bashir');
+    s = s.replace(/\bNazeer\b/gi, 'Nazeer');
+    s = s.replace(/\bAmeer\b/gi, 'Amir');
+    return s;
+}
+
 function expandPatwariAbbreviations(rawText) {
     let s = normalizeTranslationKey(rawText);
     if (!s) return '';
@@ -257,55 +280,53 @@ function expandPatwariAbbreviations(rawText) {
     s = s.replace(/\bS\s*\/\s*O\b/gi, 'Son of');
     s = s.replace(/\bSo\b/gi, 'Son of');
     // Common name & title abbreviations
-    s = s.replace(/\b(M|Mohd|Md|Muhd|Mhd)\b/gi, 'Muhammad');
-    s = s.replace(/\b(Gh|Ghlm)\b/gi, 'Ghulam');
+    s = s.replace(/\b(M|Mohd|Md|Muhd|Mhd|Muhamad|Mohamad)\b/gi, 'Muhammad');
+    s = s.replace(/\b(Gh|Ghlm|Gulam)\b/gi, 'Ghulam');
     s = s.replace(/\bMst\b/gi, 'Musamat');
     s = s.replace(/\bBb\b/gi, 'Bibi');
-    s = s.replace(/\bAhmd\b/gi, 'Ahmad');
+    s = s.replace(/\b(Ahmd|Ahamad)\b/gi, 'Ahmad');
     s = s.replace(/\bHuss\b/gi, 'Hussain');
     s = s.replace(/\bHsn\b/gi, 'Hassan');
-    s = s.replace(/\bBux\b/gi, 'Bakhsh');
+    s = s.replace(/\b(Bux|Baksh|Baks|Bukhsh)\b/gi, 'Bakhsh');
     s = s.replace(/\bRehm\b/gi, 'Rehman');
     s = s.replace(/\bKhl\b/gi, 'Khaliq');
     s = s.replace(/\bEtc\b/gi, 'etc');
+    s = normalizePatwariEnglishSpellings(s);
     return s.replace(/\s+/g, ' ').trim();
 }
 
 const URDU_WORD_DICTIONARY = {
-    'muhammad': 'محمد', 'mohammad': 'محمد', 'mahmood': 'محمود', 'mehmood': 'محمود',
-    'ahmad': 'احمد', 'ahmed': 'احمد', 'ali': 'علی', 'hussain': 'حسین', 'husain': 'حسین',
-    'hassan': 'حسن', 'hasan': 'حسن', 'ghulam': 'غلام', 'abdul': 'عبدال', 'allah': 'اللہ',
-    'rasheed': 'رشید', 'rashid': 'رشید', 'ramzan': 'رمضان', 'arshad': 'ارشد', 'ashraf': 'اشرف',
-    'akbar': 'اکبر', 'akber': 'اکبر', 'abbas': 'عباس', 'iqbal': 'اقبال', 'irshad': 'ارشاد',
-    'rasool': 'رسول', 'rasul': 'رسول', 'bakhsh': 'بخش', 'sadiq': 'صادق', 'sadeeq': 'صادق',
-    'saddique': 'صدیق', 'shafi': 'شفیع', 'shafiq': 'شفیق', 'farooq': 'فاروق', 'tariq': 'طارق',
-    'sajjad': 'سجاد', 'sajad': 'سجاد', 'altaf': 'الطاف', 'nawaz': 'نواز', 'sarwar': 'سرور',
-    'sarwer': 'سرور', 'mushtaq': 'مشتاق', 'mulazim': 'ملازم', 'faqeer': 'فقیر', 'faqir': 'فقیر',
-    'shehzada': 'شہزادہ', 'shahzada': 'شہزادہ', 'khaliq': 'خالق', 'aziz': 'عزیز', 'yousaf': 'یوسف',
-    'yousef': 'یوسف', 'yousuf': 'یوسف', 'imran': 'عمران', 'kamran': 'کامران', 'zafar': 'ظفر',
-    'zaffar': 'ظفر', 'imtiaz': 'امتیاز', 'imteyaz': 'امتیاز', 'naeem': 'نعیم', 'ullah': 'اللہ',
-    'wahid': 'واحد', 'faiz': 'فیض', 'peer': 'پیر', 'pir': 'پیر', 'saeed': 'سعید', 'saheed': 'سعید',
-    'muneer': 'منیر', 'munir': 'منیر', 'rana': 'رانا', 'mai': 'مائی', 'bibi': 'بی بی',
+    'muhammad': 'محمد', 'muhamad': 'محمد', 'mohammad': 'محمد', 'mohamad': 'محمد', 'mahmood': 'محمود', 'mehmood': 'محمود',
+    'ahmad': 'احمد', 'ahamad': 'احمد', 'ahmed': 'احمد', 'ali': 'علی', 'hussain': 'حسین', 'husain': 'حسین',
+    'hassan': 'حسن', 'hasan': 'حسن', 'ghulam': 'غلام', 'gulam': 'غلام', 'abdul': 'عبدال', 'allah': 'اللہ',
+    'ditta': 'دتا', 'rasheed': 'رشید', 'rashid': 'رشید', 'ramzan': 'رمضان', 'arshad': 'ارشد', 'ashraf': 'اشرف',
+    'akbar': 'اکبر', 'akber': 'اکبر', 'abbas': 'عباس', 'iqbal': 'اقبال', 'irshad': 'ارشاد', 'ikhlash': 'اخلاص', 'ikhlas': 'اخلاص',
+    'rasool': 'رسول', 'rasul': 'رسول', 'bakhsh': 'بخش', 'baksh': 'بخش', 'bux': 'بخش', 'bukhsh': 'بخش',
+    'sadiq': 'صادق', 'sadeeq': 'صادق', 'saddique': 'صدیق', 'shafi': 'شفیع', 'shafiq': 'شفیق', 'farooq': 'فاروق', 'tariq': 'طارق',
+    'sajjad': 'سجاد', 'sajad': 'سجاد', 'altaf': 'الطاف', 'nawaz': 'نواز', 'sarwar': 'سرور', 'sarwer': 'سرور',
+    'mushtaq': 'مشتاق', 'mulazim': 'ملازم', 'faqeer': 'فقیر', 'faqir': 'فقیر', 'naveed': 'نوید', 'akhtar': 'اختر',
+    'shehzada': 'شہزادہ', 'shahzada': 'شہزادہ', 'khaliq': 'خالق', 'aziz': 'عزیز', 'yousaf': 'یوسف', 'yousef': 'یوسف', 'yousuf': 'یوسف',
+    'imran': 'عمران', 'kamran': 'کامران', 'zafar': 'ظفر', 'zaffar': 'ظفر', 'imtiaz': 'امتیاز', 'imteyaz': 'امتیاز', 'naeem': 'نعیم', 'ullah': 'اللہ',
+    'wahid': 'واحد', 'faiz': 'فیض', 'peer': 'پیر', 'pir': 'پیر', 'saeed': 'سعید', 'saheed': 'سعید', 'raza': 'رضا', 'azhar': 'اظہر', 'athar': 'اطہر',
+    'muneer': 'منیر', 'munir': 'منیر', 'rana': 'رانا', 'mai': 'مائی', 'bibi': 'بی بی', 'asad': 'اسد', 'nawab': 'نواب',
     'musamat': 'مسمات', 'ruqiya': 'رقیہ', 'ruqaiya': 'رقیہ', 'razia': 'رضیہ', 'hajran': 'ہاجراں',
-    'majeed': 'مجید', 'majid': 'مجید', 'khalid': 'خالد', 'zahid': 'زاہد', 'shahid': 'شاہد',
-    'aslam': 'اسلم', 'akram': 'اکرم', 'azram': 'اعظم', 'azam': 'اعظم', 'anwar': 'انور',
-    'asghar': 'اصغر', 'ashfaq': 'اشفاق', 'ayub': 'ایوب', 'ayaz': 'ایاز', 'babu': 'بابو',
-    'bashir': 'بشیر', 'basheer': 'بشیر', 'bilal': 'بلال', 'fayyaz': 'فیاض', 'fiaz': 'فیاض',
-    'fida': 'فدا', 'haider': 'حیدر', 'haq': 'حق', 'haroon': 'ہارون', 'hayat': 'حیات',
-    'ibrahim': 'ابراہیم', 'idrees': 'ادریس', 'ijaz': 'اعجاز', 'ilyas': 'الیاس', 'inam': 'انعام',
+    'majeed': 'مجید', 'majid': 'مجید', 'khalid': 'خالد', 'zahid': 'زاہد', 'shahid': 'شاہد', 'afzal': 'افضل', 'ghafoor': 'غفور',
+    'aslam': 'اسلم', 'akram': 'اکرم', 'azram': 'اعظم', 'azam': 'اعظم', 'anwar': 'انور', 'asghar': 'اصغر', 'ashfaq': 'اشفاق',
+    'ayub': 'ایوب', 'ayaz': 'ایاز', 'babu': 'بابو', 'bashir': 'بشیر', 'basheer': 'بشیر', 'bilal': 'بلال',
+    'fayyaz': 'فیاض', 'fiaz': 'فیاض', 'fida': 'فدا', 'haider': 'حیدر', 'hader': 'حیدر', 'haq': 'حق',
+    'haroon': 'ہارون', 'hayat': 'حیات', 'ibrahim': 'ابراہیم', 'idrees': 'ادریس', 'ijaz': 'اعجاز', 'ilyas': 'الیاس', 'inam': 'انعام',
     'ismail': 'اسماعیل', 'javed': 'جاوید', 'javaid': 'جاوید', 'karim': 'کریم', 'kareem': 'کریم',
     'khadim': 'خادم', 'khizar': 'خضر', 'khuda': 'خدا', 'latif': 'لطیف', 'lateef': 'لطیف',
     'liaqat': 'لیاقت', 'maqbool': 'مقبول', 'manzoor': 'منظور', 'mazhar': 'مظہر', 'mukhtar': 'مختار',
-    'mumtaz': 'ممتاز', 'murid': 'مرید', 'mureed': 'مرید', 'nazar': 'نظر', 'nazir': 'نذیر',
-    'nazeer': 'نذیر', 'nisar': 'نثار', 'noor': 'نور', 'qadar': 'قادر', 'qadir': 'قادر',
-    'qasim': 'قاسم', 'rab': 'رب', 'rafiq': 'رفیق', 'rafique': 'رفیق', 'rahim': 'رحیم',
-    'raheem': 'رحیم', 'rehman': 'رحمان', 'rahman': 'رحمان', 'riaz': 'ریاض', 'riyaz': 'ریاض',
-    'sagheer': 'صغیر', 'saghir': 'صغیر', 'saleem': 'سلیم', 'salim': 'سلیم', 'shabbir': 'شبیر',
-    'shabir': 'شبیر', 'shafqat': 'شفقت', 'shakoor': 'شکور', 'shareef': 'شریف', 'sharif': 'شریف',
+    'mumtaz': 'ممتاز', 'murid': 'مرید', 'mureed': 'مرید', 'nazar': 'نظر', 'nazir': 'نذیر', 'nazeer': 'نذیر',
+    'nisar': 'نثار', 'noor': 'نور', 'qadar': 'قادر', 'qadir': 'قادر', 'qasim': 'قاسم', 'rab': 'رب',
+    'rafiq': 'رفیق', 'rafique': 'رفیق', 'rahim': 'رحیم', 'raheem': 'رحیم', 'rehman': 'رحمان', 'rahman': 'رحمان',
+    'riaz': 'ریاض', 'riyaz': 'ریاض', 'sagheer': 'صغیر', 'saghir': 'صغیر', 'saleem': 'سلیم', 'salim': 'سلیم',
+    'shabbir': 'شبیر', 'shabeer': 'شبیر', 'shabir': 'شبیر', 'shafqat': 'شفقت', 'shakoor': 'شکور', 'shareef': 'شریف', 'sharif': 'شریف',
     'siddique': 'صدیق', 'siddiq': 'صدیق', 'sultan': 'سلطان', 'tahir': 'طاہر', 'talib': 'طالب',
     'umar': 'عمر', 'umer': 'عمر', 'usman': 'عثمان', 'waheed': 'وحید', 'wali': 'ولی',
     'waseem': 'وسیم', 'wasaya': 'وسایا', 'yasin': 'یاسین', 'yaseen': 'یاسین', 'zahoor': 'ظہور',
-    'zubair': 'زبیر', 'atta': 'عطا', 'ur': 'ال', 'din': 'الدین', 'deen': 'دین', 'khan': 'خان',
+    'zubair': 'زبیر', 'atta': 'عطا', 'ur': 'ال', 'din': 'دین', 'deen': 'دین', 'khan': 'خان',
     'malik': 'ملک', 'chaudhry': 'چوہدری', 'choudhary': 'چوہدری', 'sardar': 'سردار', 'mian': 'میاں',
     'syed': 'سید', 'shah': 'شاہ', 'haji': 'حاجی', 'lal': 'لال', 'mahi': 'ماہی', 'fazal': 'فضل',
     'sher': 'شیر', 'gul': 'گل', 'jan': 'جان', 'bakht': 'بخت', 'kausar': 'کوثر', 'fatima': 'فاطمہ',
@@ -314,15 +335,17 @@ const URDU_WORD_DICTIONARY = {
     'wife': 'زوجہ', 'daughter': 'دختر', 'son': 'ولد', 'widow': 'بیوہ', 'of': '', 'etc': 'وغیرہ',
     'sipra': 'سپرا', 'chandia': 'چانڈیہ', 'chandi': 'چانڈیہ', 'chandio': 'چانڈیہ', 'noon': 'نون', 'non': 'نون',
     'ranujh': 'رانوجھ', 'ranujha': 'رانوجھا', 'hanjra': 'ہنجرا', 'machi': 'ماچھی', 'machhi': 'ماچھی', 'kharl': 'کھرل', 'kharal': 'کھرل',
+    'barhoyi': 'بڑہوئی', 'barohi': 'بڑہوئی', 'brohi': 'بڑوہی', 'sohrani': 'سوہرانی', 'surani': 'سوہرانی', 'soorani': 'سوہرانی',
     'pitafi': 'پتافی', 'patafi': 'پتافی', 'ghallu': 'گھلو', 'esran': 'اسران', 'sohla': 'سوہلہ', 'verar': 'ویرڑ',
     'bakhar': 'بکھر', 'ghaskori': 'گھسکوڑی', 'gishkori': 'گشکوڑی', 'gishkauri': 'گشکوڑی', 'saoman': 'ساؤمن', 'gut': 'گٹ', 'angr': 'انگر',
     // Extended Punjab & Saraiki castes (قومیں), surnames & honorifics
-    'awan': 'اعوان', 'jatt': 'جٹ', 'jat': 'جٹ', 'jutt': 'جٹ', 'arain': 'آرائیں', 'gujjar': 'گجر', 'gujar': 'گجر',
-    'rajput': 'راجپوت', 'rajpoot': 'راجپوت', 'bhatti': 'بھٹی', 'qureshi': 'قریشی', 'quraishi': 'قریشی', 'hashmi': 'ہاشمی', 'hashemi': 'ہاشمی',
+    'awan': 'اعوان', 'jatt': 'جٹ', 'jat': 'جٹ', 'jutt': 'جٹ', 'arain': 'آرائیں', 'arayen': 'آرائیں', 'araien': 'آرائیں',
+    'gujjar': 'گجر', 'gujar': 'گجر',
+    'rajput': 'راجپوت', 'rajpoot': 'راجپوت', 'bhatti': 'بھٹی', 'bhati': 'بھٹی', 'qureshi': 'قریشی', 'quraishi': 'قریشی', 'hashmi': 'ہاشمی', 'hashemi': 'ہاشمی',
     'gill': 'گل', 'sidhu': 'سدھو', 'sandhu': 'سندھو', 'warraich': 'وڑائچ', 'cheema': 'چیمہ', 'chattha': 'چٹھہ', 'chatha': 'چٹھہ',
     'tarar': 'تارڑ', 'gondal': 'گوندل', 'ranjha': 'رانجھا', 'kalyar': 'کلیار', 'sial': 'سیال', 'syal': 'سیال', 'siyal': 'سیال',
-    'langah': 'لنگاہ', 'joya': 'جوئیہ', 'wattoo': 'وٹو', 'bhutta': 'بھٹہ', 'khokhar': 'کھوکھر', 'khakwani': 'خاکوانی',
-    'tareen': 'ترین', 'niazi': 'نیازی', 'pathan': 'پٹھان', 'baloch': 'بلوچ', 'balouch': 'بلوچ', 'rind': 'رند',
+    'langah': 'لنگاہ', 'joya': 'جوئیہ', 'wattoo': 'وٹو', 'bhutta': 'بھٹہ', 'khokhar': 'کھوکھر', 'khokher': 'کھوکھر', 'khakwani': 'خاکوانی',
+    'tareen': 'ترین', 'niazi': 'نیازی', 'niaz': 'نیاز', 'pathan': 'پٹھان', 'baloch': 'بلوچ', 'balouch': 'بلوچ', 'rind': 'رند',
     'leghari': 'لغاری', 'laghari': 'لغاری', 'mazari': 'مزاری', 'buzdar': 'بزدار', 'bozdar': 'بزدار', 'khosa': 'کھوسہ',
     'lond': 'لوند', 'lund': 'لوند', 'qaisrani': 'قیصرانی', 'qasirani': 'قیصرانی', 'marri': 'مری', 'bugti': 'بگٹی',
     'lashari': 'لاشارى', 'gabol': 'گبول', 'korai': 'کورائی', 'gopang': 'گوپانگ', 'mastoi': 'مستوئی', 'jatoi': 'جتوئی',
@@ -334,12 +357,12 @@ const URDU_WORD_DICTIONARY = {
     'naqvi': 'نقوی', 'kazmi': 'کاظمی', 'zaidi': 'زیدی', 'jafri': 'جعفری', 'rizvi': 'رضوی', 'gardezi': 'گردیزی', 'gardazi': 'گردیزی',
     'chishti': 'چشتی', 'farooqi': 'فاروقی', 'siddiqui': 'صدیقی', 'usmani': 'عثمانی', 'alvi': 'علوی', 'dogar': 'ڈوگر',
     'lodhi': 'لودھی', 'yousafzai': 'یوسفزئی', 'afridi': 'آفریدی', 'khattak': 'خٹک', 'bangash': 'بنگش', 'waziri': 'وزیری',
-    'durrani': 'درانی', 'panwar': 'پنوار', 'solangi': 'سولنگی', 'mallah': 'ملاح', 'mohana': 'مہاݨہ', 'bhutto': 'بھٹو',
+    'durrani': 'درانی', 'panwar': 'پنوار', 'solangi': 'سولنگی', 'mallah': 'ملاح', 'mohana': 'موہانہ', 'mohanna': 'موہانہ', 'bhutto': 'بھٹو',
     'jamali': 'جمالی', 'mengal': 'مینگل', 'chohan': 'چوہان', 'chauhan': 'چوہان', 'rathore': 'راٹھور', 'sahu': 'ساہو',
     'dhillon': 'ڈھلوں', 'bajwa': 'باجوہ', 'ghuman': 'گھمن', 'virk': 'ورک', 'randhawa': 'رندھاوا', 'tiwana': 'ٹوانہ',
     'dahar': 'ڈاہر', 'lali': 'لالی', 'khichi': 'کھچی', 'daultana': 'دولتانہ', 'sargana': 'سرگانہ', 'hiraj': 'ہراج',
     'lakhwera': 'لکھیرا', 'bodla': 'بودلہ', 'maneka': 'مانیکا', 'qadri': 'قادری', 'uttara': 'اترا', 'uttra': 'اترا', 'utara': 'اترا',
-    'malana': 'ملانہ', 'kuhawar': 'کہاوڑ', 'kahawar': 'کہاوڑ', 'dona': 'ڈونا', 'hans': 'ہنس', 'mirani': 'میرانی',
+    'malana': 'ملانہ', 'mallana': 'ملانہ', 'kuhawar': 'کہاوڑ', 'kahawar': 'کہاوڑ', 'dona': 'ڈونا', 'hans': 'ہنس', 'mirani': 'میرانی',
     'chadhar': 'چدھڑ', 'chaddhar': 'چدھڑ', 'wains': 'وینس', 'waince': 'وینس', 'grewal': 'گریوال', 'kulachi': 'کلاچی',
     'dasti': 'دستی', 'dreshak': 'دریشک', 'khetran': 'کھیتران', 'gorchani': 'گورچانی', 'nutkani': 'نٹکانی', 'kaloi': 'کلوئی',
     'malghani': 'ملغانی', 'magsi': 'مگسی', 'ghauri': 'غوری', 'ghori': 'غوری', 'janjua': 'جنجوعہ', 'ghakhar': 'گکھڑ',
@@ -355,8 +378,9 @@ const URDU_WORD_DICTIONARY = {
     'nadia': 'نادیہ', 'fouzia': 'فوزیہ', 'shazia': 'شازیہ', 'nazia': 'نازیہ', 'asia': 'آسیہ', 'asifa': 'آصفہ',
     'amjad': 'امجد', 'atif': 'عاطف', 'daud': 'داؤد', 'dawood': 'داؤد', 'ejaz': 'اعجاز', 'faisal': 'فیصل', 'farhan': 'فرحان',
     'ghaffar': 'غفار', 'ghafar': 'غفار', 'ghani': 'غنی', 'gulzar': 'گلزار', 'habib': 'حبیب', 'hameed': 'حمید', 'hamid': 'حمید',
-    'hanif': 'حنیف', 'hashim': 'ہاشم', 'iftikhar': 'افتخار', 'ihsan': 'احسان', 'ehsan': 'احسان', 'ikram': 'اکرام',
-    'ilahi': 'الٰہی', 'elahi': 'الٰہی', 'irfan': 'عرفان', 'ishaq': 'اسحاق', 'ishtiaq': 'اشتیاق', 'sikandar': 'سکندر',
+    'hanif': 'حنیف', 'hashim': 'ہاشم', 'hakeem': 'حکیم', 'hakem': 'حکیم', 'hakim': 'حکیم',
+    'iftikhar': 'افتخار', 'ihsan': 'احسان', 'ehsan': 'احسان', 'ikram': 'اکرام',
+    'ilahi': 'الٰہی', 'elahi': 'الٰہی', 'ellahi': 'الٰہی', 'irfan': 'عرفان', 'ishaq': 'اسحاق', 'ishtiaq': 'اشتیاق', 'sikandar': 'سکندر',
     'jabbar': 'جبار', 'jafar': 'جعفر', 'jaffar': 'جعفر', 'jalal': 'جلال', 'jalil': 'جلیل', 'jamil': 'جمیل', 'jameel': 'جمیل',
     'jahangir': 'جہانگیر', 'kabir': 'کبیر', 'kabeer': 'کبیر', 'qaiser': 'قیصر', 'kaleem': 'کلیم', 'kamal': 'کمال',
     'kashif': 'کاشف', 'kazim': 'کاظم', 'khair': 'خیر', 'khalil': 'خلیل', 'khurram': 'خرم', 'khurshid': 'خورشید',
@@ -367,13 +391,14 @@ const URDU_WORD_DICTIONARY = {
     'qamar': 'قمر', 'qurban': 'قربان', 'rafi': 'رفیع', 'rahat': 'راحت', 'raees': 'رئیس', 'rauf': 'رؤف',
     'razzaq': 'رزاق', 'rehan': 'ریحان', 'rehmat': 'رحمت', 'rizwan': 'رضوان', 'roshan': 'روشن', 'saad': 'سعد',
     'sabir': 'صابر', 'safdar': 'صفدر', 'saif': 'سیف', 'sajid': 'ساجد', 'salamat': 'سلامت', 'salman': 'سلمان',
-    'sami': 'سمیع', 'sanaullah': 'ثناءاللہ', 'saqib': 'ثاقب', 'sarfraz': 'سرفراز', 'sattar': 'ستار', 'shahbaz': 'شہباز',
-    'shaheen': 'شاہین', 'shahzad': 'شہزاد', 'shakeel': 'شکیل', 'shakir': 'شاکر', 'shams': 'شمس', 'shaukat': 'شوکت',
+    'sami': 'سمیع', 'sanaullah': 'ثناءاللہ', 'saqib': 'ثاقب', 'sarfraz': 'سرفراز', 'sattar': 'ستار', 'shahbaz': 'شہباز', 'shahnawaz': 'شہنواز',
+    'shaheen': 'شاہین', 'shahzad': 'شہزاد', 'shakeel': 'شکیل', 'shakir': 'شاکر', 'shams': 'شمس', 'shaukat': 'شوکت', 'shokat': 'شوکت',
     'shiraz': 'شیراز', 'shoaib': 'شعیب', 'sibtain': 'سبطین', 'sohail': 'سہیل', 'subhan': 'سبحان', 'suleman': 'سلیمان',
     'taj': 'تاج', 'tanveer': 'تنویر', 'tanvir': 'تنویر', 'tauqeer': 'توقیر', 'tayyab': 'طیب', 'tufail': 'طفیل',
     'ubaid': 'عبید', 'usama': 'اسامہ', 'uzair': 'عزیر', 'waqar': 'وقار', 'waqas': 'وقاص', 'waris': 'وارث',
     'wazir': 'وزیر', 'yahya': 'یحییٰ', 'yaqoob': 'یعقوب', 'yaqub': 'یعقوب', 'younas': 'یونس', 'younis': 'یونس',
-    'zaheer': 'ظہیر', 'zahir': 'ظاہر', 'zakir': 'ذاکر', 'zaman': 'زمان', 'zeeshan': 'ذیشان', 'zulfiqar': 'ذوالفقار'
+    'zaheer': 'ظہیر', 'zaeer': 'ظہیر', 'zahir': 'ظاہر', 'zakir': 'ذاکر', 'zaman': 'زمان', 'zeeshan': 'ذیشان', 'zulfiqar': 'ذوالفقار',
+    'amir': 'امیر', 'ameer': 'امیر', 'zahoor': 'ظہور', 'shabeer': 'شبیر'
 };
 
 function transliterateWordFallback(word) {
@@ -457,11 +482,31 @@ function getCachedUrduOnly(rawText) {
     return urduTranslationCache[key] || '';
 }
 
+function tryExactDictionaryUrdu(rawText) {
+    const expanded = expandPatwariAbbreviations(rawText);
+    if (!expanded) return '';
+    if (isUrduScriptText(expanded)) return expanded;
+    const words = expanded.split(/\s+/).filter(Boolean);
+    if (words.length === 0) return '';
+    const mapped = [];
+    for (let i = 0; i < words.length; i++) {
+        const lower = words[i].toLowerCase();
+        if (!Object.prototype.hasOwnProperty.call(URDU_WORD_DICTIONARY, lower)) {
+            return '';
+        }
+        const u = URDU_WORD_DICTIONARY[lower];
+        if (u) mapped.push(u);
+    }
+    return mapped.join(' ').replace(/عبدال\s+/g, 'عبدال').trim();
+}
+
 function getDisplayUrdu(rawText) {
     const key = normalizeTranslationKey(rawText);
     if (!key) return '';
     if (key === 'N/A' || key === '-') return key;
     if (isUrduScriptText(key)) return key;
+    const exactDict = tryExactDictionaryUrdu(key);
+    if (exactDict) return exactDict;
     if (urduTranslationCache[key]) return urduTranslationCache[key];
     return fallbackToUrduName(key);
 }
@@ -490,6 +535,61 @@ async function fetchGoogleTranslateBatch(lines) {
     const left = await fetchGoogleTranslateBatch(lines.slice(0, mid));
     const right = await fetchGoogleTranslateBatch(lines.slice(mid));
     return left.concat(right);
+}
+
+async function translatePhrasesToPureUrdu(phrases) {
+    const resultMap = new Map();
+    const toTranslate = [];
+    const seen = new Set();
+
+    (phrases || []).forEach(raw => {
+        const key = normalizeTranslationKey(raw);
+        if (!key || key === 'N/A' || key === '-') {
+            resultMap.set(raw, '');
+            return;
+        }
+        if (isUrduScriptText(key) || !/[A-Za-z]/.test(key)) {
+            resultMap.set(key, key);
+            return;
+        }
+        const dictHit = tryExactDictionaryUrdu(key);
+        if (dictHit) {
+            urduTranslationCache[key] = dictHit;
+            resultMap.set(key, dictHit);
+            return;
+        }
+        if (urduTranslationCache[key]) {
+            resultMap.set(key, urduTranslationCache[key]);
+            return;
+        }
+        if (!seen.has(key)) {
+            seen.add(key);
+            toTranslate.push(key);
+        }
+    });
+
+    if (toTranslate.length > 0) {
+        const chunkSize = 25;
+        for (let i = 0; i < toTranslate.length; i += chunkSize) {
+            const batch = toTranslate.slice(i, i + chunkSize);
+            try {
+                const translated = await fetchGoogleTranslateBatch(batch);
+                batch.forEach((origKey, idx) => {
+                    const out = cleanTranslatedUrduOutput(translated[idx]) || fallbackToUrduName(origKey);
+                    urduTranslationCache[origKey] = out;
+                    resultMap.set(origKey, out);
+                });
+            } catch (e) {
+                batch.forEach(origKey => {
+                    const fb = fallbackToUrduName(origKey);
+                    resultMap.set(origKey, fb);
+                });
+            }
+        }
+        saveUserUrduCache(activeUid);
+    }
+
+    return resultMap;
 }
 
 async function translatePatwariNamesInBackground() {
@@ -788,7 +888,15 @@ function getFilteredManagementBills() {
     const term = (mSearchInput ? mSearchInput.value : '').toLowerCase().trim();
     const stat = mStatusFilter ? mStatusFilter.value : 'all';
 
-    return getMouzaScopedManagementBills().filter(b => {
+    if (showingOnlyRecentlyAdded && recentlyAddedKhataIds.size === 0) {
+        showingOnlyRecentlyAdded = false;
+    }
+
+    const baseList = showingOnlyRecentlyAdded
+        ? billData.filter(b => recentlyAddedKhataIds.has(b.id))
+        : getMouzaScopedManagementBills();
+
+    return baseList.filter(b => {
         const st = (b.status || 'UNPAID').toLowerCase();
         const matchesStat = (stat === 'all' || st === stat);
         if (!matchesStat) return false;
@@ -3452,6 +3560,8 @@ function setupManagementPage() {
             if (selBtn) {
                 e.preventDefault();
                 selectedManagementMouza = selBtn.getAttribute('data-mouza') || 'all';
+                showingOnlyRecentlyAdded = false;
+                updateAddedKhatasFilterBanner();
                 mgmtDisplayLimit = DEFAULT_TABLE_LIMIT;
                 const savedKey = getUserSelectedMouzaKey(activeUid);
                 if (savedKey) {
@@ -3485,8 +3595,9 @@ function setupManagementPage() {
 }
 
 function cleanVal(val) {
-    if (!val) return "";
+    if (val === undefined || val === null) return "";
     let s = String(val).trim();
+    if (!s) return "";
     if (s.endsWith('.0')) s = s.substring(0, s.length - 2);
     return s.replace(/^0+/, '') || "0";
 }
@@ -3566,6 +3677,320 @@ function base64ToExcelFile(base64Str, fileName = 'gov_recovery.xlsx') {
     return new File([bytes], safeName, { type: mimeType });
 }
 
+function classifyPatwariStatusValue(statusRaw) {
+    const statusEx = String(statusRaw || '').toUpperCase().trim();
+    if (!statusEx) return 'UNPAID';
+    if (statusEx.includes('UNPAID') || statusEx.includes('UN-PAID') || statusEx.includes('NOT PAID') || statusEx.includes('PENDING') || statusEx.includes('DUE') || statusEx.includes('غیر ادا') || statusEx.includes('بقایا')) {
+        return 'UNPAID';
+    }
+    if (statusEx.includes('PAID') || statusEx.includes('COLLECTED') || statusEx.includes('RECOVERED') || statusEx.includes('ADA') || statusEx.includes('ادا')) {
+        return 'PAID';
+    }
+    return 'UNPAID';
+}
+
+function normalizePatwariAmountValue(rawVal) {
+    if (typeof rawVal === 'number') return isFinite(rawVal) ? String(Math.round(rawVal)) : '0';
+    const cleaned = String(rawVal || '0').replace(/,/g, '').replace(/[^\d.-]/g, '');
+    const num = parseFloat(cleaned);
+    return isFinite(num) ? String(Math.round(num)) : '0';
+}
+
+function getNormalizedRecordField(obj, candidateKeys) {
+    if (!obj || typeof obj !== 'object') return '';
+    const map = new Map();
+    Object.keys(obj).forEach(k => {
+        map.set(k.toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g, ''), obj[k]);
+    });
+    for (let i = 0; i < candidateKeys.length; i++) {
+        const keyNorm = String(candidateKeys[i]).toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]/g, '');
+        if (map.has(keyNorm)) {
+            const val = map.get(keyNorm);
+            if (val !== undefined && val !== null && String(val).trim() !== '') {
+                return String(val).trim();
+            }
+        }
+    }
+    return '';
+}
+
+function normalizeGovJsonRow(rowObj) {
+    if (!rowObj || typeof rowObj !== 'object') return null;
+    const khataRaw = getNormalizedRecordField(rowObj, ['khataNo', 'khata', 'khata_no', 'Khata No.', 'Khata No', 'Khata']);
+    const khata = cleanVal(khataRaw);
+    if (!khata || /^(khata|total|grand|sr)$/i.test(khata)) return null;
+
+    const statusRaw = getNormalizedRecordField(rowObj, ['status', 'Status', 'paymentStatus', 'Payment Status', 'billStatus']);
+    const status = classifyPatwariStatusValue(statusRaw);
+    const occupier = getNormalizedRecordField(rowObj, ['occupier', 'Occupier', 'name', 'Name', 'consumerName', 'Consumer Name']);
+    const parentage = getNormalizedRecordField(rowObj, ['parentage', 'Parentage', 'fatherName', 'Father Name', 'father', 'Father']);
+    const village = getNormalizedRecordField(rowObj, ['village', 'Village', 'mouza', 'Mouza', 'villageName']);
+    const paidThrough = getNormalizedRecordField(rowObj, ['paidThrough', 'Paid Through', 'psid', 'PSID', 'challanNo']);
+
+    const netReceivable = getNormalizedRecordField(rowObj, ['netReceivableAfterDues', 'netReceivable', 'Net Receivable']);
+    const currentAbiana = getNormalizedRecordField(rowObj, ['currentAbiana', 'Current Abiana', 'abiana']);
+    const outstanding = getNormalizedRecordField(rowObj, ['outstandingAmount', 'Outstanding Amount', 'outstanding']);
+    const prevDues = getNormalizedRecordField(rowObj, ['previousDues', 'Previous Dues']);
+    const genericAmt = getNormalizedRecordField(rowObj, ['amount', 'Amount', 'total', 'Total']);
+
+    let chosenAmt = '0';
+    for (const cand of [netReceivable, currentAbiana, genericAmt, outstanding, prevDues]) {
+        const parsed = normalizePatwariAmountValue(cand);
+        if (Number(parsed) > 0) {
+            chosenAmt = parsed;
+            break;
+        }
+    }
+    if (chosenAmt === '0') {
+        chosenAmt = normalizePatwariAmountValue(netReceivable || currentAbiana || genericAmt || outstanding || prevDues || '0');
+    }
+
+    return {
+        khata,
+        status,
+        occupier,
+        parentage,
+        village,
+        paidThrough,
+        amount: chosenAmt
+    };
+}
+
+function extractPatwariRecordsFromWorkbookAoa(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    let headerIdx = -1;
+    let colKhata = -1;
+    let colStatus = -1;
+    let colOccupier = -1;
+    let colParentage = -1;
+    let colVillage = -1;
+    let colAmount = -1;
+    let colPaidThrough = -1;
+
+    const cleanTok = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, ' ').trim();
+
+    const maxScan = Math.min(rows.length, 6);
+    for (let r = 0; r < maxScan; r++) {
+        const row = rows[r];
+        if (!Array.isArray(row)) continue;
+        let foundKhata = -1;
+        let foundStatus = -1;
+        row.forEach((cell, cIdx) => {
+            const tok = cleanTok(cell);
+            if (!tok) return;
+            if (foundKhata < 0 && (tok === 'khata no' || tok === 'khata' || tok.includes('khata no') || tok.includes('کھاتہ'))) {
+                foundKhata = cIdx;
+            }
+            if (foundStatus < 0 && (tok === 'status' || tok === 'payment status' || tok === 'bill status' || tok.includes('اسٹیٹس'))) {
+                foundStatus = cIdx;
+            }
+        });
+        if (foundKhata >= 0 || foundStatus >= 0) {
+            headerIdx = r;
+            row.forEach((cell, cIdx) => {
+                const tok = cleanTok(cell);
+                if (!tok) return;
+                if (colKhata < 0 && (tok === 'khata no' || tok === 'khata' || tok.includes('khata'))) colKhata = cIdx;
+                if (colStatus < 0 && (tok === 'status' || tok === 'payment status' || tok === 'bill status' || tok.includes('اسٹیٹس'))) colStatus = cIdx;
+                if (colOccupier < 0 && (tok === 'occupier' || tok === 'consumer' || tok === 'consumer name' || tok === 'name' || tok === 'نام')) colOccupier = cIdx;
+                if (colParentage < 0 && (tok === 'parentage' || tok === 'father name' || tok === 'father' || tok.includes('ولدیت'))) colParentage = cIdx;
+                if (colVillage < 0 && (tok === 'village' || tok === 'village name' || tok === 'mouza' || tok === 'mauza' || tok === 'موضع')) colVillage = cIdx;
+                if (colPaidThrough < 0 && (tok.includes('paid through') || tok === 'psid')) colPaidThrough = cIdx;
+                if (tok === 'net receivable after dues' || tok === 'net receivable') colAmount = cIdx;
+                else if (colAmount < 0 && (tok === 'current abiana' || tok === 'amount' || tok === 'outstanding amount')) colAmount = cIdx;
+            });
+            break;
+        }
+    }
+
+    // Fallback to standard Column D (index 3) and Column O (index 14) if headers missing
+    const startRow = headerIdx >= 0 ? headerIdx + 1 : 1;
+    if (colKhata < 0) colKhata = 3;
+    if (colStatus < 0) colStatus = 14;
+    if (colVillage < 0) colVillage = 1;
+    if (colOccupier < 0) colOccupier = (colKhata === 2 ? 3 : 4);
+    if (colParentage < 0) colParentage = (colKhata === 2 ? 4 : 5);
+    if (colPaidThrough < 0) colPaidThrough = 12;
+
+    const extracted = [];
+    for (let i = startRow; i < rows.length; i++) {
+        const row = rows[i];
+        if (!Array.isArray(row) || row.length < 3) continue;
+
+        let khataEx = cleanVal(row[colKhata]);
+        if (!khataEx && headerIdx < 0 && row[2] !== undefined) {
+            khataEx = cleanVal(row[2]);
+        }
+        if (!khataEx || /^(khata|total|grand|sr)/i.test(khataEx)) continue;
+
+        const statusRaw = row[colStatus] !== undefined ? row[colStatus] : '';
+        const status = classifyPatwariStatusValue(statusRaw);
+        const occupier = colOccupier >= 0 && row[colOccupier] !== undefined ? String(row[colOccupier] || '').trim() : '';
+        const parentage = colParentage >= 0 && row[colParentage] !== undefined ? String(row[colParentage] || '').trim() : '';
+        const village = colVillage >= 0 && row[colVillage] !== undefined ? String(row[colVillage] || '').trim() : '';
+        const paidThrough = colPaidThrough >= 0 && row[colPaidThrough] !== undefined ? String(row[colPaidThrough] || '').trim() : '';
+        let amount = '0';
+        const amtCandidates = [
+            colAmount >= 0 ? row[colAmount] : '',
+            row[10],
+            row[6],
+            row[13],
+            row[5]
+        ];
+        for (const cand of amtCandidates) {
+            const p = normalizePatwariAmountValue(cand);
+            if (Number(p) > 0) {
+                amount = p;
+                break;
+            }
+        }
+
+        extracted.push({
+            khata: khataEx,
+            status,
+            occupier,
+            parentage,
+            village,
+            paidThrough,
+            amount
+        });
+    }
+    return extracted;
+}
+
+async function syncPatwariRecoveryRecords(normalizedRecords, options = {}) {
+    if (!currentUser) {
+        alert("پہلے لاگ ان کریں / Please log in first.");
+        return null;
+    }
+
+    const scopedBills = getMouzaScopedManagementBills();
+    const khataMap = new Map();
+    scopedBills.forEach(item => {
+        const k = cleanVal(item.khata);
+        if (k) {
+            if (!khataMap.has(k)) khataMap.set(k, []);
+            khataMap.get(k).push(item);
+        }
+    });
+
+    let matchedRecords = 0;
+    let updates = 0;
+    mMismatchList = [];
+    recentlyAddedKhataIds.clear();
+    showingOnlyRecentlyAdded = false;
+    const seenMissingKeys = new Set();
+    const legacyUpdates = [];
+    const touchedPackIds = new Set();
+    const nowIso = new Date().toISOString();
+
+    for (let i = 0; i < normalizedRecords.length; i++) {
+        const rec = normalizedRecords[i];
+        if (!rec || !rec.khata) continue;
+
+        const khataEx = rec.khata;
+        const finalStatus = rec.status === 'PAID' ? 'PAID' : 'UNPAID';
+
+        let matches = khataMap.get(khataEx);
+        if (matches && matches.length > 1 && (!selectedManagementMouza || selectedManagementMouza === 'all') && rec.village) {
+            const vLower = rec.village.toLowerCase().replace(/[^a-z0-9]/g, '');
+            const filteredMatches = matches.filter(m => {
+                const mLower = String(getBillMouza(m) || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                return mLower && (mLower === vLower || mLower.includes(vLower) || vLower.includes(mLower));
+            });
+            if (filteredMatches.length > 0) matches = filteredMatches;
+        }
+
+        if (matches && matches.length > 0) {
+            matchedRecords++;
+            matches.forEach(match => {
+                if ((match.status || 'UNPAID').toUpperCase() !== finalStatus) {
+                    match.status = finalStatus;
+                    match.updatedAt = nowIso;
+                    if (match._packDocId && packDocsStore[match._packDocId]) {
+                        const pBills = packDocsStore[match._packDocId].bills;
+                        if (pBills[match._packIdx]) {
+                            pBills[match._packIdx] = {
+                                ...pBills[match._packIdx],
+                                status: finalStatus,
+                                updatedAt: nowIso
+                            };
+                            touchedPackIds.add(match._packDocId);
+                        }
+                    } else if (match.id) {
+                        legacyUpdates.push({ id: match.id, status: finalStatus });
+                    }
+                    updates++;
+                }
+            });
+        } else {
+            const missKey = `${khataEx}___${String(rec.village || '').toLowerCase().trim()}`;
+            if (!seenMissingKeys.has(missKey)) {
+                seenMissingKeys.add(missKey);
+                mMismatchList.push({
+                    Khata: khataEx,
+                    Name: rec.occupier || '',
+                    Father: rec.parentage || '',
+                    Amount: rec.amount || '0',
+                    Status: finalStatus,
+                    Village: rec.village || '',
+                    PaidThrough: rec.paidThrough || ''
+                });
+            }
+        }
+    }
+
+    const ops = [];
+    legacyUpdates.forEach(u => ops.push({ type: 'legacy', id: u.id, status: u.status }));
+    touchedPackIds.forEach(pid => {
+        if (packDocsStore[pid]) {
+            ops.push({ type: 'pack', id: pid, bills: packDocsStore[pid].bills });
+        }
+    });
+
+    if (ops.length > 0) {
+        setCloudStatus("Updating Cloud Records...");
+        const chunkSize = 150;
+        for (let i = 0; i < ops.length; i += chunkSize) {
+            const chunk = ops.slice(i, i + chunkSize);
+            const batch = writeBatch(db);
+            chunk.forEach(op => {
+                const docRef = doc(db, "users", currentUser.uid, "abiana_bills", op.id);
+                if (op.type === 'pack') {
+                    batch.update(docRef, {
+                        bills: op.bills,
+                        updatedAt: nowIso
+                    });
+                } else {
+                    batch.update(docRef, {
+                        status: op.status,
+                        updatedAt: nowIso
+                    });
+                }
+            });
+            await batch.commit();
+        }
+    }
+
+    const totalFetched = Number(options.totalExpected) > 0 ? Number(options.totalExpected) : normalizedRecords.length;
+    recordHistorySnapshot();
+    renderManagementTable(getFilteredManagementBills());
+    updateMismatchUI();
+    updateAddedKhatasFilterBanner();
+    setCloudStatus("Cloud Connected 🟢");
+
+    const msgSummary = options.fromGovExtension
+        ? `✅ گورنمنٹ سائٹ سے سنکرونائزیشن مکمل!\nکل حاصل شدہ ریکارڈز: ${totalFetched.toLocaleString()}\nمیچ شدہ کھاتہ جات: ${matchedRecords.toLocaleString()} (اسٹیٹس اپڈیٹ: ${updates.toLocaleString()})\nڈیٹا بیس میں موجود نہیں (Missing): ${mMismatchList.length.toLocaleString()}`
+        : `✅ سنکرونائزیشن مکمل ہو گئی!\nپڑھے گئے ریکارڈز: ${totalFetched.toLocaleString()}\nمیچ شدہ: ${matchedRecords.toLocaleString()} | اسٹیٹس اپڈیٹ: ${updates.toLocaleString()}\nMismatched (کھاتہ نہ ملا): ${mMismatchList.length.toLocaleString()}`;
+    alert(msgSummary);
+    return {
+        totalFetched,
+        matched: matchedRecords,
+        updates,
+        mismatched: mMismatchList.length
+    };
+}
+
 async function handleGovExtensionMessage(event) {
     const msg = event && event.data;
     if (!msg || typeof msg !== 'object') return;
@@ -3577,20 +4002,54 @@ async function handleGovExtensionMessage(event) {
     }
 
     if (msg.type === 'ABIANA_GOV_DATA_RESULT') {
+        if (msg.target && msg.target !== 'PATWARI_ABIANA') return;
+
         if (govFetchTimeoutId) {
             clearTimeout(govFetchTimeoutId);
             govFetchTimeoutId = null;
         }
         setGovFetchLoadingState(false);
 
+        if (msg.success === true && Array.isArray(msg.rows) && msg.rows.length > 0) {
+            try {
+                const normalizedRows = msg.rows.map(normalizeGovJsonRow).filter(Boolean);
+                if (normalizedRows.length === 0) {
+                    throw new Error("گورنمنٹ پورٹل سے کوئی درست کھاتہ ریکارڈ نہیں ملا۔");
+                }
+                setGovExtensionStatusAlert(
+                    `📥 گورنمنٹ پورٹل سے ${normalizedRows.length.toLocaleString()} ریکارڈز موصول ہو گئے، کلاؤڈ سنک جاری ہے...`,
+                    'info'
+                );
+                const syncResult = await syncPatwariRecoveryRecords(normalizedRows, {
+                    fromGovExtension: true,
+                    totalExpected: msg.totalExpected || normalizedRows.length
+                });
+                if (syncResult) {
+                    setGovExtensionStatusAlert(
+                        `✅ گورنمنٹ سائٹ سے سنک مکمل! حاصل شدہ: ${syncResult.totalFetched.toLocaleString()} | میچ شدہ: ${syncResult.matched.toLocaleString()} (اپڈیٹ: ${syncResult.updates.toLocaleString()}) | کھاتہ نہ ملا: ${syncResult.mismatched.toLocaleString()}`,
+                        'success'
+                    );
+                }
+            } catch (err) {
+                console.error('Gov extension rows sync error:', err);
+                const errMsg = "گورنمنٹ پورٹل کے ریکارڈز پراسیس کرنے میں خرابی: " + (err?.message || err);
+                setGovExtensionStatusAlert(errMsg, 'danger');
+                alert(errMsg);
+            }
+            return;
+        }
+
         if (msg.success === true && msg.fileBase64) {
             try {
                 const govFile = base64ToExcelFile(msg.fileBase64, msg.fileName || 'gov_recovery.xlsx');
                 setGovExtensionStatusAlert('📥 گورنمنٹ پورٹل کی فائل موصول ہو گئی، کلاؤڈ سنک جاری ہے...', 'info');
-                const syncResult = await processExcelFile(govFile);
+                const syncResult = await processExcelFile(govFile, {
+                    fromGovExtension: true,
+                    totalExpected: msg.totalExpected
+                });
                 if (syncResult && typeof syncResult.updates === 'number') {
                     setGovExtensionStatusAlert(
-                        `✅ گورنمنٹ سائٹ سے سنکرونائزیشن مکمل! اپڈیٹ شدہ کھاتہ جات: ${syncResult.updates.toLocaleString()} | کھاتہ نہ ملا: ${(syncResult.mismatched || 0).toLocaleString()}`,
+                        `✅ گورنمنٹ سائٹ سے سنک مکمل! حاصل شدہ: ${(syncResult.totalFetched || 0).toLocaleString()} | میچ شدہ: ${(syncResult.matched || 0).toLocaleString()} (اپڈیٹ: ${syncResult.updates.toLocaleString()}) | کھاتہ نہ ملا: ${(syncResult.mismatched || 0).toLocaleString()}`,
                         'success'
                     );
                 }
@@ -3630,7 +4089,7 @@ function handleFetchSyncFromGovSite() {
         alert(timeoutMsg);
     }, 20000);
 
-    window.postMessage({ type: 'ABIANA_FETCH_GOV_DATA' }, '*');
+    window.postMessage({ type: 'ABIANA_FETCH_GOV_DATA', target: 'PATWARI_ABIANA' }, '*');
 }
 
 function setupGovExtensionBridge() {
@@ -3660,7 +4119,7 @@ function setupGovExtensionBridge() {
     }, 1000);
 }
 
-async function processExcelFile(providedFile = null) {
+async function processExcelFile(providedFile = null, options = {}) {
     if (!currentUser) {
         alert("پہلے لاگ ان کریں / Please log in first.");
         return null;
@@ -3683,105 +4142,8 @@ async function processExcelFile(providedFile = null) {
         const workbook = XLSX.read(data, { type: 'array' });
         const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
         const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
-
-        const scopedBills = getMouzaScopedManagementBills();
-        const khataMap = new Map();
-        scopedBills.forEach(item => {
-            const k = cleanVal(item.khata);
-            if (k) {
-                if (!khataMap.has(k)) khataMap.set(k, []);
-                khataMap.get(k).push(item);
-            }
-        });
-
-        let updates = 0;
-        mMismatchList = [];
-        const legacyUpdates = [];
-        const touchedPackIds = new Set();
-        const nowIso = new Date().toISOString();
-
-        for (let i = 1; i < rows.length; i++) {
-            const row = rows[i];
-            if (!row || row.length < 4) continue;
-
-            const khataEx = cleanVal(row[3]); // Col D
-            const statusEx = String(row[14] || "").toUpperCase().trim(); // Col O
-
-            if (!khataEx) continue;
-
-            let finalStatus = "UNPAID";
-            if (statusEx.includes("UNPAID")) {
-                finalStatus = "UNPAID";
-            } else if (statusEx.includes("PAID")) {
-                finalStatus = "PAID";
-            }
-
-            const matches = khataMap.get(khataEx);
-            if (matches && matches.length > 0) {
-                matches.forEach(match => {
-                    if (match.status !== finalStatus) {
-                        match.status = finalStatus;
-                        match.updatedAt = nowIso;
-                        if (match._packDocId && packDocsStore[match._packDocId]) {
-                            const pBills = packDocsStore[match._packDocId].bills;
-                            if (pBills[match._packIdx]) {
-                                pBills[match._packIdx] = {
-                                    ...pBills[match._packIdx],
-                                    status: finalStatus,
-                                    updatedAt: nowIso
-                                };
-                                touchedPackIds.add(match._packDocId);
-                            }
-                        } else if (match.id) {
-                            legacyUpdates.push({ id: match.id, status: finalStatus });
-                        }
-                        updates++;
-                    }
-                });
-            } else {
-                mMismatchList.push({ Khata: khataEx, Status: finalStatus });
-            }
-        }
-
-        const ops = [];
-        legacyUpdates.forEach(u => ops.push({ type: 'legacy', id: u.id, status: u.status }));
-        touchedPackIds.forEach(pid => {
-            if (packDocsStore[pid]) {
-                ops.push({ type: 'pack', id: pid, bills: packDocsStore[pid].bills });
-            }
-        });
-
-        if (ops.length > 0) {
-            setCloudStatus("Updating Cloud Records...");
-            const chunkSize = 150;
-            for (let i = 0; i < ops.length; i += chunkSize) {
-                const chunk = ops.slice(i, i + chunkSize);
-                const batch = writeBatch(db);
-                chunk.forEach(op => {
-                    const docRef = doc(db, "users", currentUser.uid, "abiana_bills", op.id);
-                    if (op.type === 'pack') {
-                        batch.update(docRef, {
-                            bills: op.bills,
-                            updatedAt: nowIso
-                        });
-                    } else {
-                        batch.update(docRef, {
-                            status: op.status,
-                            updatedAt: nowIso
-                        });
-                    }
-                });
-                await batch.commit();
-            }
-        }
-
-        recordHistorySnapshot();
-        renderManagementTable(getFilteredManagementBills());
-        updateMismatchUI();
-        setCloudStatus("Cloud Connected 🟢");
-
-        alert(`✅ سنکرونائزیشن مکمل ہو گئی!\nUpdated: ${updates.toLocaleString()}\nMismatched (کھاتہ نہ ملا): ${mMismatchList.length}`);
-        return { updates, mismatched: mMismatchList.length };
+        const normalizedRecords = extractPatwariRecordsFromWorkbookAoa(rows);
+        return await syncPatwariRecoveryRecords(normalizedRecords, options);
     } catch (err) {
         console.error("Excel process error:", err);
         alert("ایکسل فائل پراسیس کرنے میں خرابی / Error processing Excel file: " + err.message);
@@ -4096,16 +4458,247 @@ function mFilter() {
     renderManagementTable(getFilteredManagementBills());
 }
 
+function updateAddedKhatasFilterBanner() {
+    const banner = document.getElementById('addedKhatasFilterBanner');
+    if (!banner) return;
+    const active = showingOnlyRecentlyAdded && recentlyAddedKhataIds.size > 0;
+    banner.classList.toggle('d-none', !active);
+    banner.classList.toggle('d-flex', active);
+}
+
 function updateMismatchUI() {
     const mismatchCard = document.getElementById('mismatchCard');
     const mismatchCount = document.getElementById('mismatchCount');
+    const titleHeading = document.getElementById('mismatchTitleHeading');
+    const descText = document.getElementById('mismatchDescText');
+    const previewList = document.getElementById('mismatchPreviewList');
+    const btnAdd = document.getElementById('btnAddMissingKhatas');
+    const btnViewAdded = document.getElementById('btnViewAddedKhatas');
+    const btnDownload = document.getElementById('btnDownloadMismatches');
     if (!mismatchCard) return;
-    if (mMismatchList.length > 0) {
-        mismatchCard.classList.remove('d-none');
-        if (mismatchCount) mismatchCount.innerText = mMismatchList.length;
-    } else {
+
+    const hasMismatches = mMismatchList.length > 0;
+    const hasAdded = recentlyAddedKhataIds.size > 0;
+
+    if (!hasMismatches && !hasAdded) {
         mismatchCard.classList.add('d-none');
+        return;
     }
+
+    mismatchCard.classList.remove('d-none');
+
+    if (hasMismatches) {
+        if (titleHeading) {
+            titleHeading.innerHTML = `⚠️ <span id="mismatchCount">${mMismatchList.length}</span> Missing Khatas (کھاتے موجود نہیں)`;
+        } else if (mismatchCount) {
+            mismatchCount.innerText = mMismatchList.length;
+        }
+        if (descText) {
+            descText.innerText = "وہ کھاتے جو گورنمنٹ کی سائٹ پر ہیں لیکن آپ کے ڈیٹا بیس میں موجود نہیں، کیا آپ انہیں ایڈ کرنا چاہتے ہیں؟";
+        }
+        if (previewList) {
+            previewList.classList.remove('d-none');
+            const previewItems = mMismatchList.slice(0, 60);
+            previewList.innerHTML = previewItems.map((m, idx) => {
+                const stBadge = m.Status === 'PAID'
+                    ? '<span class="badge bg-success-subtle text-success">PAID</span>'
+                    : '<span class="badge bg-danger-subtle text-danger">UNPAID</span>';
+                const nm = escapeBillHtml(m.Name || '-');
+                const ft = escapeBillHtml(m.Father || '-');
+                const kh = escapeBillHtml(m.Khata || '-');
+                const amt = escapeBillHtml(m.Amount || '0');
+                return `<div class="border-bottom py-1 ${idx === previewItems.length - 1 ? 'border-bottom-0' : ''}">
+                    <div class="d-flex justify-content-between align-items-center gap-1">
+                        <span class="fw-bold text-primary">کھاتہ #${kh}</span>
+                        <span>${stBadge} <strong class="ms-1">Rs. ${amt}</strong></span>
+                    </div>
+                    <div class="text-dark fw-semibold text-truncate">${nm}</div>
+                    <div class="text-muted text-truncate" style="font-size: 0.72rem;">ولدیت: ${ft}</div>
+                </div>`;
+            }).join('') + (mMismatchList.length > 60 ? `<div class="text-center text-muted pt-1 fw-bold">+${mMismatchList.length - 60} مزید کھاتے...</div>` : '');
+        }
+        if (btnAdd) {
+            btnAdd.classList.remove('d-none');
+            btnAdd.disabled = false;
+            btnAdd.innerText = `➕ Add Missing Khatas (ایڈ کریں - ${mMismatchList.length})`;
+        }
+        if (btnDownload) btnDownload.classList.remove('d-none');
+    } else {
+        if (titleHeading) {
+            titleHeading.innerHTML = `✅ ${recentlyAddedKhataIds.size} نئے کھاتے شامل ہو گئے`;
+        }
+        if (descText) {
+            descText.innerText = "تمام غائب کھاتے اردو ناموں کے ساتھ کلاؤڈ ڈیٹا بیس میں شامل کر دیے گئے ہیں۔";
+        }
+        if (previewList) previewList.classList.add('d-none');
+        if (btnAdd) btnAdd.classList.add('d-none');
+        if (btnDownload) btnDownload.classList.add('d-none');
+    }
+
+    if (btnViewAdded) {
+        btnViewAdded.classList.toggle('d-none', !hasAdded);
+    }
+}
+
+async function addMissingKhatasToCloud() {
+    if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+    if (!mMismatchList || mMismatchList.length === 0) {
+        return alert("ایڈ کرنے کے لیے کوئی نیا کھاتہ موجود نہیں ہے۔");
+    }
+
+    const btnAdd = document.getElementById('btnAddMissingKhatas');
+    if (btnAdd) {
+        btnAdd.disabled = true;
+        btnAdd.innerText = "⏳ اردو ترجمہ اور کلاؤڈ محفوظ ہو رہا ہے...";
+    }
+    setCloudStatus("Translating & Saving...");
+
+    try {
+        const phrases = [];
+        mMismatchList.forEach(item => {
+            if (item.Name) phrases.push(item.Name);
+            if (item.Father) phrases.push(item.Father);
+        });
+        const urduMap = await translatePhrasesToPureUrdu(phrases);
+
+        const resolveUrdu = (rawVal) => {
+            const key = normalizeTranslationKey(rawVal);
+            if (!key || key === 'N/A' || key === '-') return '';
+            return urduMap.get(key) || getDisplayUrdu(key) || key;
+        };
+
+        const activeMouza = (selectedManagementMouza && selectedManagementMouza !== 'all') ? selectedManagementMouza : '';
+        const existingPsids = buildExistingPsidSet();
+        const existingKhataByMouza = new Set();
+        billData.forEach(b => {
+            const k = cleanVal(b.khata);
+            const m = String(getBillMouza(b) || '').toLowerCase().trim();
+            if (k) existingKhataByMouza.add(`${m}___${k}`);
+        });
+
+        const nowIso = new Date().toISOString();
+        const billsToInsert = [];
+
+        mMismatchList.forEach(item => {
+            const targetMouza = activeMouza || String(item.Village || '').trim() || 'N/A';
+            const normMouzaKey = targetMouza.toLowerCase().trim();
+            const khKey = cleanVal(item.Khata);
+            if (!khKey || existingKhataByMouza.has(`${normMouzaKey}___${khKey}`)) return;
+
+            const psidKey = normalizePsidKey(item.PaidThrough);
+            if (psidKey && existingPsids.has(psidKey)) return;
+            if (psidKey) existingPsids.add(psidKey);
+            existingKhataByMouza.add(`${normMouzaKey}___${khKey}`);
+
+            const pureUrduName = resolveUrdu(item.Name) || item.Name || 'نامعلوم';
+            const pureUrduFather = resolveUrdu(item.Father) || item.Father || '';
+
+            billsToInsert.push(sanitizeBillForStorage({
+                khata: item.Khata,
+                name: pureUrduName,
+                father: pureUrduFather,
+                qaum: '',
+                psid: psidKey || '',
+                amount: String(normalizePatwariAmountValue(item.Amount || '0')),
+                mouza: targetMouza,
+                status: item.Status === 'PAID' ? 'PAID' : 'UNPAID',
+                source: 'gov_sync_missing',
+                createdAt: nowIso,
+                updatedAt: nowIso
+            }));
+        });
+
+        if (billsToInsert.length === 0) {
+            mMismatchList = [];
+            updateMismatchUI();
+            setCloudStatus("Cloud Connected 🟢");
+            return alert("یہ کھاتے پہلے سے ڈیٹا بیس میں موجود ہیں۔");
+        }
+
+        // Group into compact pack documents per Mouza (matches Cloud Extractor & Pack architecture)
+        const groupedByMouza = {};
+        billsToInsert.forEach(b => {
+            const mk = getBillMouza(b) || 'N/A';
+            if (!groupedByMouza[mk]) groupedByMouza[mk] = [];
+            groupedByMouza[mk].push(b);
+        });
+
+        recentlyAddedKhataIds.clear();
+        const batchPrefix = `pack_gov_${Date.now().toString(36)}`;
+        let seq = 0;
+
+        for (const mk of Object.keys(groupedByMouza)) {
+            const list = groupedByMouza[mk];
+            for (let i = 0; i < list.length; i += PACK_BATCH_SIZE) {
+                const slice = list.slice(i, i + PACK_BATCH_SIZE);
+                const docId = `${batchPrefix}_${seq++}_${Math.random().toString(36).slice(2, 6)}`;
+                const payload = {
+                    __pack: true,
+                    mouza: mk,
+                    count: slice.length,
+                    bills: slice,
+                    updatedAt: nowIso
+                };
+                await writeFirestoreDocFast(currentUser.uid, docId, payload, 15000);
+                packDocsStore[docId] = { mouza: mk, bills: slice };
+                slice.forEach((billObj, idx) => {
+                    const synthesizedId = `${docId}::${idx}`;
+                    recentlyAddedKhataIds.add(synthesizedId);
+                    cloudBillData.push({
+                        ...billObj,
+                        id: synthesizedId,
+                        _packDocId: docId,
+                        _packIdx: idx
+                    });
+                });
+            }
+        }
+
+        mMismatchList = [];
+        rebuildMergedBillData();
+        const cacheKey = getUserBillsCacheKey(currentUser.uid);
+        if (cacheKey) {
+            try { sessionStorage.setItem(cacheKey, JSON.stringify(cloudBillData)); } catch (e) {}
+        }
+        populateMouzaDropdowns();
+        recordHistorySnapshot();
+        renderManagementTable(getFilteredManagementBills());
+        updateMismatchUI();
+        setCloudStatus("Cloud Connected 🟢");
+
+        alert(`✅ ${billsToInsert.length.toLocaleString()} نئے کھاتے خالص اردو ناموں کے ساتھ کلاؤڈ ڈیٹا بیس میں شامل ہو گئے!\nاب آپ "ایڈ کیے گئے کھاتے لسٹ میں کھولیں" پر کلک کر کے انہیں فوراً ترمیم (Edit) کر سکتے ہیں۔`);
+    } catch (err) {
+        console.error("Add missing khatas error:", err);
+        setCloudStatus("Error Saving ⚠️");
+        alert("غائب کھاتے شامل کرنے میں خرابی: " + (err?.message || err));
+        updateMismatchUI();
+    }
+}
+
+function viewRecentlyAddedKhatasInTable() {
+    if (recentlyAddedKhataIds.size === 0) {
+        return alert("ابھی کوئی نیا کھاتہ ایڈ نہیں کیا گیا ہے۔");
+    }
+    showingOnlyRecentlyAdded = true;
+    const mSearchInput = document.getElementById('mSearchInput');
+    const mStatusFilter = document.getElementById('mStatusFilter');
+    if (mSearchInput) mSearchInput.value = '';
+    if (mStatusFilter) mStatusFilter.value = 'all';
+
+    mgmtDisplayLimit = Math.max(DEFAULT_TABLE_LIMIT, recentlyAddedKhataIds.size);
+    updateAddedKhatasFilterBanner();
+    renderManagementTable(getFilteredManagementBills(), true);
+
+    const wrapper = document.getElementById('mgmtTableWrapper');
+    if (wrapper) {
+        wrapper.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+}
+
+function clearRecentlyAddedKhatasFilter() {
+    showingOnlyRecentlyAdded = false;
+    updateAddedKhatasFilterBanner();
+    renderManagementTable(getFilteredManagementBills());
 }
 
 function downloadMismatches() {
@@ -4588,5 +5181,8 @@ window.mFilter = mFilter;
 window.applyRoleUI = applyRoleUI;
 window.openBillViewModal = openBillViewModal;
 window.printSingleBill = printSingleBill;
+window.addMissingKhatasToCloud = addMissingKhatasToCloud;
+window.viewRecentlyAddedKhatasInTable = viewRecentlyAddedKhatasInTable;
+window.clearRecentlyAddedKhatasFilter = clearRecentlyAddedKhatasFilter;
 
 

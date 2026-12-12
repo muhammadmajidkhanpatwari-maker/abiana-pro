@@ -535,6 +535,24 @@ function applyWbPortalModeUI(mode = activeWbMode) {
             : '🔄 سالانہ ڈیمانڈ اور وصولی اپڈیٹ کریں (Update Demand & Paid/Unpaid)';
     }
 
+    const govFetchBtn = document.getElementById('btnWbFetchGovData');
+    if (govFetchBtn) {
+        govFetchBtn.innerText = isAit
+            ? '⚡ Auto Fetch from Gov Website (گورنمنٹ AIT پورٹل سے خودکار ڈیٹا حاصل کریں)'
+            : '⚡ Auto Fetch from Gov Website (گورنمنٹ e-Abiana سائٹ سے خودکار ڈیٹا حاصل کریں)';
+    }
+    if (typeof setWbGovExtensionStatusAlert === 'function') {
+        setWbGovExtensionStatusAlert('', 'info');
+    }
+
+    const seasonSel = document.getElementById('reportSeasonSelect');
+    if (seasonSel && !isAit) {
+        const savedSeason = localStorage.getItem(`abiana_wb_last_season_${mode}`);
+        if (savedSeason === 'Kharif' || savedSeason === 'Rabi') {
+            seasonSel.value = savedSeason;
+        }
+    }
+
     const seasonCol = document.getElementById('reportSeasonCol');
     if (seasonCol) seasonCol.classList.toggle('d-none', isAit);
 
@@ -1460,9 +1478,28 @@ function setupWbEventListeners() {
     // 6. Reports Generation, Statements, Open Full Page & Daily Ledger
     initializeReportDateDefaults();
     updateReportScopeVisibility();
+    setupWbGovExtensionBridge();
     document.getElementById('btnUpdateReportExcel')?.addEventListener('click', handleUpdateCollectionsExcel);
     document.getElementById('wbReportScope')?.addEventListener('change', updateReportScopeVisibility);
     document.getElementById('repStatementDistrictSelect')?.addEventListener('change', populateStatementTehsilOptions);
+    document.getElementById('reportCircleSelect')?.addEventListener('change', (e) => {
+        try { localStorage.setItem(`abiana_wb_last_circle_${activeWbMode}`, e.target.value || ''); } catch (err) {}
+        if ((document.getElementById('wbReportScope')?.value || 'circle') === 'circle' && e.target.value) {
+            handleGenerateReport({ silent: true });
+        }
+    });
+    document.getElementById('reportYearSelect')?.addEventListener('change', (e) => {
+        try { localStorage.setItem(`abiana_wb_last_year_${activeWbMode}`, e.target.value || '2025'); } catch (err) {}
+        if ((document.getElementById('wbReportScope')?.value || 'circle') === 'circle' && document.getElementById('reportCircleSelect')?.value) {
+            handleGenerateReport({ silent: true });
+        }
+    });
+    document.getElementById('reportSeasonSelect')?.addEventListener('change', (e) => {
+        try { localStorage.setItem(`abiana_wb_last_season_${activeWbMode}`, e.target.value || 'Kharif'); } catch (err) {}
+        if ((document.getElementById('wbReportScope')?.value || 'circle') === 'circle' && document.getElementById('reportCircleSelect')?.value) {
+            handleGenerateReport({ silent: true });
+        }
+    });
     document.getElementById('btnGenerateReport')?.addEventListener('click', () => {
         const scope = document.getElementById('wbReportScope')?.value || 'circle';
         if (scope === 'tehsil' || scope === 'district') {
@@ -2849,9 +2886,11 @@ function populateAllCircleDropdowns() {
     const rSelect = document.getElementById('reportCircleSelect');
     if (rSelect) {
         const cur = rSelect.value;
+        const savedCircle = localStorage.getItem(`abiana_wb_last_circle_${activeWbMode}`) || '';
         rSelect.innerHTML = '<option value="">-- ریونیو سرکل منتخب کریں --</option>' +
             circles.map(c => `<option value="${c}">${toUrduName(c)} (${c})</option>`).join('');
         if (cur && circles.includes(cur)) rSelect.value = cur;
+        else if (savedCircle && circles.includes(savedCircle)) rSelect.value = savedCircle;
         else if (circles.length > 0) rSelect.value = circles[0];
         else rSelect.value = '';
     }
@@ -4722,7 +4761,7 @@ function classifyPaymentStatus(statusRaw) {
     if (s.includes('UNPAID') || s.includes('UN-PAID') || s.includes('NOT PAID') || s.includes('PENDING') || s.includes('DUE') || s.includes('بقایا') || s.includes('غیر ادا')) {
         return 'UNPAID';
     }
-    if (s.includes('PAID') || s.includes('COLLECTED') || s.includes('RECOVERED') || s.includes('SUCCESS') || s.includes('COMPLETE') || s.includes('ادا') || s.includes('وصول')) {
+    if (s.includes('PAID') || s.includes('VERIFIED') || s.includes('COLLECTED') || s.includes('RECOVERED') || s.includes('SUCCESS') || s.includes('COMPLETE') || s.includes('ادا') || s.includes('وصول')) {
         return 'PAID';
     }
     return 'UNPAID';
@@ -4740,34 +4779,22 @@ function normalizeSeasonValue(rawSeason, fallback = 'Kharif') {
 function populateReportYearDropdown() {
     const yearSel = document.getElementById('reportYearSelect');
     if (!yearSel) return;
-    const curVal = yearSel.value || '2025';
+    const curVal = yearSel.value || '';
+    const savedYear = localStorage.getItem(`abiana_wb_last_year_${activeWbMode}`) || '';
     const years = new Set(['2024', '2025', '2026', '2027']);
     masterMouzas.forEach(m => {
         if (m && m.year && String(m.year).trim()) years.add(String(m.year).trim());
     });
     const sorted = Array.from(years).sort();
     yearSel.innerHTML = sorted.map(y => `<option value="${y}">${y}</option>`).join('');
-    yearSel.value = years.has(curVal) ? curVal : (years.has('2025') ? '2025' : sorted[sorted.length - 1]);
+    if (curVal && years.has(curVal)) yearSel.value = curVal;
+    else if (savedYear && years.has(savedYear)) yearSel.value = savedYear;
+    else yearSel.value = years.has('2025') ? '2025' : sorted[sorted.length - 1];
 }
 
-async function handleUpdateCollectionsExcel() {
-    const input = document.getElementById('reportUpdateExcel');
-    const files = input ? input.files : null;
-    if (!files || files.length === 0) {
-        return alert("براہ کرم نئی وصولی شیٹ منتخب کریں!");
-    }
-
+async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
     const selectedReportYear = (document.getElementById('reportYearSelect')?.value || '2025').trim();
     const selectedReportSeason = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
-
-    // In AIT Recovery mode: check first if uploaded files are CNIC Paid / Unpaid check sheets
-    if (isAitMode()) {
-        const cnicCheckResult = await tryHandleAitCnicUpdateExcel(files, selectedReportYear);
-        if (cnicCheckResult.handled) {
-            if (input) input.value = '';
-            return;
-        }
-    }
 
     const beforePaidSnapshot = captureCirclePaidMap();
 
@@ -4777,126 +4804,118 @@ async function handleUpdateCollectionsExcel() {
     let batchHasUnpaid = false;
     const excelExplicitYears = new Set();
     const excelExplicitSeasons = new Set();
-    const parseErrors = [];
+    const parseErrors = Array.isArray(options.parseErrors) ? options.parseErrors.slice() : [];
     let sampleRowKeys = [];
 
-    for (let f = 0; f < files.length; f++) {
-        const file = files[f];
-        try {
-            const parsed = await parseUploadedSpreadsheetFile(file);
-            if (parsed.error && (!parsed.rows || parsed.rows.length === 0)) {
-                parseErrors.push(`${file.name}: ${parsed.error.message || parsed.error}`);
-            }
-            const rows = parsed.rows || [];
-            if (rows.length === 0) continue;
+    (rowGroups || []).forEach(grp => {
+        const rows = (grp && Array.isArray(grp.rows)) ? grp.rows : [];
+        if (rows.length === 0) return;
 
-            if (sampleRowKeys.length === 0 && rows[0]) {
-                sampleRowKeys = Object.keys(rows[0]).filter(k => !k.startsWith('__COL_'));
-            }
-
-            let prevVillage = '';
-            rows.forEach(row => {
-                const circle = String(getExcelField(row, ['RevenueCircle Name', 'RevenueCircleName', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'CircleName', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
-                let village = String(getExcelField(row, ['Village', 'Village Name', 'VillageName', 'Mouza', 'Mouza Name', 'MouzaName', 'Mauza', 'موضع', 'گاؤں'])).trim();
-                if (/^-+do-+$/i.test(village) || village === '"' || village === '〃') {
-                    village = prevVillage;
-                }
-                if (!village || !circle) return;
-                prevVillage = village;
-
-                totalRowsRead++;
-                const rawYear = String(getExcelField(row, ['Year', 'Assessment Year', 'سال'])).trim();
-                const rawSeason = String(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل'])).trim();
-
-                const year = rawYear || selectedReportYear;
-                const season = normalizeSeasonValue(rawSeason, selectedReportSeason);
-                if (rawYear) excelExplicitYears.add(rawYear);
-                if (rawSeason) excelExplicitSeasons.add(season);
-
-                const division = String(getExcelField(row, ['Division', 'ڈویژن'])).trim();
-                const district = String(getExcelField(row, ['District', 'ضلع'])).trim();
-                const tehsil = String(getExcelField(row, ['Tehsil', 'تحصیل'])).trim();
-                const wasilBaki = String(getExcelField(row, ['WasilBaki', 'Wasil Baqi', 'واصل باقی'])).trim();
-
-                const paidColRaw = getExcelField(row, ['Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
-                const unpaidColRaw = getExcelField(row, ['Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
-                const statusRaw = getExcelField(row, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
-                const demandRaw = getExcelField(row, ['Total AIT', 'TotalAIT', 'AIT', 'AIT Amount', 'AIT Demand', 'Total Tax', 'Tax', 'Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'Amount', 'Bill Amount', 'Total', 'کل اے آئی ٹی', 'کل ٹیکس', 'کل ابیانہ', 'کل رقم']);
-
-                const normCircle = normalizeEngKey(circle);
-                const normVillage = normalizeEngKey(village);
-                const normYear = normalizeEngKey(year);
-                const normSeason = normalizeEngKey(season);
-                const key = `${normCircle}___${normVillage}___${normYear}___${normSeason}`;
-
-                if (!aggMap.has(key)) {
-                    aggMap.set(key, {
-                        circle,
-                        village,
-                        division,
-                        district,
-                        tehsil,
-                        wasilBaki,
-                        normCircle,
-                        normVillage,
-                        year,
-                        season,
-                        normYear,
-                        normSeason,
-                        demandSum: 0,
-                        paidSum: 0,
-                        unpaidSum: 0,
-                        hasPaid: false,
-                        hasUnpaid: false
-                    });
-                }
-                const entry = aggMap.get(key);
-
-                if ((paidColRaw !== '' || unpaidColRaw !== '') && statusRaw === '') {
-                    const pVal = parseExcelAmount(paidColRaw);
-                    const dRowVal = demandRaw !== '' ? parseExcelAmount(demandRaw) : 0;
-                    const uVal = unpaidColRaw !== '' ? parseExcelAmount(unpaidColRaw) : (dRowVal > 0 ? Math.max(0, dRowVal - pVal) : 0);
-                    entry.demandSum += (dRowVal > 0 ? dRowVal : (pVal + uVal));
-                    if (pVal > 0 || paidColRaw !== '') {
-                        entry.paidSum += pVal;
-                        entry.hasPaid = true;
-                        batchHasPaid = true;
-                    }
-                    if (uVal > 0 || unpaidColRaw !== '' || dRowVal > 0) {
-                        entry.unpaidSum += uVal;
-                        entry.hasUnpaid = true;
-                        batchHasUnpaid = true;
-                    }
-                } else {
-                    const rawDemand = parseExcelAmount(demandRaw);
-                    const status = classifyPaymentStatus(statusRaw);
-                    entry.demandSum += rawDemand;
-                    if (status === 'PAID') {
-                        entry.paidSum += rawDemand;
-                        entry.hasPaid = true;
-                        batchHasPaid = true;
-                    } else {
-                        entry.unpaidSum += rawDemand;
-                        entry.hasUnpaid = true;
-                        batchHasUnpaid = true;
-                    }
-                }
-            });
-        } catch (e) {
-            console.error("Error reading update file:", e);
-            parseErrors.push(`${file.name}: ${e.message || e}`);
+        if (sampleRowKeys.length === 0 && rows[0]) {
+            sampleRowKeys = Object.keys(rows[0]).filter(k => !k.startsWith('__COL_'));
         }
-    }
+
+        let prevVillage = '';
+        rows.forEach(row => {
+            const circle = String(getExcelField(row, ['revenueCircle', 'RevenueCircle Name', 'RevenueCircleName', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'CircleName', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
+            let village = String(getExcelField(row, ['village', 'Village', 'Village Name', 'VillageName', 'Mouza', 'Mouza Name', 'MouzaName', 'Mauza', 'موضع', 'گاؤں'])).trim();
+            if (/^-+do-+$/i.test(village) || village === '"' || village === '〃') {
+                village = prevVillage;
+            }
+            if (!village || !circle) return;
+            prevVillage = village;
+
+            totalRowsRead++;
+            const rawYear = String(getExcelField(row, ['year', 'Year', 'Assessment Year', 'سال'])).trim();
+            const rawSeason = String(getExcelField(row, ['season', 'Season', 'Crop Season', 'Fasal', 'فصل'])).trim();
+
+            const year = rawYear || selectedReportYear;
+            const season = normalizeSeasonValue(rawSeason, selectedReportSeason);
+            if (rawYear) excelExplicitYears.add(rawYear);
+            if (rawSeason) excelExplicitSeasons.add(season);
+
+            const division = String(getExcelField(row, ['division', 'Division', 'ڈویژن'])).trim();
+            const district = String(getExcelField(row, ['district', 'District', 'ضلع'])).trim();
+            const tehsil = String(getExcelField(row, ['tehsil', 'Tehsil', 'تحصیل'])).trim();
+            const wasilBaki = String(getExcelField(row, ['wasilBaqi', 'wasilBaki', 'WasilBaki', 'Wasil Baqi', 'واصل باقی'])).trim();
+
+            const paidColRaw = getExcelField(row, ['paidAmount', 'Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
+            const unpaidColRaw = getExcelField(row, ['unpaidAmount', 'Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
+            const statusRaw = getExcelField(row, ['status', 'Status', 'paymentStatus', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
+            const demandRaw = getExcelField(row, ['totalAbiana', 'Total Abiana', 'TotalAbiana', 'Abiana', 'totalAIT', 'Total AIT', 'TotalAIT', 'AIT', 'AIT Amount', 'AIT Demand', 'Total Tax', 'Tax', 'Total Demand', 'Demand', 'amount', 'Amount', 'Bill Amount', 'Total', 'کل اے آئی ٹی', 'کل ٹیکس', 'کل ابیانہ', 'کل رقم']);
+
+            const normCircle = normalizeEngKey(circle);
+            const normVillage = normalizeEngKey(village);
+            const normYear = normalizeEngKey(year);
+            const normSeason = normalizeEngKey(season);
+            const key = `${normCircle}___${normVillage}___${normYear}___${normSeason}`;
+
+            if (!aggMap.has(key)) {
+                aggMap.set(key, {
+                    circle,
+                    village,
+                    division,
+                    district,
+                    tehsil,
+                    wasilBaki,
+                    normCircle,
+                    normVillage,
+                    year,
+                    season,
+                    normYear,
+                    normSeason,
+                    demandSum: 0,
+                    paidSum: 0,
+                    unpaidSum: 0,
+                    hasPaid: false,
+                    hasUnpaid: false
+                });
+            }
+            const entry = aggMap.get(key);
+
+            if ((paidColRaw !== '' || unpaidColRaw !== '') && statusRaw === '') {
+                const pVal = parseExcelAmount(paidColRaw);
+                const dRowVal = demandRaw !== '' ? parseExcelAmount(demandRaw) : 0;
+                const uVal = unpaidColRaw !== '' ? parseExcelAmount(unpaidColRaw) : (dRowVal > 0 ? Math.max(0, dRowVal - pVal) : 0);
+                entry.demandSum += (dRowVal > 0 ? dRowVal : (pVal + uVal));
+                if (pVal > 0 || paidColRaw !== '') {
+                    entry.paidSum += pVal;
+                    entry.hasPaid = true;
+                    batchHasPaid = true;
+                }
+                if (uVal > 0 || unpaidColRaw !== '' || dRowVal > 0) {
+                    entry.unpaidSum += uVal;
+                    entry.hasUnpaid = true;
+                    batchHasUnpaid = true;
+                }
+            } else {
+                const rawDemand = parseExcelAmount(demandRaw);
+                const status = classifyPaymentStatus(statusRaw);
+                entry.demandSum += rawDemand;
+                if (status === 'PAID') {
+                    entry.paidSum += rawDemand;
+                    entry.hasPaid = true;
+                    batchHasPaid = true;
+                } else {
+                    entry.unpaidSum += rawDemand;
+                    entry.hasUnpaid = true;
+                    batchHasUnpaid = true;
+                }
+            }
+        });
+    });
 
     if (aggMap.size === 0) {
         const extraInfo = parseErrors.length > 0
             ? `\nخرابی: ${parseErrors.join(' | ')}`
             : (sampleRowKeys.length > 0 ? `\nفائل میں موجود کالمز: ${sampleRowKeys.join(', ')}` : '');
         const expectedAmtCol = isAitMode() ? 'Total AIT' : 'Total Abiana';
-        return alert(`اپلوڈ کردہ ایکسل فائلز میں درست کالمز (RevenueCircle Name, Village, ${expectedAmtCol}, Status) نہیں ملے!${extraInfo}`);
+        const errMsg = `درست کالمز (RevenueCircle Name, Village, ${expectedAmtCol}, Status) نہیں ملے!${extraInfo}`;
+        if (!options.suppressAlert) alert(errMsg);
+        return { success: false, message: errMsg };
     }
 
-    // Resolve all Excel entries to (circle, village, year, season) records, creating fresh annual records if new year/season
+    // Resolve all entries to (circle, village, year, season) records
     const resolvedUpdates = new Map();
 
     aggMap.forEach(entry => {
@@ -4904,7 +4923,6 @@ async function handleUpdateCollectionsExcel() {
         const entryVillageUrdu = toUrduName(entry.village);
         const entryVillageStripped = stripMouzaPrefix(entry.village);
 
-        // 1. Exact (circle, village, year, season) match
         let matches = masterMouzas.filter(m =>
             normalizeEngKey(m.revenueCircle) === entry.normCircle &&
             normalizeEngKey(m.village) === entry.normVillage &&
@@ -4912,7 +4930,6 @@ async function handleUpdateCollectionsExcel() {
             normalizeEngKey(normalizeSeasonValue(m.season, 'Kharif')) === entry.normSeason
         );
 
-        // 2. Fallback within the SAME year & season: stripped "Mouza " prefix or Urdu transliteration
         if (matches.length === 0) {
             matches = masterMouzas.filter(m => {
                 if (normalizeEngKey(m.year || '2025') !== entry.normYear) return false;
@@ -4923,7 +4940,6 @@ async function handleUpdateCollectionsExcel() {
             });
         }
 
-        // 3. New year/season (or new village): clone metadata from base mouza & create dedicated record for this year/season
         if (matches.length === 0) {
             let base = masterMouzas.find(m =>
                 normalizeEngKey(m.revenueCircle) === entry.normCircle &&
@@ -5010,7 +5026,6 @@ async function handleUpdateCollectionsExcel() {
     recordCirclePaidDeltasIntoLedger(beforePaidSnapshot, captureCirclePaidMap(), getActiveTodayDateKey(), updateMode);
     if (activeUid) saveUserCache(activeUid, 'master_mouzas', masterMouzas, updateMode);
 
-    // Sync updated annual Demand/Paid/Unpaid data strictly under users/{uid}/master_mouzas (scoped by mode)
     if (currentUser && updatedMouzasForFirestore.length > 0) {
         const uid = currentUser.uid;
         try {
@@ -5047,6 +5062,7 @@ async function handleUpdateCollectionsExcel() {
             repYearSel.appendChild(opt);
         }
         repYearSel.value = uploadedYear;
+        try { localStorage.setItem(`abiana_wb_last_year_${updateMode}`, uploadedYear); } catch (e) {}
     }
 
     const repSeasonSel = document.getElementById('reportSeasonSelect');
@@ -5054,6 +5070,7 @@ async function handleUpdateCollectionsExcel() {
         const uploadedSeason = Array.from(excelExplicitSeasons)[0];
         if (uploadedSeason === 'Kharif' || uploadedSeason === 'Rabi') {
             repSeasonSel.value = uploadedSeason;
+            try { localStorage.setItem(`abiana_wb_last_season_${updateMode}`, uploadedSeason); } catch (e) {}
         }
     }
 
@@ -5061,16 +5078,73 @@ async function handleUpdateCollectionsExcel() {
     if (repCircleSel) {
         if ((!repCircleSel.value || !matchedCirclesSet.has(repCircleSel.value)) && matchedCirclesSet.size > 0) {
             repCircleSel.value = Array.from(matchedCirclesSet)[0];
+            try { localStorage.setItem(`abiana_wb_last_circle_${updateMode}`, repCircleSel.value); } catch (e) {}
         }
         if (repCircleSel.value) {
-            handleGenerateReport();
+            handleGenerateReport({ silent: true });
         }
     }
 
-    alert(`✅ انگریزی ایکسل فائلز (${files.length}) سے نئی سالانہ ڈیمانڈ اور Paid/Unpaid فلٹر ہو کر اردو سسٹم میں شامل ہو گیا!\nکل ریکارڈز پڑھے گئے: ${totalRowsRead}\nمیچ اور اپڈیٹ شدہ موضع جات: ${updatedVillagesCount}\nکل ڈیمانڈ: ${totalFilteredDemand.toLocaleString()} | وصول شدہ: ${totalFilteredPaid.toLocaleString()} | بقایا: ${totalFilteredUnpaid.toLocaleString()}`);
+    const sourceDesc = options.fromGovExtension
+        ? `گورنمنٹ ویب سائٹ سے خودکار ڈیٹا (${(options.totalExpected || totalRowsRead).toLocaleString()} ریکارڈز)`
+        : `انگریزی ایکسل فائلز (${(options.fileCount || rowGroups.length)})`;
+    const summaryAlert = `✅ ${sourceDesc} سے نئی سالانہ ڈیمانڈ اور Paid/Unpaid فلٹر ہو کر اردو سسٹم میں شامل ہو گیا!\nکل ریکارڈز پڑھے گئے: ${totalRowsRead.toLocaleString()}\nمیچ اور اپڈیٹ شدہ موضع جات: ${updatedVillagesCount.toLocaleString()}\nکل ڈیمانڈ: ${totalFilteredDemand.toLocaleString()} | وصول شدہ: ${totalFilteredPaid.toLocaleString()} | بقایا: ${totalFilteredUnpaid.toLocaleString()}`;
+    if (!options.suppressAlert) alert(summaryAlert);
+
+    return {
+        success: true,
+        totalRowsRead,
+        updatedVillagesCount,
+        totalFilteredDemand,
+        totalFilteredPaid,
+        totalFilteredUnpaid,
+        summaryAlert
+    };
 }
 
-function handleGenerateReport() {
+async function handleUpdateCollectionsExcel() {
+    const input = document.getElementById('reportUpdateExcel');
+    const files = input ? input.files : null;
+    if (!files || files.length === 0) {
+        return alert("براہ کرم نئی وصولی شیٹ منتخب کریں!");
+    }
+
+    const selectedReportYear = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+
+    if (isAitMode()) {
+        const cnicCheckResult = await tryHandleAitCnicUpdateExcel(files, selectedReportYear);
+        if (cnicCheckResult.handled) {
+            if (input) input.value = '';
+            return;
+        }
+    }
+
+    const rowGroups = [];
+    const parseErrors = [];
+
+    for (let f = 0; f < files.length; f++) {
+        const file = files[f];
+        try {
+            const parsed = await parseUploadedSpreadsheetFile(file);
+            if (parsed.error && (!parsed.rows || parsed.rows.length === 0)) {
+                parseErrors.push(`${file.name}: ${parsed.error.message || parsed.error}`);
+            }
+            if (parsed.rows && parsed.rows.length > 0) {
+                rowGroups.push({ name: file.name, rows: parsed.rows });
+            }
+        } catch (e) {
+            console.error("Error reading update file:", e);
+            parseErrors.push(`${file.name}: ${e.message || e}`);
+        }
+    }
+
+    await processWasilAbianaUpdateRowGroups(rowGroups, {
+        fileCount: files.length,
+        parseErrors
+    });
+}
+
+function handleGenerateReport(options = {}) {
     const circle = document.getElementById('reportCircleSelect')?.value;
     const year = (document.getElementById('reportYearSelect')?.value || "2025").trim();
     const season = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || "Kharif", "Kharif");
@@ -5078,7 +5152,10 @@ function handleGenerateReport() {
     const showRemission = !aitActive && (document.getElementById('reportRemissionToggle')?.checked || false);
 
     if (!circle) {
-        return alert("براہ کرم قانونگوئی / ریونیو سرکل منتخب کریں!");
+        if (!options || !options.silent) {
+            alert("براہ کرم قانونگوئی / ریونیو سرکل منتخب کریں!");
+        }
+        return;
     }
 
     document.getElementById('statementContainer')?.classList.add('d-none');
@@ -5864,6 +5941,23 @@ function refreshAllUI() {
 
     // 5. AIT Taxpayers Summary Badges
     updateAitTaxpayersBadges();
+
+    // 6. Auto-open default Circle report so report view is never blank on load
+    maybeAutoOpenDefaultReport();
+}
+
+function maybeAutoOpenDefaultReport() {
+    const scopeSel = document.getElementById('wbReportScope');
+    const scope = scopeSel ? scopeSel.value : 'circle';
+    if (scope !== 'circle') return;
+
+    const stmtContainer = document.getElementById('statementContainer');
+    if (stmtContainer && !stmtContainer.classList.contains('d-none')) return;
+
+    const repCircleSel = document.getElementById('reportCircleSelect');
+    if (!repCircleSel || !repCircleSel.value) return;
+
+    handleGenerateReport({ silent: true });
 }
 
 function attachUserFirestoreListeners(uid) {
@@ -8398,50 +8492,15 @@ async function syncAitMouzaTotalsToMaster(zeroTouchMouzas = [], options = {}) {
     return { updatedCount: updatedMouzas.length, matchedCircles };
 }
 
-async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
-    const parsedRows = [];
-    let hasCnicColumn = false;
-
-    for (let f = 0; f < files.length; f++) {
-        const file = files[f];
-        const fileNameLower = String(file.name || '').toLowerCase();
-        const fileStatusHint = (/\bunpaid\b|un-paid|بقایا/.test(fileNameLower))
-            ? 'UNPAID'
-            : ((/\bpaid\b|وصول|ادا/.test(fileNameLower)) ? 'PAID' : '');
-
-        const { records } = await parseAitTaxpayerSpreadsheetFile(file, 1);
-        let rowsToScan = records.map(r => r.obj);
-        if (rowsToScan.length === 0) {
-            const generic = await parseUploadedSpreadsheetFile(file);
-            if (generic && Array.isArray(generic.rows)) {
-                rowsToScan = generic.rows;
-            }
-        }
-
-        rowsToScan.forEach(obj => {
-            const keys = Object.keys(obj || {});
-            if (keys.some(k => {
-                const tok = cleanHeaderToken(k);
-                return tok === 'cnic' || tok === 'cnic no' || tok === 'cnic number' || tok === 'id card' || tok === 'شناختی کارڈ' || tok === 'شناختی کارڈ نمبر' || tok.includes('cnic') || tok.includes('شناختی');
-            })) {
-                hasCnicColumn = true;
-            }
-            const cnicRaw = getAitField(obj, ['CNIC', 'CNIC No', 'CNIC Number', 'شناختی کارڈ', 'شناختی کارڈ نمبر', 'ID Card'], [k => k.includes('cnic') || k.includes('شناختی')]);
-            const cnicKey = normalizeCnicKey(cnicRaw);
-            if (!cnicKey) return;
-            const rowMouza = getAitField(obj, ['موضع', 'Mouza', 'Mouza Name', 'Mauza', 'Village', 'Village Name']);
-            const rowCircle = getAitField(obj, ['قانون گوئی', 'قانونگوئی', 'Kanongoi', 'Qanungoi', 'Circle', 'Revenue Circle', 'RevenueCircle', 'RevenueCircle Name', 'سرکل']);
-            parsedRows.push({ obj, cnicKey, rowMouza, rowCircle, fileStatusHint });
-        });
-    }
-
-    if (!hasCnicColumn || parsedRows.length === 0) {
+async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, options = {}) {
+    if (!Array.isArray(parsedRows) || parsedRows.length === 0) {
         return { handled: false };
     }
 
     if (aitTaxpayers.length === 0) {
-        alert("⚠️ پہلے اوپر دیے گئے سیکشن سے موضع وائز AIT افراد (CNIC لسٹ) اپلوڈ کریں، تاکہ CNIC سے Paid / Unpaid چیک کیا جا سکے!");
-        return { handled: true };
+        const msg = "⚠️ پہلے اوپر دیے گئے سیکشن سے موضع وائز AIT افراد (CNIC لسٹ) اپلوڈ کریں، تاکہ CNIC سے Paid / Unpaid چیک کیا جا سکے!";
+        if (!options.suppressAlert) alert(msg);
+        return { handled: true, error: true, message: msg };
     }
 
     const cnicLookup = new Map();
@@ -8459,10 +8518,11 @@ async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
     let matchedUnpaidAmount = 0;
 
     parsedRows.forEach(({ obj, cnicKey, rowMouza, rowCircle, fileStatusHint }) => {
-        const statusRaw = getAitField(obj, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
-        const paidRaw = getAitField(obj, ['Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
-        const unpaidRaw = getAitField(obj, ['Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
-        const rowAmount = parseExcelAmount(getAitField(obj, ['Amount', 'Total AIT', 'AIT Amount', 'AIT', 'Tax', 'Total', 'رقم']) || 0);
+        const statusRaw = getAitField(obj, ['paymentStatus', 'Payment Status', 'status', 'Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
+        const paidRaw = getAitField(obj, ['paidAmount', 'Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
+        const unpaidRaw = getAitField(obj, ['unpaidAmount', 'Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
+        const rowAmount = parseExcelAmount(getAitField(obj, ['amount', 'Amount', 'Total AIT', 'AIT Amount', 'AIT', 'Tax', 'Total', 'رقم']) || 0);
+        const rowPsid = getAitField(obj, ['psid', 'PSID', 'Challan No', 'Challan']);
 
         let rowStatus = '';
         if (statusRaw !== '') {
@@ -8521,6 +8581,9 @@ async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
             if (rowAmount > 0) {
                 person.amount = rowAmount;
             }
+            if (rowPsid && !person.psid) {
+                person.psid = rowPsid;
+            }
             const effectiveAmt = Number(person.amount) || rowAmount || 0;
             if (rowStatus === 'PAID') {
                 matchedPaidCount++;
@@ -8533,7 +8596,6 @@ async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
     });
 
     const beforePaidSnapshot = captureCirclePaidMap();
-    // Daily CNIC updates only change status & amount — keep existing pre-matched mouza links intact
     await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
     const syncInfo = await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
     recordCirclePaidDeltasIntoLedger(beforePaidSnapshot, captureCirclePaidMap(), getActiveTodayDateKey(), 'ait');
@@ -8543,14 +8605,75 @@ async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
     if (repCircleSel) {
         if ((!repCircleSel.value || !syncInfo.matchedCircles.has(repCircleSel.value)) && syncInfo.matchedCircles.size > 0) {
             repCircleSel.value = Array.from(syncInfo.matchedCircles)[0];
+            try { localStorage.setItem('abiana_wb_last_circle_ait', repCircleSel.value); } catch (e) {}
         }
         if (repCircleSel.value) {
-            handleGenerateReport();
+            handleGenerateReport({ silent: true });
         }
     }
 
-    alert(`✅ شناختی کارڈ (CNIC) سے AIT Paid / Unpaid چیک مکمل ہو گیا (سال ${selectedReportYear})!\nپڑھے گئے CNICs: ${parsedRows.length}\nوصول شدہ (PAID): ${matchedPaidCount} ریکارڈز (رقم: ${Math.round(matchedPaidAmount).toLocaleString()})\nبقایا (UNPAID): ${matchedUnpaidCount} ریکارڈز (رقم: ${Math.round(matchedUnpaidAmount).toLocaleString()})${unmatchedCnicCount > 0 ? `\nغیر میچ شدہ CNICs: ${unmatchedCnicCount}` : ''}\nاپڈیٹ شدہ موضع جات: ${syncInfo.updatedCount}`);
-    return { handled: true };
+    const totalRead = Number(options.totalExpected) > 0 ? Number(options.totalExpected) : parsedRows.length;
+    const prefix = options.fromGovExtension
+        ? `✅ گورنمنٹ AIT پورٹل سے CNIC Paid / Unpaid چیک مکمل ہو گیا (سال ${selectedReportYear})!`
+        : `✅ شناختی کارڈ (CNIC) سے AIT Paid / Unpaid چیک مکمل ہو گیا (سال ${selectedReportYear})!`;
+    const summaryAlert = `${prefix}\nپڑھے گئے CNICs: ${totalRead.toLocaleString()}\nوصول شدہ (PAID): ${matchedPaidCount.toLocaleString()} ریکارڈز (رقم: ${Math.round(matchedPaidAmount).toLocaleString()})\nبقایا (UNPAID): ${matchedUnpaidCount.toLocaleString()} ریکارڈز (رقم: ${Math.round(matchedUnpaidAmount).toLocaleString()})${unmatchedCnicCount > 0 ? `\nغیر میچ شدہ CNICs: ${unmatchedCnicCount.toLocaleString()}` : ''}\nاپڈیٹ شدہ موضع جات: ${syncInfo.updatedCount}`;
+    if (!options.suppressAlert) alert(summaryAlert);
+
+    return {
+        handled: true,
+        totalRead,
+        matchedPaidCount,
+        matchedUnpaidCount,
+        unmatchedCnicCount,
+        matchedPaidAmount,
+        matchedUnpaidAmount,
+        updatedCount: syncInfo.updatedCount,
+        summaryAlert
+    };
+}
+
+async function tryHandleAitCnicUpdateExcel(files, selectedReportYear) {
+    const parsedRows = [];
+    let hasCnicColumn = false;
+
+    for (let f = 0; f < files.length; f++) {
+        const file = files[f];
+        const fileNameLower = String(file.name || '').toLowerCase();
+        const fileStatusHint = (/\bunpaid\b|un-paid|بقایا/.test(fileNameLower))
+            ? 'UNPAID'
+            : ((/\bpaid\b|وصول|ادا/.test(fileNameLower)) ? 'PAID' : '');
+
+        const { records } = await parseAitTaxpayerSpreadsheetFile(file, 1);
+        let rowsToScan = records.map(r => r.obj);
+        if (rowsToScan.length === 0) {
+            const generic = await parseUploadedSpreadsheetFile(file);
+            if (generic && Array.isArray(generic.rows)) {
+                rowsToScan = generic.rows;
+            }
+        }
+
+        rowsToScan.forEach(obj => {
+            const keys = Object.keys(obj || {});
+            if (keys.some(k => {
+                const tok = cleanHeaderToken(k);
+                return tok === 'cnic' || tok === 'cnic no' || tok === 'cnic number' || tok === 'id card' || tok === 'شناختی کارڈ' || tok === 'شناختی کارڈ نمبر' || tok.includes('cnic') || tok.includes('شناختی');
+            })) {
+                hasCnicColumn = true;
+            }
+            const cnicRaw = getAitField(obj, ['cnic', 'CNIC', 'CNIC No', 'CNIC Number', 'شناختی کارڈ', 'شناختی کارڈ نمبر', 'ID Card'], [k => k.includes('cnic') || k.includes('شناختی')]);
+            const cnicKey = normalizeCnicKey(cnicRaw);
+            if (!cnicKey) return;
+            const rowMouza = getAitField(obj, ['موضع', 'mouza', 'Mouza', 'Mouza Name', 'Mauza', 'village', 'Village', 'Village Name']);
+            const rowCircle = getAitField(obj, ['قانون گوئی', 'قانونگوئی', 'Kanongoi', 'Qanungoi', 'circle', 'Circle', 'Revenue Circle', 'RevenueCircle', 'RevenueCircle Name', 'سرکل']);
+            parsedRows.push({ obj, cnicKey, rowMouza, rowCircle, fileStatusHint });
+        });
+    }
+
+    if (!hasCnicColumn || parsedRows.length === 0) {
+        return { handled: false };
+    }
+
+    return await processAitCnicStatusParsedRows(parsedRows, selectedReportYear);
 }
 
 function handleExportAitListExcel() {
@@ -11081,6 +11204,254 @@ async function handleApplyBulkHierarchyEdit() {
 
     refreshAllUI();
     alert(`✅ ${targets.length} ریکارڈز میں ضلع / تحصیل کا نام کامیابی سے تبدیل ہو گیا! باقی تمام ڈیٹا مکمل محفوظ ہے۔`);
+}
+
+// ==========================================================================
+// GOV PORTAL CHROME EXTENSION BRIDGE (wasil_baki.html - e-Abiana & AIT)
+// ==========================================================================
+const WB_EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/YOUR_EXTENSION_ID';
+let wbIsExtensionInstalled = false;
+let wbExtensionBridgeBound = false;
+let wbGovFetchInFlight = false;
+let wbGovFetchTimeoutId = null;
+
+function setWbGovExtensionStatusAlert(text, variant = 'info') {
+    const alertEl = document.getElementById('wbGovExtStatusAlert');
+    if (!alertEl) return;
+    if (!text) {
+        alertEl.className = 'alert py-2 px-3 small fw-semibold mb-0 d-none';
+        alertEl.innerText = '';
+        return;
+    }
+    alertEl.className = `alert alert-${variant} py-2 px-3 small fw-semibold mb-0`;
+    alertEl.innerText = text;
+}
+
+function setWbGovFetchLoadingState(isLoading) {
+    wbGovFetchInFlight = !!isLoading;
+    const btn = document.getElementById('btnWbFetchGovData');
+    const loadingBox = document.getElementById('wbGovExtLoadingBox');
+    if (btn) btn.disabled = !!isLoading;
+    if (loadingBox) {
+        loadingBox.classList.toggle('d-none', !isLoading);
+        loadingBox.classList.toggle('d-flex', !!isLoading);
+    }
+}
+
+function updateWbGovExtensionBridgeUI() {
+    const notInstalledView = document.getElementById('wbGovExtNotInstalledView');
+    const installedView = document.getElementById('wbGovExtInstalledView');
+    const installLink = document.getElementById('btnWbInstallGovExtension');
+    const badge = document.getElementById('wbGovExtBadge');
+
+    if (installLink) installLink.href = WB_EXTENSION_STORE_URL;
+    if (notInstalledView) notInstalledView.classList.toggle('d-none', wbIsExtensionInstalled);
+    if (installedView) installedView.classList.toggle('d-none', !wbIsExtensionInstalled);
+    if (badge) {
+        if (wbIsExtensionInstalled) {
+            badge.className = 'badge bg-success-subtle text-success border border-success';
+            badge.innerText = 'Extension Active ✓';
+        } else {
+            badge.className = 'badge bg-warning-subtle text-warning-emphasis border';
+            badge.innerText = 'Extension Required';
+        }
+    }
+}
+
+function wbBase64ToFile(base64Str, fileName = 'gov_recovery.xlsx') {
+    const cleanBase64 = String(base64Str || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+    const binaryStr = atob(cleanBase64);
+    const bytes = new Uint8Array(binaryStr.length);
+    for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+    }
+    const safeName = String(fileName || 'gov_recovery.xlsx').trim() || 'gov_recovery.xlsx';
+    const lowerName = safeName.toLowerCase();
+    const mimeType = lowerName.endsWith('.csv')
+        ? 'text/csv'
+        : lowerName.endsWith('.xls')
+            ? 'application/vnd.ms-excel'
+            : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    return new File([bytes], safeName, { type: mimeType });
+}
+
+async function handleWbGovExtensionMessage(event) {
+    const msg = event && event.data;
+    if (!msg || typeof msg !== 'object') return;
+
+    if (msg.type === 'ABIANA_EXT_PONG') {
+        wbIsExtensionInstalled = true;
+        updateWbGovExtensionBridgeUI();
+        return;
+    }
+
+    if (msg.type === 'ABIANA_GOV_DATA_RESULT') {
+        const expectedTarget = isAitMode() ? 'WASIL_AIT' : 'WASIL_ABIANA';
+        if (msg.target && msg.target !== expectedTarget) return;
+
+        if (wbGovFetchTimeoutId) {
+            clearTimeout(wbGovFetchTimeoutId);
+            wbGovFetchTimeoutId = null;
+        }
+        setWbGovFetchLoadingState(false);
+
+        if (msg.success !== true) {
+            const errMsg = (msg.errorCode === 'NO_GOV_TAB')
+                ? (isAitMode()
+                    ? "برائے مہربانی دوسرے ٹیب میں ait.punjab.gov.pk کا Challans صفحہ کھولیں، پھر دوبارہ کوشش کریں۔"
+                    : "برائے مہربانی دوسرے ٹیب میں eabiana-irrigation.punjab.gov.pk کا LumberdarRecovery صفحہ کھول کر Search/Filter دبائیں، پھر دوبارہ کوشش کریں۔")
+                : (msg.message || "گورنمنٹ پورٹل سے ڈیٹا حاصل کرنے میں خرابی پیش آئی۔");
+            setWbGovExtensionStatusAlert(errMsg, 'danger');
+            alert(errMsg);
+            return;
+        }
+
+        const selectedReportYear = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+
+        try {
+            if (isAitMode()) {
+                let parsedRows = [];
+                if (Array.isArray(msg.rows) && msg.rows.length > 0) {
+                    msg.rows.forEach(obj => {
+                        const cnicRaw = getAitField(obj, ['cnic', 'CNIC', 'CNIC No', 'CNIC Number', 'شناختی کارڈ', 'شناختی کارڈ نمبر', 'ID Card'], [k => k.includes('cnic') || k.includes('شناختی')]);
+                        const cnicKey = normalizeCnicKey(cnicRaw);
+                        if (!cnicKey) return;
+                        const rowMouza = getAitField(obj, ['موضع', 'mouza', 'Mouza', 'Mouza Name', 'Mauza', 'village', 'Village', 'Village Name']);
+                        const rowCircle = getAitField(obj, ['قانون گوئی', 'قانونگوئی', 'Kanongoi', 'Qanungoi', 'circle', 'Circle', 'Revenue Circle', 'RevenueCircle', 'RevenueCircle Name', 'سرکل']);
+                        parsedRows.push({ obj, cnicKey, rowMouza, rowCircle, fileStatusHint: '' });
+                    });
+                } else {
+                    let aitFile = null;
+                    if (msg.csvText) {
+                        aitFile = new File([String(msg.csvText)], msg.fileName || 'ait_challans.csv', { type: 'text/csv' });
+                    } else if (msg.fileBase64) {
+                        aitFile = wbBase64ToFile(msg.fileBase64, msg.fileName || 'ait_challans.xlsx');
+                    }
+                    if (aitFile) {
+                        setWbGovExtensionStatusAlert('📥 گورنمنٹ AIT فائل موصول ہو گئی، CNIC Paid / Unpaid چیک جاری ہے...', 'info');
+                        const res = await tryHandleAitCnicUpdateExcel([aitFile], selectedReportYear);
+                        if (res && res.handled) {
+                            setWbGovExtensionStatusAlert(
+                                res.error
+                                    ? res.message
+                                    : `✅ گورنمنٹ AIT پورٹل سنک مکمل! کل CNICs: ${(res.totalRead || 0).toLocaleString()} | PAID: ${(res.matchedPaidCount || 0).toLocaleString()} | UNPAID: ${(res.matchedUnpaidCount || 0).toLocaleString()}`,
+                                res.error ? 'warning' : 'success'
+                            );
+                            return;
+                        }
+                    }
+                }
+
+                if (parsedRows.length === 0) {
+                    throw new Error("گورنمنٹ AIT پورٹل سے کوئی درست CNIC ریکارڈ موصول نہیں ہوا۔");
+                }
+
+                setWbGovExtensionStatusAlert(`📥 ${parsedRows.length.toLocaleString()} AIT ریکارڈز موصول ہو گئے، کلاؤڈ اپڈیٹ جاری ہے...`, 'info');
+                const res = await processAitCnicStatusParsedRows(parsedRows, selectedReportYear, {
+                    fromGovExtension: true,
+                    totalExpected: msg.totalExpected || parsedRows.length
+                });
+                if (res && res.error) {
+                    setWbGovExtensionStatusAlert(res.message, 'warning');
+                } else if (res) {
+                    setWbGovExtensionStatusAlert(
+                        `✅ گورنمنٹ AIT پورٹل سنک مکمل! کل CNICs: ${res.totalRead.toLocaleString()} | PAID: ${res.matchedPaidCount.toLocaleString()} | UNPAID: ${res.matchedUnpaidCount.toLocaleString()} | موضع جات: ${res.updatedCount}`,
+                        'success'
+                    );
+                }
+            } else {
+                // e-Abiana Wasil Baqi Mode (LumberdarRecovery.aspx)
+                let rowGroups = [];
+                if (Array.isArray(msg.rows) && msg.rows.length > 0) {
+                    rowGroups = [{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: msg.rows }];
+                } else if (msg.fileBase64) {
+                    const abianaFile = wbBase64ToFile(msg.fileBase64, msg.fileName || 'lumberdar_recovery.xlsx');
+                    const parsed = await parseUploadedSpreadsheetFile(abianaFile);
+                    if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
+                        rowGroups = [{ name: abianaFile.name, rows: parsed.rows }];
+                    }
+                }
+
+                if (rowGroups.length === 0) {
+                    throw new Error("گورنمنٹ e-Abiana پورٹل سے کوئی ریکارڈ موصول نہیں ہوا۔");
+                }
+
+                setWbGovExtensionStatusAlert(
+                    `📥 گورنمنٹ e-Abiana پورٹل سے ${(msg.totalExpected || rowGroups[0].rows.length).toLocaleString()} ریکارڈز موصول ہو گئے، کلاؤڈ سنک جاری ہے...`,
+                    'info'
+                );
+                const res = await processWasilAbianaUpdateRowGroups(rowGroups, {
+                    fromGovExtension: true,
+                    totalExpected: msg.totalExpected || rowGroups[0].rows.length
+                });
+                if (res && res.success) {
+                    setWbGovExtensionStatusAlert(
+                        `✅ گورنمنٹ e-Abiana سنک مکمل! موضع جات اپڈیٹ: ${res.updatedVillagesCount.toLocaleString()} | ڈیمانڈ: ${res.totalFilteredDemand.toLocaleString()} | وصول: ${res.totalFilteredPaid.toLocaleString()}`,
+                        'success'
+                    );
+                } else {
+                    setWbGovExtensionStatusAlert((res && res.message) || "ڈیٹا اپڈیٹ نہیں ہو سکا۔", 'danger');
+                }
+            }
+        } catch (err) {
+            console.error('Wasil Baqi Gov fetch sync error:', err);
+            const errMsg = "گورنمنٹ پورٹل ڈیٹا پراسیس کرنے میں خرابی: " + (err?.message || err);
+            setWbGovExtensionStatusAlert(errMsg, 'danger');
+            alert(errMsg);
+        }
+    }
+}
+
+function handleWbFetchFromGovSite() {
+    if (!currentUser) return alert("پہلے لاگ ان کریں / Please log in first.");
+    if (wbGovFetchInFlight) return;
+
+    const target = isAitMode() ? 'WASIL_AIT' : 'WASIL_ABIANA';
+    setWbGovExtensionStatusAlert('', 'info');
+    setWbGovFetchLoadingState(true);
+
+    if (wbGovFetchTimeoutId) {
+        clearTimeout(wbGovFetchTimeoutId);
+    }
+    wbGovFetchTimeoutId = setTimeout(() => {
+        wbGovFetchTimeoutId = null;
+        if (!wbGovFetchInFlight) return;
+        setWbGovFetchLoadingState(false);
+        const timeoutMsg = isAitMode()
+            ? "گورنمنٹ AIT پورٹل سے 20 سیکنڈ میں جواب موصول نہیں ہوا۔ براہ کرم یقینی بنائیں کہ ایکسٹینشن فعال ہے اور AIT پورٹل کا صفحہ کھلا ہوا ہے۔"
+            : "گورنمنٹ e-Abiana پورٹل سے 20 سیکنڈ میں جواب موصول نہیں ہوا۔ براہ کرم یقینی بنائیں کہ ایکسٹینشن فعال ہے اور LumberdarRecovery صفحہ کھلا ہوا ہے۔";
+        setWbGovExtensionStatusAlert(timeoutMsg, 'warning');
+        alert(timeoutMsg);
+    }, 20000);
+
+    window.postMessage({ type: 'ABIANA_FETCH_GOV_DATA', target }, '*');
+}
+
+function setupWbGovExtensionBridge() {
+    const box = document.getElementById('wbGovAutoFetchBox');
+    if (!box) return;
+
+    const btnFetch = document.getElementById('btnWbFetchGovData');
+    if (btnFetch) {
+        btnFetch.onclick = handleWbFetchFromGovSite;
+    }
+    const installLink = document.getElementById('btnWbInstallGovExtension');
+    if (installLink) {
+        installLink.href = WB_EXTENSION_STORE_URL;
+    }
+
+    if (!wbExtensionBridgeBound) {
+        wbExtensionBridgeBound = true;
+        window.addEventListener('message', handleWbGovExtensionMessage);
+    }
+
+    updateWbGovExtensionBridgeUI();
+    window.postMessage({ type: 'ABIANA_EXT_PING' }, '*');
+    setTimeout(() => {
+        if (!wbIsExtensionInstalled) {
+            window.postMessage({ type: 'ABIANA_EXT_PING' }, '*');
+        }
+    }, 1000);
 }
 
 

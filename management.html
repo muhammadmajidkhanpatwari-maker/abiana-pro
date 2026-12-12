@@ -254,9 +254,12 @@
 
                     <!-- Mismatch Box -->
                     <div id="mismatchCard" class="card p-3 mismatch-box d-none shadow-sm">
-                        <h6 class="fw-bold mb-1">⚠️ <span id="mismatchCount">0</span> Mismatches</h6>
-                        <p class="small mb-2">وہ کھاتے جو ایکسل میں ہیں مگر ڈیٹا بیس میں نہیں ملے۔</p>
-                        <button class="btn btn-dark btn-sm w-100 fw-bold" onclick="downloadMismatches()">📥 Download List</button>
+                        <h6 class="fw-bold mb-1" id="mismatchTitleHeading">⚠️ <span id="mismatchCount">0</span> Missing Khatas (کھاتے موجود نہیں)</h6>
+                        <p class="small mb-2" id="mismatchDescText">وہ کھاتے جو گورنمنٹ کی سائٹ پر ہیں لیکن آپ کے ڈیٹا بیس میں موجود نہیں، کیا آپ انہیں ایڈ کرنا چاہتے ہیں؟</p>
+                        <div id="mismatchPreviewList" class="border rounded bg-white p-2 mb-2 small" style="max-height: 220px; overflow-y: auto;"></div>
+                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold mb-2 shadow-sm" id="btnAddMissingKhatas" onclick="window.addMissingKhatasToCloud()">➕ Add Missing Khatas (ایڈ کریں)</button>
+                        <button type="button" class="btn btn-primary btn-sm w-100 fw-bold mb-2 d-none shadow-sm" id="btnViewAddedKhatas" onclick="window.viewRecentlyAddedKhatasInTable()">📋 ایڈ کیے گئے کھاتے لسٹ میں کھولیں (View &amp; Edit Added Khatas)</button>
+                        <button type="button" class="btn btn-outline-dark btn-sm w-100 fw-bold" id="btnDownloadMismatches" onclick="downloadMismatches()">📥 Download List</button>
                     </div>
 
                     <!-- Actions Card -->
@@ -359,6 +362,11 @@
                             <option value="unpaid">غیر ادا شدہ (Unpaid Only)</option>
                         </select>
                         <button class="btn btn-dark fw-bold px-4 shadow-sm" id="mBtnPrint" onclick="window.mPrintReport()">🖨️ PRINT</button>
+                    </div>
+
+                    <div id="addedKhatasFilterBanner" class="alert alert-info py-2 px-3 mb-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
+                        <span class="small fw-bold" id="addedKhatasFilterText">✨ نئے ایڈ کیے گئے کھاتے دکھائے جا رہے ہیں — ہر کھاتے کے آگے ✏️ بٹن سے نام، ولدیت، قوم یا رقم تبدیل کریں۔</span>
+                        <button type="button" class="btn btn-sm btn-outline-dark fw-bold" id="btnClearAddedKhatasFilter" onclick="window.clearRecentlyAddedKhatasFilter()">تمام ریکارڈز دکھائیں (Show All Records)</button>
                     </div>
 
                     <!-- Print Header for Management Report -->
