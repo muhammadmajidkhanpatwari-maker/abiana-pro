@@ -480,6 +480,16 @@ function applyWbPortalModeUI(mode = activeWbMode) {
         aitMouzaMatchBtn.classList.toggle('d-none', !isAit);
     }
 
+    const aitCleanDupBtn = document.getElementById('btnCleanAitDuplicateUnassigned');
+    if (aitCleanDupBtn) {
+        aitCleanDupBtn.classList.toggle('d-none', !isAit);
+    }
+
+    const aitRecheckBtn = document.getElementById('btnRefreshAitRecon');
+    if (aitRecheckBtn) {
+        aitRecheckBtn.classList.toggle('d-none', !isAit);
+    }
+
     const colsHint = document.getElementById('wbMasterColumnsHint');
     if (colsHint) {
         colsHint.innerText = isAit
@@ -1586,6 +1596,7 @@ function setupWbEventListeners() {
     document.getElementById('btnAitViewCircle')?.addEventListener('click', () => setAitListViewMode('circle'));
     document.getElementById('btnAitViewMouza')?.addEventListener('click', () => setAitListViewMode('mouza'));
     document.getElementById('btnAitViewTotal')?.addEventListener('click', () => setAitListViewMode('total'));
+    document.getElementById('btnAitViewDupes')?.addEventListener('click', () => setAitListViewMode('dupes'));
     document.getElementById('btnPrintAitList')?.addEventListener('click', printCurrentAitTaxpayersList);
     document.getElementById('btnExportAitListExcel')?.addEventListener('click', handleExportAitListExcel);
 
@@ -1667,13 +1678,28 @@ function setupWbEventListeners() {
     document.getElementById('btnCleanAitDuplicateUnassigned')?.addEventListener('click', async () => {
         await cleanDuplicateUnassignedAitRecords({ saveToCloud: true, showAlert: true });
     });
-    document.getElementById('btnRefreshAitRecon')?.addEventListener('click', () => {
+    document.getElementById('btnRefreshAitRecon')?.addEventListener('click', async () => {
+        if (!isAitMode()) return;
+        const unlocked = aitTaxpayers.filter(p => p && !isAitRecordUnassigned(p) && (!p.matchLocked || !p.matchedMouzaKey));
+        let newlyResolved = 0;
+        if (unlocked.length > 0 && (masterMouzas.length > 0 || patwarMappings.length > 0)) {
+            newlyResolved = resolveAitTaxpayerLinks(unlocked);
+        }
+        await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
+        if (newlyResolved > 0) {
+            await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
+        }
+        const stmtVisible = !document.getElementById('statementContainer')?.classList.contains('d-none');
+        if (stmtVisible) {
+            handleGenerateStatement();
+        } else if (document.getElementById('reportCircleSelect')?.value) {
+            handleGenerateReport({ silent: true });
+        }
         renderAitReconciliationAndDuplicatePanels();
-    });
-    document.getElementById('btnToggleAitDupesPanel')?.addEventListener('click', () => {
-        aitDupesPanelExpanded = !aitDupesPanelExpanded;
-        const body = document.getElementById('aitDuplicateCnicBody');
-        if (body) body.classList.toggle('d-none', !aitDupesPanelExpanded);
+        renderAitModalIfOpen();
+        const missingCnt = currentMissingAitChallansList.length;
+        const dupCnt = getAitDuplicateCnicGroups().groups.length;
+        alert(`✅ ری چیک اور موضع میچنگ مکمل!\nکل AIT افراد: ${aitTaxpayers.length.toLocaleString()}\nنئے میچ شدہ ریکارڈز: ${newlyResolved.toLocaleString()}\nڈبل شناختی کارڈ (2+ PSIDs): ${dupCnt.toLocaleString()}\nماسٹر لسٹ سے غیر میچ شدہ چالان: ${missingCnt.toLocaleString()}`);
     });
     document.getElementById('aitAssignCircleSelect')?.addEventListener('change', () => {
         populateAitAssignMouzaDropdown();
@@ -6149,11 +6175,37 @@ function encodeAttrArg(str) {
     return encodeURIComponent(String(str ?? ''));
 }
 
+function getAitDuplicateCnicGroups(sourceList = aitTaxpayers) {
+    const cnicGroups = new Map();
+    (sourceList || []).forEach(p => {
+        if (!p) return;
+        const k = normalizeCnicKey(p.cnic);
+        if (!k) return;
+        const realP = isRealPsidValue(p.psid) ? normalizePsidKey(p.psid) : '';
+        if (!realP) return;
+        if (!cnicGroups.has(k)) cnicGroups.set(k, []);
+        cnicGroups.get(k).push(p);
+    });
+
+    const groups = [];
+    const dupPersonSet = new Set();
+    cnicGroups.forEach((arr, cKey) => {
+        const distinctPsids = new Set(arr.map(p => normalizePsidKey(p.psid)).filter(isRealPsidValue));
+        if (distinctPsids.size >= 2) {
+            groups.push({ cnicKey: cKey, items: arr, distinctCount: distinctPsids.size });
+            arr.forEach(p => dupPersonSet.add(p));
+        }
+    });
+    groups.sort((a, b) => a.cnicKey.localeCompare(b.cnicKey));
+    return { groups, dupPersonSet };
+}
+
 function updateAitTaxpayersBadges() {
     const uniqueMouzasCount = new Set(
         aitTaxpayers.map(p => `${normalizeEngKey(p.circle)}___${normalizeEngKey(p.mouza)}`).filter(k => k !== '___')
     ).size;
     const totalCount = aitTaxpayers.length;
+    const dupCount = getAitDuplicateCnicGroups().groups.length;
 
     const statsBadge = document.getElementById('aitTaxpayersStatsBadge');
     if (statsBadge) {
@@ -6168,6 +6220,11 @@ function updateAitTaxpayersBadges() {
     const modalHeaderBadge = document.getElementById('aitModalHeaderBadge');
     if (modalHeaderBadge) {
         modalHeaderBadge.innerText = `${totalCount.toLocaleString()} افراد`;
+    }
+
+    const modalDupesBadge = document.getElementById('aitModalDupesCountBadge');
+    if (modalDupesBadge) {
+        modalDupesBadge.innerText = dupCount.toLocaleString();
     }
 }
 
@@ -7003,15 +7060,18 @@ function getFilteredAitTaxpayers(ignoreMouza = false, ignoreCircle = false) {
     const search = (document.getElementById('aitListSearchInput')?.value || '').trim().toLowerCase();
     const searchDigits = search.replace(/[^\d]/g, '');
     const isCnicLikeSearch = /^[\d\-\s]+$/.test(search) && searchDigits.length >= 3;
+    const dupPersonSet = aitListViewMode === 'dupes' ? getAitDuplicateCnicGroups().dupPersonSet : null;
 
     return aitTaxpayers.filter(p => {
+        if (dupPersonSet && !dupPersonSet.has(p)) return false;
         if (circleFilter !== 'all' && normalizeEngKey(p.circle) !== normalizeEngKey(circleFilter)) return false;
         if (mouzaFilter !== 'all' && normalizeEngKey(p.mouza) !== normalizeEngKey(mouzaFilter)) return false;
         if (search) {
             const pCnicKey = normalizeCnicKey(p.cnic);
-            if (isCnicLikeSearch && pCnicKey.includes(searchDigits)) return true;
+            const pPsidKey = normalizePsidKey(p.psid).toLowerCase();
+            if (isCnicLikeSearch && (pCnicKey.includes(searchDigits) || pPsidKey.includes(searchDigits))) return true;
             const hay = [
-                p.name, p.fatherName, p.cnic, pCnicKey, p.type,
+                p.name, p.fatherName, p.cnic, pCnicKey, p.psid, p.type,
                 p.mouza, p.circle, p.tehsil, p.area, p.caste, p.remarks
             ].join(' ').toLowerCase();
             if (!hay.includes(search)) return false;
@@ -7052,7 +7112,7 @@ function populateAitListFilterDropdowns() {
 }
 
 function setAitListViewMode(mode) {
-    aitListViewMode = (mode === 'mouza' || mode === 'total') ? mode : 'circle';
+    aitListViewMode = (mode === 'mouza' || mode === 'total' || mode === 'dupes') ? mode : 'circle';
     aitListPage = 1;
     updateAitViewModeButtons();
     renderAitTaxpayersListContent();
@@ -7062,9 +7122,11 @@ function updateAitViewModeButtons() {
     const btnCircle = document.getElementById('btnAitViewCircle');
     const btnMouza = document.getElementById('btnAitViewMouza');
     const btnTotal = document.getElementById('btnAitViewTotal');
+    const btnDupes = document.getElementById('btnAitViewDupes');
     if (btnCircle) btnCircle.className = aitListViewMode === 'circle' ? 'btn btn-success fw-bold px-3' : 'btn btn-outline-success fw-bold px-3';
     if (btnMouza) btnMouza.className = aitListViewMode === 'mouza' ? 'btn btn-success fw-bold px-3' : 'btn btn-outline-success fw-bold px-3';
     if (btnTotal) btnTotal.className = aitListViewMode === 'total' ? 'btn btn-success fw-bold px-3' : 'btn btn-outline-success fw-bold px-3';
+    if (btnDupes) btnDupes.className = aitListViewMode === 'dupes' ? 'btn btn-warning text-dark fw-bold px-3' : 'btn btn-outline-warning text-dark fw-bold px-3';
 }
 
 function sanitizeAitListModalDom() {
@@ -7094,6 +7156,7 @@ function openAitTaxpayersListModal(initialMode = 'circle') {
     aitListViewMode = initialMode || 'circle';
     aitListPage = 1;
     populateAitListFilterDropdowns();
+    updateAitTaxpayersBadges();
     updateAitViewModeButtons();
     renderAitTaxpayersListContent();
     const modalEl = document.getElementById('aitTaxpayersListModal');
@@ -7103,6 +7166,7 @@ function openAitTaxpayersListModal(initialMode = 'circle') {
 }
 
 function renderAitModalIfOpen() {
+    updateAitTaxpayersBadges();
     const modalEl = document.getElementById('aitTaxpayersListModal');
     if (modalEl && modalEl.classList.contains('show')) {
         populateAitListFilterDropdowns();
@@ -7136,7 +7200,76 @@ function renderAitTaxpayersListContent() {
 
     if (filtered.length === 0) {
         if (pagBar) pagBar.classList.add('d-none');
-        container.innerHTML = `<div class="text-center py-5 text-muted fw-bold">کوئی AIT ریکارڈ موجود نہیں ہے۔ اوپر سے ایکسل فائل اپلوڈ کریں یا مینوئل بندہ شامل کریں۔</div>`;
+        container.innerHTML = aitListViewMode === 'dupes'
+            ? `<div class="text-center py-5 text-muted fw-bold">کوئی ڈبل شناختی کارڈ (2 یا زائد مختلف PSIDs والا) ریکارڈ نہیں ملا۔</div>`
+            : `<div class="text-center py-5 text-muted fw-bold">کوئی AIT ریکارڈ موجود نہیں ہے۔ اوپر سے ایکسل فائل اپلوڈ کریں یا مینوئل بندہ شامل کریں۔</div>`;
+        return;
+    }
+
+    if (aitListViewMode === 'dupes') {
+        if (pagBar) pagBar.classList.add('d-none');
+        const { groups: dupGroups } = getAitDuplicateCnicGroups(filtered);
+        const totalDupAmount = filtered.reduce((s, p) => s + (Number(p.amount) || 0), 0);
+        if (summaryText) {
+            summaryText.innerText = `ڈبل شناختی کارڈ CNICs: ${dupGroups.length.toLocaleString()} | کل چالان: ${filtered.length.toLocaleString()} | کل رقم: ${Math.round(totalDupAmount).toLocaleString()}`;
+        }
+        let rowNum = 0;
+        const rowsHtml = [];
+        dupGroups.forEach(g => {
+            g.items.forEach((p, gIdx) => {
+                rowNum++;
+                const st = getAitPersonStatus(p);
+                const statusBadge = st === 'PAID'
+                    ? '<span class="badge bg-success">PAID</span>'
+                    : '<span class="badge bg-danger">UNPAID</span>';
+                const locLabel = [p.mouza || '-', p.matchedCircle || p.circle || '-'].join(' / ');
+                rowsHtml.push(`
+                    <tr class="${gIdx === 0 ? 'table-light' : ''}">
+                        <td class="fw-bold">${rowNum}</td>
+                        <td class="fw-bold text-dark">${escHtml(p.name || '-')}</td>
+                        <td>${escHtml(p.fatherName || '-')}</td>
+                        <td dir="ltr" class="fw-bold">
+                            ${escHtml(p.cnic || g.cnicKey)}
+                            ${gIdx === 0 ? `<span class="badge bg-warning text-dark ms-1">${g.distinctCount} چالان</span>` : ''}
+                        </td>
+                        <td dir="ltr" class="font-monospace">${escHtml(p.psid || '-')}</td>
+                        <td>${escHtml(locLabel)}</td>
+                        <td class="fw-bold">${Math.round(Number(p.amount) || 0).toLocaleString()}</td>
+                        <td>${statusBadge}</td>
+                        <td>
+                            <div class="d-inline-flex gap-1">
+                                <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2" onclick="window.openEditAitPersonModal('${encodeAttrArg(p.id)}')" title="ترمیم">✏️</button>
+                                <button type="button" class="btn btn-outline-danger btn-sm py-0 px-2" onclick="window.deleteAitPerson('${encodeAttrArg(p.id)}')" title="حذف">🗑️</button>
+                            </div>
+                        </td>
+                    </tr>
+                `);
+            });
+        });
+
+        container.innerHTML = `
+            <div class="alert alert-warning py-2 px-3 small fw-bold mb-2">
+                🔁 وہ افراد جن کے ایک ہی شناختی کارڈ پر 2 یا زائد مختلف PSID چالان موجود ہیں (رپورٹس میں ان کے تمام چالانوں کی رقم الگ الگ جمع کر کے شامل کی جاتی ہے):
+            </div>
+            <div class="table-responsive">
+                <table class="table table-bordered table-hover table-sm align-middle text-center small mb-0">
+                    <thead class="table-warning">
+                        <tr>
+                            <th style="width: 42px;">#</th>
+                            <th>نام (Name)</th>
+                            <th>ولدیت (Father Name)</th>
+                            <th>CNIC</th>
+                            <th>PSID</th>
+                            <th>موضع / سرکل (Mouza / Circle)</th>
+                            <th>رقم (Amount)</th>
+                            <th>اسٹیٹس</th>
+                            <th style="width: 90px;">ایکشنز</th>
+                        </tr>
+                    </thead>
+                    <tbody>${rowsHtml.join('')}</tbody>
+                </table>
+            </div>
+        `;
         return;
     }
 
@@ -9460,6 +9593,9 @@ function handleExportAitListExcel() {
         'Name': p.name || '',
         'Father Name': p.fatherName || '',
         'CNIC': p.cnic || '',
+        'PSID': p.psid || '',
+        'Amount': Number(p.amount) || 0,
+        'Status': getAitPersonStatus(p),
         'Type': p.type || '',
         'موضع': p.mouza || '',
         'قانون گوئی': p.circle || '',
@@ -9470,8 +9606,9 @@ function handleExportAitListExcel() {
 
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Filled_Tax_Data');
-    XLSX.writeFile(wb, `AIT_Taxpayers_List_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSX.utils.book_append_sheet(wb, ws, aitListViewMode === 'dupes' ? 'Duplicate_CNICs' : 'Filled_Tax_Data');
+    const filePrefix = aitListViewMode === 'dupes' ? 'AIT_Duplicate_CNICs' : 'AIT_Taxpayers_List';
+    XLSX.writeFile(wb, `${filePrefix}_${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
 
 function doesAitPersonMatchReportMouza(person, revenueCircle, mouzaEng, masterMouzaObj, ctx = null) {
@@ -12617,6 +12754,7 @@ function computeAitReportIncludedSummaryAndSets() {
 }
 
 function renderAitReconciliationAndDuplicatePanels() {
+    updateAitTaxpayersBadges();
     const wrapper = document.getElementById('aitReconciliationWrapper');
     if (!wrapper) return;
 
@@ -12624,17 +12762,13 @@ function renderAitReconciliationAndDuplicatePanels() {
         wrapper.classList.add('d-none');
         return;
     }
-    wrapper.classList.remove('d-none');
 
     const {
         useYear,
-        reportPaidAmount,
-        includedPaidCount,
-        paidStatusMap,
-        isFilteredSubScope
+        paidStatusMap
     } = computeAitReportIncludedSummaryAndSets();
 
-    // 1. Build Missing / Unmatched / Unassigned Paid Challans list
+    // Build Missing / Unmatched / Unassigned Paid Challans list (ONLY genuinely not in any Mouza/Circle)
     const missingList = [];
     const aitByPsid = new Map();
     const aitByCnic = new Map();
@@ -12697,7 +12831,7 @@ function renderAitReconciliationAndDuplicatePanels() {
             } else {
                 matchedAitIndicesFromGov.add(matchedIdx);
                 const person = aitTaxpayers[matchedIdx];
-                const flags = paidStatusMap.get(person) || { inAny: false, inFiltered: false };
+                const flags = paidStatusMap.get(person) || { inAny: false };
                 if (!flags.inAny) {
                     missingList.push({
                         name: person.name || g.name || '',
@@ -12710,22 +12844,6 @@ function renderAitReconciliationAndDuplicatePanels() {
                         mouzaHint: person.mouza || g.mouzaHint || '',
                         circleHint: person.circle || g.circleHint || '',
                         reason: 'موضع یا سرکل تفویض نہیں (Circle/Mouza Not Assigned)',
-                        actionMode: 'assign',
-                        taxpayerId: person.id
-                    });
-                } else if (!flags.inFiltered && isFilteredSubScope) {
-                    const assignedCircle = person.matchedCircle || person.circle || '-';
-                    missingList.push({
-                        name: person.name || g.name || '',
-                        fatherName: person.fatherName || g.fatherName || '',
-                        cnic: person.cnic || g.cnic || gCnicKey || '',
-                        cnicKey: gCnicKey,
-                        psid: gPsid || normalizePsidKey(person.psid),
-                        taxYear: g.taxYear || person.taxYear || useYear,
-                        amount: Number(person.amount) || Number(g.amount) || 0,
-                        mouzaHint: person.mouza || g.mouzaHint || '',
-                        circleHint: assignedCircle,
-                        reason: `منتخب تحصیل سے باہر (${assignedCircle})`,
                         actionMode: 'assign',
                         taxpayerId: person.id
                     });
@@ -12759,52 +12877,17 @@ function renderAitReconciliationAndDuplicatePanels() {
 
     currentMissingAitChallansList = missingList;
 
-    // 2. Update Reconciliation Summary Bar
-    const govSummaryEl = document.getElementById('aitReconGovPaidSummary');
-    const repSummaryEl = document.getElementById('aitReconReportIncludedSummary');
-    const diffBadgeEl = document.getElementById('aitReconDiffBadge');
-
-    if (govSummaryEl) {
-        govSummaryEl.innerText = hasGovSnapshot
-            ? `${aitGovSyncSnapshot.totalPaidCount.toLocaleString()} چالان | ${Math.round(aitGovSyncSnapshot.totalPaidAmount).toLocaleString()}`
-            : 'ابھی گورنمنٹ سنک نہیں ہوا';
-    }
-    if (repSummaryEl) {
-        repSummaryEl.innerText = `${includedPaidCount.toLocaleString()} چالان | ${Math.round(reportPaidAmount).toLocaleString()}`;
-    }
-    if (diffBadgeEl) {
-        if (hasGovSnapshot) {
-            const diffAmt = Math.round(aitGovSyncSnapshot.totalPaidAmount) - Math.round(reportPaidAmount);
-            const diffCount = aitGovSyncSnapshot.totalPaidCount - includedPaidCount;
-            if (diffAmt === 0 && missingList.length === 0) {
-                diffBadgeEl.className = 'fw-bold text-success';
-                diffBadgeEl.innerText = '0 فرق — 100% Matched ✅';
-            } else {
-                diffBadgeEl.className = 'fw-bold text-danger';
-                const countText = missingList.length > 0
-                    ? `${missingList.length.toLocaleString()} چالان`
-                    : `${Math.abs(diffCount).toLocaleString()} ریکارڈ`;
-                diffBadgeEl.innerText = `${countText} | ${diffAmt < 0 ? '-' : ''}${Math.abs(diffAmt).toLocaleString()}`;
-            }
-        } else if (missingList.length > 0) {
-            const missAmt = missingList.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-            diffBadgeEl.className = 'fw-bold text-warning-emphasis';
-            diffBadgeEl.innerText = `${missingList.length.toLocaleString()} غیر تفویض شدہ | ${Math.round(missAmt).toLocaleString()}`;
-        } else {
-            diffBadgeEl.className = 'fw-bold text-success';
-            diffBadgeEl.innerText = 'ماسٹر ریکارڈ مکمل ✓';
-        }
-    }
-
-    // 3. Render Missing Paid Challans Card
+    // Keep "Missing from Master List" alert hidden unless count > 0
     const missingCard = document.getElementById('aitMissingChallansCard');
     const missingBadge = document.getElementById('aitMissingChallansSummaryBadge');
     const missingTbody = document.getElementById('aitMissingChallansTableBody');
-    if (missingCard && missingTbody) {
-        if (missingList.length === 0) {
-            missingCard.classList.add('d-none');
-            missingTbody.innerHTML = '';
-        } else {
+    if (missingList.length === 0) {
+        wrapper.classList.add('d-none');
+        if (missingCard) missingCard.classList.add('d-none');
+        if (missingTbody) missingTbody.innerHTML = '';
+    } else {
+        wrapper.classList.remove('d-none');
+        if (missingCard && missingTbody) {
             missingCard.classList.remove('d-none');
             const totalMissingAmt = missingList.reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
             if (missingBadge) {
@@ -12827,72 +12910,6 @@ function renderAitReconciliationAndDuplicatePanels() {
                     </td>
                 </tr>
             `).join('');
-        }
-    }
-
-    // 4. Render Duplicate CNIC Challans Panel (ONLY CNICs with 2 or more DIFFERENT real PSIDs — ignore '-' or empty PSIDs)
-    const cnicGroups = new Map();
-    aitTaxpayers.forEach(p => {
-        const k = normalizeCnicKey(p.cnic);
-        if (!k) return;
-        const realP = isRealPsidValue(p.psid) ? normalizePsidKey(p.psid) : '';
-        if (!realP) return;
-        if (!cnicGroups.has(k)) cnicGroups.set(k, []);
-        cnicGroups.get(k).push(p);
-    });
-
-    const dupGroups = [];
-    cnicGroups.forEach((arr, cKey) => {
-        const distinctPsids = new Set(arr.map(p => normalizePsidKey(p.psid)).filter(isRealPsidValue));
-        if (distinctPsids.size >= 2) {
-            dupGroups.push({ cnicKey: cKey, items: arr, distinctCount: distinctPsids.size });
-        }
-    });
-    dupGroups.sort((a, b) => a.cnicKey.localeCompare(b.cnicKey));
-
-    const dupCard = document.getElementById('aitDuplicateCnicCard');
-    const dupBadge = document.getElementById('aitDuplicateCnicBadge');
-    const dupTbody = document.getElementById('aitDuplicateCnicTableBody');
-    const dupBodyWrap = document.getElementById('aitDuplicateCnicBody');
-    if (dupCard && dupTbody) {
-        if (dupGroups.length === 0) {
-            dupCard.classList.add('d-none');
-            dupTbody.innerHTML = '';
-        } else {
-            dupCard.classList.remove('d-none');
-            if (dupBodyWrap) dupBodyWrap.classList.toggle('d-none', !aitDupesPanelExpanded);
-            const totalDupChallans = dupGroups.reduce((s, g) => s + g.items.length, 0);
-            if (dupBadge) {
-                dupBadge.innerText = `${dupGroups.length.toLocaleString()} CNICs | ${totalDupChallans.toLocaleString()} چالان`;
-            }
-            let rowNum = 0;
-            const rowsHtml = [];
-            dupGroups.forEach(g => {
-                g.items.forEach((p, gIdx) => {
-                    rowNum++;
-                    const st = getAitPersonStatus(p);
-                    const statusBadge = st === 'PAID'
-                        ? '<span class="badge bg-success">PAID</span>'
-                        : '<span class="badge bg-danger">UNPAID</span>';
-                    const locLabel = [p.mouza || '-', p.matchedCircle || p.circle || '-'].join(' / ');
-                    rowsHtml.push(`
-                        <tr class="${gIdx === 0 ? 'table-light' : ''}">
-                            <td class="fw-bold">${rowNum}</td>
-                            <td class="fw-bold text-dark">${escHtml(p.name || '-')}</td>
-                            <td>${escHtml(p.fatherName || '-')}</td>
-                            <td dir="ltr" class="fw-bold">
-                                ${escHtml(p.cnic || g.cnicKey)}
-                                ${gIdx === 0 ? `<span class="badge bg-warning text-dark ms-1">${g.distinctCount} چالان</span>` : ''}
-                            </td>
-                            <td dir="ltr" class="font-monospace">${escHtml(p.psid || '-')}</td>
-                            <td>${escHtml(locLabel)}</td>
-                            <td class="fw-bold">${Math.round(Number(p.amount) || 0).toLocaleString()}</td>
-                            <td>${statusBadge}</td>
-                        </tr>
-                    `);
-                });
-            });
-            dupTbody.innerHTML = rowsHtml.join('');
         }
     }
 }

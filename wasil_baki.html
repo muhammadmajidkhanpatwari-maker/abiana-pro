@@ -561,6 +561,12 @@
                         <small id="wbReportGeneratorSubtitle" class="text-muted">قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ e-Abiana ریکوری رپورٹ تیار کریں</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-warning text-dark btn-sm fw-bold px-2 py-2 shadow-sm d-none" id="btnCleanAitDuplicateUnassigned" title="ڈبل غیر متعین موضع/سرکل ریکارڈز کو اصل موضع/سرکل میں ضم کر کے حذف کریں">
+                            🧹 ڈبل غیر متعین ریکارڈز صاف کریں (Clean Duplicate Unassigned)
+                        </button>
+                        <button type="button" class="btn btn-outline-info text-dark btn-sm fw-bold px-2 py-2 shadow-sm d-none" id="btnRefreshAitRecon" title="رپورٹ اور موضع میچنگ دوبارہ چیک کریں">
+                            🔄 ری چیک / موضع میچ کریں (Recheck &amp; Match Mouza)
+                        </button>
                         <button type="button" class="btn btn-outline-primary fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitMouzaMatch" title="1. قانونگوئی / ریونیو سرکل اور ماسٹر ڈائریکٹری سے AIT موضع جات کے نام درست اور میچ کریں">
                             🔗 موضع میچ کریں (Mouza Match)
                         </button>
@@ -729,45 +735,8 @@
                 </div>
             </div>
 
-            <!-- AIT Recovery Reconciliation, Missing Paid Challans & Duplicate CNIC Panels (AIT Mode Only, No-Print) -->
-            <div id="aitReconciliationWrapper" class="no-print d-none mb-4">
-                <!-- Reconciliation Summary Strip -->
-                <div class="card border-info shadow-sm mb-3 ait-recon-summary-card" id="aitReconSummaryBar">
-                    <div class="card-body py-2 px-3">
-                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                            <h6 class="fw-bold text-primary mb-0">📊 AIT گورنمنٹ پورٹل اور تحصیل رپورٹ موازنہ (Gov Portal vs Report Reconciliation)</h6>
-                            <div class="d-flex flex-wrap align-items-center gap-2">
-                                <button type="button" class="btn btn-warning text-dark btn-sm py-0 px-2 fw-bold" id="btnCleanAitDuplicateUnassigned" title="ڈبل غیر متعین موضع/سرکل ریکارڈز کو اصل موضع/سرکل میں ضم کر کے حذف کریں">
-                                    🧹 ڈبل غیر متعین ریکارڈز صاف کریں (Clean Duplicate Unassigned Rows)
-                                </button>
-                                <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" id="btnRefreshAitRecon" title="موازنہ دوبارہ چیک کریں">
-                                    🔄 ری چیک کریں
-                                </button>
-                            </div>
-                        </div>
-                        <div class="row g-2 text-center">
-                            <div class="col-md-4">
-                                <div class="p-2 rounded border bg-light ait-recon-stat-box">
-                                    <small class="text-muted d-block fw-bold">گورنمنٹ پورٹل Paid ٹوٹل</small>
-                                    <span class="fw-bold text-dark" id="aitReconGovPaidSummary">-</span>
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="p-2 rounded border bg-light ait-recon-stat-box">
-                                    <small class="text-muted d-block fw-bold">تحصیل / ماسٹر رپورٹ میں شامل</small>
-                                    <span class="fw-bold text-success" id="aitReconReportIncludedSummary">-</span>
-                                </div>
-                            </div>
-                            <div class="col-md-4">
-                                <div class="p-2 rounded border bg-light ait-recon-stat-box">
-                                    <small class="text-muted d-block fw-bold">فرق / غیر شامل (Missing / Diff)</small>
-                                    <span class="fw-bold" id="aitReconDiffBadge">-</span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
+            <!-- Missing from Master List Alert (AIT Mode Only, Hidden unless count > 0, No-Print) -->
+            <div id="aitReconciliationWrapper" class="no-print d-none mb-3">
                 <!-- Missing / Unmatched / Unassigned Paid Challans Card -->
                 <div class="card border-danger shadow-sm mb-3 d-none ait-missing-card" id="aitMissingChallansCard">
                     <div class="card-header bg-danger-subtle text-danger-emphasis d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3">
@@ -794,38 +763,6 @@
                                     </tr>
                                 </thead>
                                 <tbody id="aitMissingChallansTableBody"></tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Duplicate CNIC Challans Panel -->
-                <div class="card border-warning shadow-sm mb-3 d-none ait-dupes-card" id="aitDuplicateCnicCard">
-                    <div class="card-header bg-warning-subtle text-warning-emphasis d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3">
-                        <div class="d-flex flex-wrap align-items-center gap-2">
-                            <h6 class="fw-bold mb-0">🔁 ڈبل شناختی کارڈ والے چالان (Duplicate CNIC Challans — All Added Separately)</h6>
-                            <span class="badge bg-warning text-dark px-2 py-1 fw-bold" id="aitDuplicateCnicBadge">0 CNICs</span>
-                        </div>
-                        <button type="button" class="btn btn-outline-dark btn-sm py-0 px-2 fw-bold" id="btnToggleAitDupesPanel">
-                            👁️ تفصیل دیکھیں / چھپائیں
-                        </button>
-                    </div>
-                    <div class="card-body p-0" id="aitDuplicateCnicBody">
-                        <div class="table-responsive ait-recon-table-scroll">
-                            <table class="table table-bordered table-hover table-sm align-middle text-center small mb-0">
-                                <thead class="table-warning sticky-top">
-                                    <tr>
-                                        <th style="width: 42px;">#</th>
-                                        <th>نام (Name)</th>
-                                        <th>ولدیت (Father Name)</th>
-                                        <th>CNIC</th>
-                                        <th>PSID</th>
-                                        <th>موضع / سرکل (Mouza / Circle)</th>
-                                        <th>رقم (Amount)</th>
-                                        <th>اسٹیٹس</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="aitDuplicateCnicTableBody"></tbody>
                             </table>
                         </div>
                     </div>
@@ -1266,10 +1203,11 @@
             <div class="modal-body">
                 <!-- View Switcher & Quick Actions -->
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
-                    <div class="btn-group btn-group-sm" role="group">
+                    <div class="btn-group btn-group-sm flex-wrap" role="group">
                         <button type="button" class="btn btn-success fw-bold px-3" id="btnAitViewCircle">🌐 سرکل وائز (Circle Wise)</button>
                         <button type="button" class="btn btn-outline-success fw-bold px-3" id="btnAitViewMouza">🏘️ موضع وائز (Mouza Wise)</button>
                         <button type="button" class="btn btn-outline-success fw-bold px-3" id="btnAitViewTotal">👥 مکمل فہرست (Total List)</button>
+                        <button type="button" class="btn btn-outline-warning text-dark fw-bold px-3" id="btnAitViewDupes">🔁 ڈبل شناختی کارڈ (Duplicate CNICs) <span class="badge bg-warning text-dark ms-1" id="aitModalDupesCountBadge">0</span></button>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
                         <button type="button" class="btn btn-success btn-sm fw-bold" id="btnAitListManualAdd">➕ مینوئل شامل کریں</button>
@@ -1783,7 +1721,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=9.1"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=9.2"></script>
 
 </body>
 </html>
