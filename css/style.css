@@ -1372,10 +1372,112 @@ body.patwari-lang-urdu #mLangFilter,
     word-break: break-word;
 }
 
+.support-qr-img {
+    width: 68px;
+    height: 68px;
+    background: #ffffff;
+    border: 1px solid #cce3dc;
+    border-radius: 8px;
+    padding: 3px;
+    object-fit: contain;
+}
+
 .support-card-highlight {
     box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.28) !important;
     border-color: #198754 !important;
 }
+
+/* Gov Website Auto Fetch Running Progress Strip */
+.gov-sync-progress-box {
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid #9ec5fe;
+    background: linear-gradient(135deg, #eef6ff 0%, #f0fdf4 100%);
+    color: #084298;
+    box-shadow: 0 2px 8px rgba(13, 110, 253, 0.08);
+    transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+}
+
+.gov-sync-progress-box.is-complete {
+    border-color: #75b798;
+    background: linear-gradient(135deg, #e8f8f0 0%, #d1e7dd 100%);
+    color: #0f5132;
+}
+
+[data-bs-theme="dark"] .gov-sync-progress-box {
+    border-color: #1e4d7b;
+    background: linear-gradient(135deg, #132238 0%, #112a24 100%);
+    color: #9ec5fe;
+}
+
+[data-bs-theme="dark"] .gov-sync-progress-box.is-complete {
+    border-color: #1f5c43;
+    background: linear-gradient(135deg, #112b20 0%, #15392a 100%);
+    color: #75b798;
+}
+
+.gov-sync-progress-track {
+    height: 13px;
+    border-radius: 999px;
+    background-color: rgba(13, 110, 253, 0.14);
+    overflow: hidden;
+    position: relative;
+}
+
+[data-bs-theme="dark"] .gov-sync-progress-track {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.gov-sync-progress-fill {
+    background-image: linear-gradient(
+        110deg,
+        #0d6efd 0%,
+        #0dcaf0 30%,
+        #198754 55%,
+        #0dcaf0 80%,
+        #0d6efd 100%
+    );
+    background-size: 220% 100%;
+    animation: govSyncStripFlow 1.4s linear infinite;
+    transition: width 0.35s ease;
+}
+
+.gov-sync-progress-box.is-complete .gov-sync-progress-fill {
+    background-image: none;
+    background-color: #198754;
+    animation: none;
+}
+
+@keyframes govSyncStripFlow {
+    0% {
+        background-position: 200% 0;
+    }
+    100% {
+        background-position: 0% 0;
+    }
+}
+
+/* AIT Reconciliation & Duplicate CNIC Panels */
+.ait-recon-table-scroll {
+    max-height: 350px;
+    overflow-y: auto;
+}
+
+.ait-recon-stat-box {
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+[data-bs-theme="dark"] .ait-recon-stat-box {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #e2e8f0;
+}
+
+[data-bs-theme="dark"] .ait-recon-stat-box .text-dark {
+    color: #f8fafc !important;
+}
+
+
 
 
 

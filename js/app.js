@@ -4207,6 +4207,121 @@ let isExtensionInstalled = false;
 let govExtensionBridgeBound = false;
 let govFetchInFlight = false;
 let govFetchTimeoutId = null;
+let govProgressIntervalId = null;
+let govProgressHideTimerId = null;
+let govProgressPct = 0;
+let govProgressStartAt = 0;
+const GOV_FETCH_DEFAULT_BTN_TEXT = '⚡ Fetch & Sync from Gov Site (گورنمنٹ سائٹ سے براہِ راست سنک کریں)';
+
+function renderGovProgressUI(pct, text, isComplete = false) {
+    const loadingBox = document.getElementById('govExtLoadingBox');
+    const bar = document.getElementById('govExtProgressBar');
+    const textEl = document.getElementById('govExtLoadingText');
+    const metaEl = document.getElementById('govExtProgressMeta');
+    const spinner = document.getElementById('govExtSpinner');
+    if (!loadingBox) return;
+
+    const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    govProgressPct = clamped;
+    loadingBox.classList.remove('d-none');
+    loadingBox.classList.toggle('is-complete', !!isComplete);
+
+    if (bar) {
+        bar.style.width = `${clamped}%`;
+        bar.classList.toggle('progress-bar-animated', !isComplete);
+        bar.classList.toggle('progress-bar-striped', !isComplete);
+    }
+    if (spinner) {
+        spinner.classList.toggle('d-none', !!isComplete);
+    }
+    if (textEl && text) {
+        textEl.innerText = text;
+    }
+    if (metaEl) {
+        if (isComplete) {
+            metaEl.className = 'small fw-bold text-success';
+            metaEl.innerText = '100% ✓';
+        } else {
+            const elapsedSec = govProgressStartAt > 0
+                ? Math.max(1, Math.floor((Date.now() - govProgressStartAt) / 1000))
+                : 0;
+            metaEl.className = 'small fw-bold text-primary';
+            metaEl.innerText = elapsedSec > 0 ? `${clamped}% • ${elapsedSec}s` : `${clamped}%`;
+        }
+    }
+}
+
+function startGovProgressTicker() {
+    if (govProgressIntervalId) {
+        clearInterval(govProgressIntervalId);
+        govProgressIntervalId = null;
+    }
+    if (govProgressHideTimerId) {
+        clearTimeout(govProgressHideTimerId);
+        govProgressHideTimerId = null;
+    }
+    govProgressStartAt = Date.now();
+    govProgressPct = 10;
+    renderGovProgressUI(10, '⏳ گورنمنٹ پورٹل سے ڈیٹا اٹھایا جا رہا ہے اور کلاؤڈ اپڈیٹ ہو رہا ہے...', false);
+
+    govProgressIntervalId = setInterval(() => {
+        if (!govFetchInFlight) return;
+        const nextPct = govProgressPct < 76
+            ? Math.min(76, govProgressPct + (govProgressPct < 40 ? 4 : 2))
+            : govProgressPct;
+        renderGovProgressUI(nextPct, null, false);
+    }, 450);
+}
+
+function advanceGovProgress(pct, text) {
+    const targetPct = Math.max(govProgressPct, Math.min(96, Number(pct) || govProgressPct));
+    renderGovProgressUI(targetPct, text, false);
+}
+
+function stopGovProgress(isSuccess, completeText = '') {
+    if (govProgressIntervalId) {
+        clearInterval(govProgressIntervalId);
+        govProgressIntervalId = null;
+    }
+    govFetchInFlight = false;
+    const btn = document.getElementById('btnFetchSyncGovData');
+    if (btn) {
+        btn.disabled = false;
+        btn.innerText = GOV_FETCH_DEFAULT_BTN_TEXT;
+    }
+
+    const loadingBox = document.getElementById('govExtLoadingBox');
+    if (!loadingBox) return;
+
+    if (isSuccess) {
+        renderGovProgressUI(100, completeText || '✅ تمام ریکارڈز کامیابی سے اپڈیٹ ہو گئے ہیں!', true);
+        if (govProgressHideTimerId) clearTimeout(govProgressHideTimerId);
+        govProgressHideTimerId = setTimeout(() => {
+            govProgressHideTimerId = null;
+            if (!govFetchInFlight) {
+                loadingBox.classList.add('d-none');
+                loadingBox.classList.remove('is-complete');
+            }
+        }, 4500);
+    } else {
+        loadingBox.classList.add('d-none');
+        loadingBox.classList.remove('is-complete');
+    }
+}
+
+function scheduleGovFetchTimeout() {
+    if (govFetchTimeoutId) {
+        clearTimeout(govFetchTimeoutId);
+    }
+    govFetchTimeoutId = setTimeout(() => {
+        govFetchTimeoutId = null;
+        if (!govFetchInFlight) return;
+        stopGovProgress(false);
+        const timeoutMsg = "گورنمنٹ پورٹل سے مقررہ وقت میں جواب موصول نہیں ہوا۔ براہ کرم یقینی بنائیں کہ ایکسٹینشن فعال ہے اور گورنمنٹ پورٹل کا Recovery صفحہ کھلا ہوا ہے۔";
+        setGovExtensionStatusAlert(timeoutMsg, 'warning');
+        alert(timeoutMsg);
+    }, 30000);
+}
 
 function setGovExtensionStatusAlert(text, variant = 'info') {
     const alertEl = document.getElementById('govExtStatusAlert');
@@ -4223,11 +4338,16 @@ function setGovExtensionStatusAlert(text, variant = 'info') {
 function setGovFetchLoadingState(isLoading) {
     govFetchInFlight = !!isLoading;
     const btn = document.getElementById('btnFetchSyncGovData');
-    const loadingBox = document.getElementById('govExtLoadingBox');
-    if (btn) btn.disabled = !!isLoading;
-    if (loadingBox) {
-        loadingBox.classList.toggle('d-none', !isLoading);
-        loadingBox.classList.toggle('d-flex', !!isLoading);
+    if (btn) {
+        btn.disabled = !!isLoading;
+        btn.innerText = isLoading
+            ? '⏳ گورنمنٹ پورٹل سے ڈیٹا اپڈیٹ ہو رہا ہے... براہ کرم انتظار کریں'
+            : GOV_FETCH_DEFAULT_BTN_TEXT;
+    }
+    if (isLoading) {
+        startGovProgressTicker();
+    } else {
+        stopGovProgress(false);
     }
 }
 
@@ -4548,7 +4668,13 @@ async function syncPatwariRecoveryRecords(normalizedRecords, options = {}) {
     if (ops.length > 0) {
         setCloudStatus("Updating Cloud Records...");
         const chunkSize = 150;
+        const totalChunks = Math.max(1, Math.ceil(ops.length / chunkSize));
         for (let i = 0; i < ops.length; i += chunkSize) {
+            const batchNo = Math.floor(i / chunkSize) + 1;
+            if (typeof options.onProgress === 'function') {
+                const pct = 82 + Math.round((batchNo / totalChunks) * 15);
+                options.onProgress(pct, `☁️ کھاتہ جات کلاؤڈ پر محفوظ ہو رہے ہیں (بیچ ${batchNo}/${totalChunks})...`);
+            }
             const chunk = ops.slice(i, i + chunkSize);
             const batch = writeBatch(db);
             chunk.forEach(op => {
@@ -4579,7 +4705,7 @@ async function syncPatwariRecoveryRecords(normalizedRecords, options = {}) {
     const msgSummary = options.fromGovExtension
         ? `✅ گورنمنٹ سائٹ سے سنکرونائزیشن مکمل!\nکل حاصل شدہ ریکارڈز: ${totalFetched.toLocaleString()}\nمیچ شدہ کھاتہ جات: ${matchedRecords.toLocaleString()} (اسٹیٹس اپڈیٹ: ${updates.toLocaleString()})\nڈیٹا بیس میں موجود نہیں (Missing): ${mMismatchList.length.toLocaleString()}`
         : `✅ سنکرونائزیشن مکمل ہو گئی!\nپڑھے گئے ریکارڈز: ${totalFetched.toLocaleString()}\nمیچ شدہ: ${matchedRecords.toLocaleString()} | اسٹیٹس اپڈیٹ: ${updates.toLocaleString()}\nMismatched (کھاتہ نہ ملا): ${mMismatchList.length.toLocaleString()}`;
-    alert(msgSummary);
+    if (!options.suppressAlert) alert(msgSummary);
     return {
         totalFetched,
         matched: matchedRecords,
@@ -4598,6 +4724,25 @@ async function handleGovExtensionMessage(event) {
         return;
     }
 
+    if (msg.type === 'ABIANA_GOV_DATA_PROGRESS' || msg.type === 'ABIANA_FETCH_PROGRESS') {
+        if (msg.target && msg.target !== 'PATWARI_ABIANA') return;
+        if (!govFetchInFlight) return;
+        scheduleGovFetchTimeout();
+        let nextPct = govProgressPct + 3;
+        if (typeof msg.percent === 'number' && isFinite(msg.percent)) {
+            nextPct = Math.round(12 + (Math.max(0, Math.min(100, msg.percent)) * 0.66));
+        } else if (Number(msg.total) > 0 && Number(msg.current) >= 0) {
+            nextPct = Math.round(12 + (Math.min(1, Number(msg.current) / Number(msg.total)) * 66));
+        }
+        const liveText = msg.message
+            ? `⏳ ${msg.message}`
+            : (Number(msg.count || msg.fetchedCount) > 0
+                ? `⏳ گورنمنٹ پورٹل سے ${Number(msg.count || msg.fetchedCount).toLocaleString()} ریکارڈز حاصل ہو گئے، مزید ڈیٹا اپڈیٹ ہو رہا ہے...`
+                : null);
+        advanceGovProgress(Math.min(78, nextPct), liveText);
+        return;
+    }
+
     if (msg.type === 'ABIANA_GOV_DATA_RESULT') {
         if (msg.target && msg.target !== 'PATWARI_ABIANA') return;
 
@@ -4605,60 +4750,80 @@ async function handleGovExtensionMessage(event) {
             clearTimeout(govFetchTimeoutId);
             govFetchTimeoutId = null;
         }
-        setGovFetchLoadingState(false);
 
         if (msg.success === true && Array.isArray(msg.rows) && msg.rows.length > 0) {
+            let finalAlertText = '';
+            let finalAlertVariant = 'success';
+            let errorAlertText = '';
             try {
+                advanceGovProgress(78, '🔄 گورنمنٹ پورٹل سے ڈیٹا موصول ہو گیا — کھاتہ جات میچ اور کلاؤڈ پر محفوظ ہو رہے ہیں...');
                 const normalizedRows = msg.rows.map(normalizeGovJsonRow).filter(Boolean);
                 if (normalizedRows.length === 0) {
                     throw new Error("گورنمنٹ پورٹل سے کوئی درست کھاتہ ریکارڈ نہیں ملا۔");
                 }
-                setGovExtensionStatusAlert(
-                    `📥 گورنمنٹ پورٹل سے ${normalizedRows.length.toLocaleString()} ریکارڈز موصول ہو گئے، کلاؤڈ سنک جاری ہے...`,
-                    'info'
-                );
+                advanceGovProgress(82, `☁️ ${normalizedRows.length.toLocaleString()} ریکارڈز موصول — کلاؤڈ پر محفوظ ہو رہے ہیں...`);
                 const syncResult = await syncPatwariRecoveryRecords(normalizedRows, {
                     fromGovExtension: true,
-                    totalExpected: msg.totalExpected || normalizedRows.length
+                    suppressAlert: true,
+                    totalExpected: msg.totalExpected || normalizedRows.length,
+                    onProgress: (pct, txt) => advanceGovProgress(pct, txt)
                 });
                 if (syncResult) {
-                    setGovExtensionStatusAlert(
-                        `✅ گورنمنٹ سائٹ سے سنک مکمل! حاصل شدہ: ${syncResult.totalFetched.toLocaleString()} | میچ شدہ: ${syncResult.matched.toLocaleString()} (اپڈیٹ: ${syncResult.updates.toLocaleString()}) | کھاتہ نہ ملا: ${syncResult.mismatched.toLocaleString()}`,
-                        'success'
-                    );
+                    finalAlertVariant = 'success';
+                    finalAlertText = `✅ گورنمنٹ سائٹ سے سنک مکمل! حاصل شدہ: ${syncResult.totalFetched.toLocaleString()} | میچ شدہ: ${syncResult.matched.toLocaleString()} (اپڈیٹ: ${syncResult.updates.toLocaleString()}) | کھاتہ نہ ملا: ${syncResult.mismatched.toLocaleString()}`;
                 }
             } catch (err) {
                 console.error('Gov extension rows sync error:', err);
-                const errMsg = "گورنمنٹ پورٹل کے ریکارڈز پراسیس کرنے میں خرابی: " + (err?.message || err);
-                setGovExtensionStatusAlert(errMsg, 'danger');
-                alert(errMsg);
+                errorAlertText = "گورنمنٹ پورٹل کے ریکارڈز پراسیس کرنے میں خرابی: " + (err?.message || err);
+                finalAlertVariant = 'danger';
+                finalAlertText = errorAlertText;
+            } finally {
+                stopGovProgress(false);
+                if (finalAlertText) {
+                    setGovExtensionStatusAlert(finalAlertText, finalAlertVariant);
+                }
+                if (errorAlertText) {
+                    alert(errorAlertText);
+                }
             }
             return;
         }
 
         if (msg.success === true && msg.fileBase64) {
+            let finalAlertText = '';
+            let finalAlertVariant = 'success';
+            let errorAlertText = '';
             try {
+                advanceGovProgress(80, '☁️ گورنمنٹ پورٹل کی فائل موصول — کھاتہ جات کلاؤڈ پر محفوظ ہو رہے ہیں...');
                 const govFile = base64ToExcelFile(msg.fileBase64, msg.fileName || 'gov_recovery.xlsx');
-                setGovExtensionStatusAlert('📥 گورنمنٹ پورٹل کی فائل موصول ہو گئی، کلاؤڈ سنک جاری ہے...', 'info');
                 const syncResult = await processExcelFile(govFile, {
                     fromGovExtension: true,
-                    totalExpected: msg.totalExpected
+                    suppressAlert: true,
+                    totalExpected: msg.totalExpected,
+                    onProgress: (pct, txt) => advanceGovProgress(pct, txt)
                 });
                 if (syncResult && typeof syncResult.updates === 'number') {
-                    setGovExtensionStatusAlert(
-                        `✅ گورنمنٹ سائٹ سے سنک مکمل! حاصل شدہ: ${(syncResult.totalFetched || 0).toLocaleString()} | میچ شدہ: ${(syncResult.matched || 0).toLocaleString()} (اپڈیٹ: ${syncResult.updates.toLocaleString()}) | کھاتہ نہ ملا: ${(syncResult.mismatched || 0).toLocaleString()}`,
-                        'success'
-                    );
+                    finalAlertVariant = 'success';
+                    finalAlertText = `✅ گورنمنٹ سائٹ سے سنک مکمل! حاصل شدہ: ${(syncResult.totalFetched || 0).toLocaleString()} | میچ شدہ: ${(syncResult.matched || 0).toLocaleString()} (اپڈیٹ: ${syncResult.updates.toLocaleString()}) | کھاتہ نہ ملا: ${(syncResult.mismatched || 0).toLocaleString()}`;
                 }
             } catch (err) {
                 console.error('Gov extension file sync error:', err);
-                const errMsg = "گورنمنٹ پورٹل کی فائل پراسیس کرنے میں خرابی: " + (err?.message || err);
-                setGovExtensionStatusAlert(errMsg, 'danger');
-                alert(errMsg);
+                errorAlertText = "گورنمنٹ پورٹل کی فائل پراسیس کرنے میں خرابی: " + (err?.message || err);
+                finalAlertVariant = 'danger';
+                finalAlertText = errorAlertText;
+            } finally {
+                stopGovProgress(false);
+                if (finalAlertText) {
+                    setGovExtensionStatusAlert(finalAlertText, finalAlertVariant);
+                }
+                if (errorAlertText) {
+                    alert(errorAlertText);
+                }
             }
             return;
         }
 
+        stopGovProgress(false);
         const errMsg = (msg.errorCode === 'NO_GOV_TAB')
             ? "برائے مہربانی دوسرے ٹیب میں eabiana-irrigation.punjab.gov.pk کا Recovery صفحہ کھول کر Year, Season اور Village منتخب کر کے Filter دبائیں، پھر دوبارہ کوشش کریں۔"
             : (msg.message || "گورنمنٹ پورٹل سے ڈیٹا حاصل کرنے میں خرابی پیش آئی۔");
@@ -4673,18 +4838,7 @@ function handleFetchSyncFromGovSite() {
 
     setGovExtensionStatusAlert('', 'info');
     setGovFetchLoadingState(true);
-
-    if (govFetchTimeoutId) {
-        clearTimeout(govFetchTimeoutId);
-    }
-    govFetchTimeoutId = setTimeout(() => {
-        govFetchTimeoutId = null;
-        if (!govFetchInFlight) return;
-        setGovFetchLoadingState(false);
-        const timeoutMsg = "گورنمنٹ پورٹل سے 20 سیکنڈ میں جواب موصول نہیں ہوا۔ براہ کرم یقینی بنائیں کہ ایکسٹینشن فعال ہے اور گورنمنٹ پورٹل کا Recovery صفحہ کھلا ہوا ہے۔";
-        setGovExtensionStatusAlert(timeoutMsg, 'warning');
-        alert(timeoutMsg);
-    }, 20000);
+    scheduleGovFetchTimeout();
 
     window.postMessage({ type: 'ABIANA_FETCH_GOV_DATA', target: 'PATWARI_ABIANA' }, '*');
 }

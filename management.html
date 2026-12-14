@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=7.0">
+    <link rel="stylesheet" href="css/style.css?v=7.2">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -338,9 +338,17 @@
                                     ⚡ Fetch &amp; Sync from Gov Site (گورنمنٹ سائٹ سے براہِ راست سنک کریں)
                                 </button>
                             </div>
-                            <div id="govExtLoadingBox" class="d-none mt-2 p-2 rounded bg-info-subtle text-primary-emphasis border border-info-subtle align-items-center justify-content-center gap-2 small fw-bold">
-                                <span class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
-                                <span>گورنمنٹ پورٹل سے ڈیٹا حاصل کیا جا رہا ہے...</span>
+                            <div id="govExtLoadingBox" class="d-none mt-2 gov-sync-progress-box" aria-live="polite">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                    <div class="d-flex align-items-center gap-2 small fw-bold gov-sync-status-line">
+                                        <span class="spinner-border spinner-border-sm text-primary" id="govExtSpinner" role="status" aria-hidden="true"></span>
+                                        <span id="govExtLoadingText">گورنمنٹ پورٹل سے ڈیٹا اٹھایا جا رہا ہے اور کلاؤڈ اپڈیٹ ہو رہا ہے...</span>
+                                    </div>
+                                    <span class="small fw-bold text-primary" id="govExtProgressMeta" dir="ltr">0%</span>
+                                </div>
+                                <div class="progress gov-sync-progress-track" role="progressbar" aria-label="Gov Portal Update Progress" aria-valuemin="0" aria-valuemax="100">
+                                    <div id="govExtProgressBar" class="progress-bar progress-bar-striped progress-bar-animated gov-sync-progress-fill" style="width: 12%;"></div>
+                                </div>
                             </div>
                         </div>
 
@@ -680,32 +688,33 @@
         <p class="mb-0 text-body text-center support-urdu-text mx-auto" dir="rtl" style="max-width: 820px;">
             السلام علیکم! اس ویب سائٹ کی تمام سروسز اور فیچرز آپ کو بالکل مفت (Free) فراہم کیے جا رہے ہیں۔ ویب سائٹ، ڈومین اور سرور کے ماہانہ اخراجات پورے کرنے کے لیے اگر یہ سسٹم آپ کے کام آ رہا ہے، تو آپ اپنی خوشی سے 100 روپے یا جتنا آپ مناسب سمجھیں تعاون (Donate) کر سکتے ہیں۔ آپ کا تھوڑا سا تعاون اس سروس کو ہمیشہ مفت اور بہتر رکھنے میں مددگار ثابت ہوگا۔ جزاک اللہ!
         </p>
-        <div class="row g-2 justify-content-center mt-3">
+        <div class="row g-2 justify-content-center align-items-stretch mt-3">
             <div class="col-12 col-md-4">
-                <div class="support-account-box d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
                     <div class="text-start" dir="ltr">
                         <div class="small text-muted fw-bold" style="font-size: 0.72rem;">JazzCash</div>
-                        <div class="fw-bold text-body support-acc-val" id="supportValJazzCash">[APNA_JAZZCASH_NUMBER_YAHAN_LIKHEIN]</div>
+                        <div class="fw-bold text-body support-acc-val" id="supportValJazzCash">03075398150</div>
                     </div>
                     <button type="button" class="btn btn-sm btn-outline-primary fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValJazzCash">📋 Copy</button>
                 </div>
             </div>
             <div class="col-12 col-md-4">
-                <div class="support-account-box d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
                     <div class="text-start" dir="ltr">
                         <div class="small text-muted fw-bold" style="font-size: 0.72rem;">Easypaisa</div>
-                        <div class="fw-bold text-body support-acc-val" id="supportValEasypaisa">[APNA_EASYPAISA_NUMBER_YAHAN_LIKHEIN]</div>
+                        <div class="fw-bold text-body support-acc-val" id="supportValEasypaisa">03415611687</div>
                     </div>
                     <button type="button" class="btn btn-sm btn-outline-success fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValEasypaisa">📋 Copy</button>
                 </div>
             </div>
             <div class="col-12 col-md-4">
-                <div class="support-account-box d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
                     <div class="text-start" dir="ltr">
-                        <div class="small text-muted fw-bold" style="font-size: 0.72rem;">Account Title</div>
-                        <div class="fw-bold text-body support-acc-val" id="supportValAccountTitle">[APNA_ACCOUNT_NAAM_YAHAN_LIKHEIN]</div>
+                        <div class="small text-success fw-bold" style="font-size: 0.72rem;">Easypaisa QR Code</div>
+                        <div class="fw-bold text-body support-acc-val" style="font-size: 0.82rem;">Scan &amp; Pay</div>
+                        <div class="small text-muted" style="font-size: 0.72rem;">03415611687</div>
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValAccountTitle">📋 Copy</button>
+                    <img src="assets/easypaisa_qr.svg" alt="Easypaisa QR Code 03415611687" class="support-qr-img flex-shrink-0">
                 </div>
             </div>
         </div>
@@ -863,7 +872,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Management Controller Module (Unified Static App Script) -->
-<script type="module" src="js/app.js?v=7.2"></script>
+<script type="module" src="js/app.js?v=7.4"></script>
 
 </body>
 </html>
