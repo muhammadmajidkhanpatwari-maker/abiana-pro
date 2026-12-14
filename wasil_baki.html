@@ -736,9 +736,14 @@
                     <div class="card-body py-2 px-3">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                             <h6 class="fw-bold text-primary mb-0">📊 AIT گورنمنٹ پورٹل اور تحصیل رپورٹ موازنہ (Gov Portal vs Report Reconciliation)</h6>
-                            <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" id="btnRefreshAitRecon" title="موازنہ دوبارہ چیک کریں">
-                                🔄 ری چیک کریں
-                            </button>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <button type="button" class="btn btn-warning text-dark btn-sm py-0 px-2 fw-bold" id="btnCleanAitDuplicateUnassigned" title="ڈبل غیر متعین موضع/سرکل ریکارڈز کو اصل موضع/سرکل میں ضم کر کے حذف کریں">
+                                    🧹 ڈبل غیر متعین ریکارڈز صاف کریں (Clean Duplicate Unassigned Rows)
+                                </button>
+                                <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 fw-bold" id="btnRefreshAitRecon" title="موازنہ دوبارہ چیک کریں">
+                                    🔄 ری چیک کریں
+                                </button>
+                            </div>
                         </div>
                         <div class="row g-2 text-center">
                             <div class="col-md-4">
@@ -1778,7 +1783,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=9.0"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=9.1"></script>
 
 </body>
 </html>
