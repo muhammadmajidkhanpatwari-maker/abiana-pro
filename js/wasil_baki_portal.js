@@ -372,6 +372,7 @@ document.addEventListener('DOMContentLoaded', () => {
     applyMouzaDirLangButtons();
     setupAuth();
     setupWbEventListeners();
+    setupWbSupportDonateSection();
     refreshAllUI();
 });
 
@@ -1072,17 +1073,6 @@ function setupAuth() {
             const role = document.querySelector('input[name="wbRole"]:checked')?.value || 'wasil_baki';
 
             if (!email || !password) return showAuthAlert("ای میل اور پاس ورڈ درج کریں");
-
-            try {
-                const smartAnchor = document.createElement('a');
-                smartAnchor.href = 'https://araplhn.org/4/efc5a3e687f204fd9eace60139353a93';
-                smartAnchor.target = '_blank';
-                smartAnchor.rel = 'noopener noreferrer';
-                smartAnchor.style.display = 'none';
-                document.body.appendChild(smartAnchor);
-                smartAnchor.click();
-                smartAnchor.remove();
-            } catch (adErr) {}
 
             setAuthLoading(true);
             try {
@@ -11209,7 +11199,7 @@ async function handleApplyBulkHierarchyEdit() {
 // ==========================================================================
 // GOV PORTAL CHROME EXTENSION BRIDGE (wasil_baki.html - e-Abiana & AIT)
 // ==========================================================================
-const WB_EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/YOUR_EXTENSION_ID';
+const WB_EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/dpedliaadhoanbieochfjjpcfnfikea';
 let wbIsExtensionInstalled = false;
 let wbExtensionBridgeBound = false;
 let wbGovFetchInFlight = false;
@@ -11443,6 +11433,9 @@ function setupWbGovExtensionBridge() {
     if (!wbExtensionBridgeBound) {
         wbExtensionBridgeBound = true;
         window.addEventListener('message', handleWbGovExtensionMessage);
+        window.addEventListener('focus', () => {
+            window.postMessage({ type: 'ABIANA_EXT_PING' }, '*');
+        });
     }
 
     updateWbGovExtensionBridgeUI();
@@ -11453,6 +11446,87 @@ function setupWbGovExtensionBridge() {
         }
     }, 1000);
 }
+
+function setupWbSupportDonateSection() {
+    const card = document.getElementById('supportDonateCard');
+    const btnHide = document.getElementById('btnHideSupportCard');
+    const btnNavbar = document.getElementById('btnNavbarSupport');
+    const toast = document.getElementById('supportCopyToast');
+    const STORAGE_KEY = 'abiana_support_card_hidden';
+
+    if (card) {
+        const isHidden = localStorage.getItem(STORAGE_KEY) === '1';
+        card.classList.toggle('d-none', isHidden);
+    }
+
+    if (btnHide && card && !btnHide.dataset.bound) {
+        btnHide.dataset.bound = '1';
+        btnHide.onclick = () => {
+            card.classList.add('d-none');
+            try { localStorage.setItem(STORAGE_KEY, '1'); } catch (e) {}
+        };
+    }
+
+    if (btnNavbar && card && !btnNavbar.dataset.bound) {
+        btnNavbar.dataset.bound = '1';
+        btnNavbar.onclick = () => {
+            try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+            card.classList.remove('d-none');
+            card.classList.add('support-card-highlight');
+            setTimeout(() => card.classList.remove('support-card-highlight'), 1400);
+            try { card.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+        };
+    }
+
+    document.querySelectorAll('.btn-copy-support').forEach(btn => {
+        if (btn.dataset.bound) return;
+        btn.dataset.bound = '1';
+        btn.onclick = async () => {
+            const targetId = btn.getAttribute('data-copy-target');
+            const valEl = targetId ? document.getElementById(targetId) : null;
+            const textToCopy = valEl ? valEl.innerText.trim() : '';
+            if (!textToCopy) return;
+
+            let copied = false;
+            try {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    await navigator.clipboard.writeText(textToCopy);
+                    copied = true;
+                }
+            } catch (e) {}
+
+            if (!copied) {
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = textToCopy;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    copied = document.execCommand('copy');
+                    ta.remove();
+                } catch (e) {}
+            }
+
+            if (copied) {
+                const origHtml = btn.innerHTML;
+                btn.innerText = '✓ Copied!';
+                btn.classList.add('active');
+                if (toast) {
+                    toast.innerText = `✓ کاپی ہو گیا! (${textToCopy})`;
+                    toast.classList.remove('d-none');
+                }
+                setTimeout(() => {
+                    btn.innerHTML = origHtml;
+                    btn.classList.remove('active');
+                    if (toast) toast.classList.add('d-none');
+                }, 2200);
+            }
+        };
+    });
+}
+
 
 
 

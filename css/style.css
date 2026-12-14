@@ -384,53 +384,6 @@ td[contenteditable="true"]:focus {
     color: white;
 }
 
-/* ==========================================================================
-   Adsterra Banner Placeholders (Clean & Non-Intrusive)
-   ========================================================================== */
-.adsterra-banner-container {
-    width: 100%;
-    margin: 12px 0;
-    clear: both;
-}
-
-.adsterra-placeholder {
-    background: #fbfcfe;
-    border: 2px dashed #b0c9e8;
-    border-radius: 10px;
-    padding: 12px;
-    color: #6c757d;
-    text-align: center;
-    transition: all 0.3s;
-}
-
-[data-bs-theme="dark"] .adsterra-placeholder {
-    background: #1a202c;
-    border-color: #2d3748;
-    color: #a0aec0;
-}
-
-.adsterra-placeholder:hover {
-    background: #f0f6ff;
-    border-color: #0d6efd;
-}
-
-[data-bs-theme="dark"] .adsterra-placeholder:hover {
-    background: #232d3f;
-    border-color: #3b82f6;
-}
-
-.adsterra-top-banner {
-    min-height: 90px;
-    max-width: 728px;
-    margin: 0 auto;
-}
-
-.adsterra-sidebar-banner {
-    min-height: 250px;
-    max-width: 300px;
-    margin: 0 auto;
-}
-
 /* Smooth Fade-in Transition */
 .fade-in {
     animation: fadeInApp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -463,11 +416,7 @@ html.auth-logged-in #wbNavbar {
 
 html.auth-logged-in #mainAppSection,
 html.auth-logged-in #mAppSection,
-html.auth-logged-in #wbMainSection,
-html.auth-logged-in #topBannerAd,
-html.auth-logged-in #mTopBannerAd,
-html.auth-logged-in #wbTopBannerAd,
-html.auth-logged-in #wbBottomBannerAd {
+html.auth-logged-in #wbMainSection {
     display: block !important;
 }
 
@@ -475,11 +424,7 @@ html.auth-logged-out #mainNavbar,
 html.auth-logged-out #wbNavbar,
 html.auth-logged-out #mainAppSection,
 html.auth-logged-out #mAppSection,
-html.auth-logged-out #wbMainSection,
-html.auth-logged-out #topBannerAd,
-html.auth-logged-out #mTopBannerAd,
-html.auth-logged-out #wbTopBannerAd,
-html.auth-logged-out #wbBottomBannerAd {
+html.auth-logged-out #wbMainSection {
     display: none !important;
 }
 
@@ -612,23 +557,13 @@ html.auth-logged-out #wbAuthSection {
     }
     html.auth-logged-in #mainNavbar,
     html.auth-logged-in #wbNavbar,
-    html.auth-logged-in #topBannerAd,
-    html.auth-logged-in #mTopBannerAd,
-    html.auth-logged-in #wbTopBannerAd,
-    html.auth-logged-in #wbBottomBannerAd,
     #mainNavbar,
     #wbNavbar,
-    #topBannerAd,
-    #mTopBannerAd,
-    #wbTopBannerAd,
-    #wbBottomBannerAd,
     .no-print, 
     .navbar,
     .navbar-custom, 
     .btn, 
     .drop-zone, 
-    .adsterra-banner-container, 
-    .adsterra-sidebar-ad,
     .modal,
     #columnToggles,
     .input-group,
@@ -1384,6 +1319,64 @@ body.patwari-lang-urdu #mLangFilter,
 [data-bs-theme="dark"] .stat-acres-line {
     color: #5eead4;
 }
+
+/* Support & Donate Section */
+.btn-support-nav {
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-size: 0.8rem;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-support-nav:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: rgba(255, 255, 255, 0.65);
+    color: #ffffff;
+}
+
+.support-donate-card {
+    background: linear-gradient(135deg, #f8fbff 0%, #f0fdf4 100%);
+    border: 1px solid #cce3dc !important;
+    border-radius: 14px;
+    transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+[data-bs-theme="dark"] .support-donate-card {
+    background: linear-gradient(135deg, #1a2232 0%, #162420 100%);
+    border-color: #2d4048 !important;
+}
+
+.support-urdu-heading,
+.support-urdu-text {
+    font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Segoe UI', sans-serif;
+}
+
+.support-urdu-text {
+    font-size: 0.96rem;
+    line-height: 2.15;
+}
+
+.support-account-box {
+    background: rgba(255, 255, 255, 0.9);
+    border-color: #dbe7e3 !important;
+}
+
+[data-bs-theme="dark"] .support-account-box {
+    background: rgba(30, 35, 44, 0.9);
+    border-color: #36454f !important;
+}
+
+.support-acc-val {
+    font-size: 0.92rem;
+    word-break: break-word;
+}
+
+.support-card-highlight {
+    box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.28) !important;
+    border-color: #198754 !important;
+}
+
 
 
 
