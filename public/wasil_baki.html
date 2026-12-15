@@ -1385,6 +1385,16 @@
                                 <option value="PAID">✅ وصول شدہ (PAID)</option>
                             </select>
                         </div>
+                        <div class="col-md-12">
+                            <label class="form-label small fw-bold">تاریخِ وصولی (Payment Date):</label>
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <input type="date" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonPaymentDate" style="max-width: 190px;">
+                                <div class="form-check mb-0">
+                                    <input class="form-check-input" type="checkbox" id="aitPersonIsPrevious">
+                                    <label class="form-check-label small fw-bold" for="aitPersonIsPrevious">Previous (سابقہ وصولی)</label>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -1715,7 +1725,33 @@
                         <button type="button" class="btn btn-success btn-sm w-100 fw-bold" id="btnSaveLedgerEntry">💾 محفوظ</button>
                     </div>
                 </div>
-                <div id="dailyLedgerTableContainer" class="table-responsive"></div>
+                <div id="dailyLedgerTableContainer" class="table-responsive mb-3"></div>
+                <div class="card border-warning bg-warning-subtle">
+                    <div class="card-body py-2 px-3">
+                        <div class="fw-bold small text-dark mb-2">📜 پچھلی وصولی کی تاریخیں سیٹ کریں (Stamp Past Payment Dates from Excel)</div>
+                        <div class="text-muted mb-2" style="font-size: 0.78rem;">
+                            گزشتہ روز یا پچھلی تاریخوں کی Paid ایکسل / CSV فائل اپلوڈ کر کے موجودہ ادا شدہ ریکارڈز (PSID / CNIC کے ذریعے) کی تاریخِ وصولی درست کریں — ڈیمانڈ یا ٹوٹل ریکوری پر کوئی فرق نہیں پڑے گا۔
+                        </div>
+                        <div class="row g-2 align-items-end">
+                            <div class="col-md-5">
+                                <label class="form-label small fw-bold mb-1">Paid ایکسل / CSV فائل:</label>
+                                <input type="file" class="form-control form-control-sm" id="ledgerStampExcelInput" accept=".xlsx,.xls,.csv" multiple>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label small fw-bold mb-1">تاریخِ وصولی (Target Date):</label>
+                                <input type="date" dir="ltr" class="form-control form-control-sm fw-bold" id="ledgerStampTargetDate">
+                                <div class="form-check mt-1 mb-0">
+                                    <input class="form-check-input" type="checkbox" id="ledgerStampMarkPrevious">
+                                    <label class="form-check-label small fw-bold" for="ledgerStampMarkPrevious">Mark as Previous Recovery (سابقہ وصولی)</label>
+                                </div>
+                            </div>
+                            <div class="col-md-3">
+                                <button type="button" class="btn btn-warning btn-sm w-100 fw-bold text-dark border border-dark-subtle" id="btnApplyStampPastDates">📅 اپلائی کریں</button>
+                            </div>
+                        </div>
+                        <div id="ledgerStampFeedback" class="small fw-bold mt-2 d-none"></div>
+                    </div>
+                </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
@@ -1781,7 +1817,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=9.6"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=9.7"></script>
 
 </body>
 </html>

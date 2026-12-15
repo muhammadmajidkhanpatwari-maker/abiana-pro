@@ -1637,6 +1637,14 @@ function setupWbEventListeners() {
     });
     document.getElementById('btnSaveLedgerEntry')?.addEventListener('click', handleSaveManualLedgerEntry);
     document.getElementById('ledgerCircleSelect')?.addEventListener('change', renderDailyLedgerTable);
+    document.getElementById('ledgerStampMarkPrevious')?.addEventListener('change', (e) => {
+        const dtInp = document.getElementById('ledgerStampTargetDate');
+        if (dtInp) {
+            dtInp.disabled = Boolean(e.target?.checked);
+            if (dtInp.disabled) dtInp.value = '';
+        }
+    });
+    document.getElementById('btnApplyStampPastDates')?.addEventListener('click', handleStampPastPaymentDatesFromExcel);
 
     document.getElementById('reportRemissionToggle')?.addEventListener('change', handleGenerateReport);
     document.getElementById('btnPrintReport')?.addEventListener('click', () => {
@@ -1864,9 +1872,11 @@ async function handleMasterExcelUpload() {
         masterMap.set(key, { ...m });
     });
 
+    const uploadMode = activeWbMode;
     let newOrUpdatedCount = 0;
     let prevMasterVillage = '';
     const resetMasterKeysForBatch = new Set();
+    let abianaMasterChallansChanged = false;
     aggregatedRows.forEach(row => {
         const division = String(getExcelField(row, ['Division', 'ڈویژن']) || "Kotadu").trim();
         const district = String(getExcelField(row, ['District', 'ضلع']) || "Muzaffargarh").trim();
@@ -1885,6 +1895,11 @@ async function handleMasterExcelUpload() {
         const status = classifyPaymentStatus(getExcelField(row, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']) || "UNPAID");
         const year = String(getExcelField(row, ['Year', 'Assessment Year', 'سال']) || "2025").trim();
         const season = normalizeSeasonValue(getExcelField(row, ['Season', 'Crop Season', 'Fasal', 'فصل']) || "Kharif", "Kharif");
+        const rawPsidVal = getExcelField(row, ['psid', 'PSID', 'PSID No', 'Challan No', 'Challan', 'challanNo', 'Bill No', 'BillNo', 'چالان نمبر']);
+        const rowPsidNorm = normalizePsidKey(rawPsidVal);
+        const rowPsid = isRealPsidValue(rowPsidNorm) ? rowPsidNorm : '';
+        const rowPayDateRaw = getExcelField(row, ['paymentDate', 'Payment Date', 'paidDate', 'Paid Date', 'Collection Date', 'collectionDate', 'Date', 'date', 'تاریخ']);
+        const rowPaymentDate = normalizeAitStoredPaymentDate(rowPayDateRaw);
 
         const key = makeMasterCanonicalKey(circle, village, year, season);
 
@@ -1901,7 +1916,7 @@ async function handleMasterExcelUpload() {
                 unpaidAmount: 0,
                 year,
                 season,
-                recoveryMode: activeWbMode
+                recoveryMode: uploadMode
             });
             resetMasterKeysForBatch.add(key);
             newOrUpdatedCount++;
@@ -1916,17 +1931,46 @@ async function handleMasterExcelUpload() {
 
         const m = masterMap.get(key);
         m.totalDemand += rawDemand;
-        if (status.includes("PAID") && !status.includes("UNPAID")) {
+        const rowIsPaid = status.includes("PAID") && !status.includes("UNPAID");
+        if (rowIsPaid) {
             m.paidAmount += rawDemand;
         } else {
             m.unpaidAmount += rawDemand;
         }
+
+        if (!isAitMode(uploadMode) && rowPsid) {
+            if (!abianaChallanDates || typeof abianaChallanDates !== 'object') abianaChallanDates = {};
+            const lKey = makeLedgerKey(m.revenueCircle || circle, year, season, uploadMode);
+            const prevChallan = abianaChallanDates[rowPsid];
+            if (rowIsPaid) {
+                const preservedDate = prevChallan && prevChallan.status === 'PAID'
+                    ? (normalizeAitStoredPaymentDate(prevChallan.d) || rowPaymentDate || 'PREVIOUS')
+                    : (rowPaymentDate || 'PREVIOUS');
+                abianaChallanDates[rowPsid] = {
+                    lKey,
+                    status: 'PAID',
+                    d: preservedDate,
+                    a: Math.round(rawDemand || Number(prevChallan?.a) || 0)
+                };
+            } else {
+                abianaChallanDates[rowPsid] = {
+                    lKey,
+                    status: 'UNPAID',
+                    d: '',
+                    a: Math.round(rawDemand || Number(prevChallan?.a) || 0)
+                };
+            }
+            abianaMasterChallansChanged = true;
+        }
     });
 
-    const uploadMode = activeWbMode;
     masterMouzas = Array.from(masterMap.values());
     if (currentUser) {
         saveUserCache(currentUser.uid, 'master_mouzas', masterMouzas, uploadMode);
+        if (abianaMasterChallansChanged) {
+            saveUserCache(currentUser.uid, 'abiana_challan_dates', abianaChallanDates, 'abiana');
+            schedulePortalStateSync();
+        }
     }
 
     if (progressBar) progressBar.style.width = '85%';
@@ -1949,6 +1993,9 @@ async function handleMasterExcelUpload() {
                     });
                 });
                 await batch.commit();
+            }
+            if (abianaMasterChallansChanged) {
+                await syncUserBackupToCloud(uploadMode);
             }
         } catch(e) {
             console.warn("Firestore sync warning:", e);
@@ -5403,7 +5450,12 @@ async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
             const hadPriorForKey = hadTrackedByLedgerKey.has(lKey);
 
             if (wasPaid && isNowPaid) {
-                // Already PAID -> preserve existing paymentDate untouched!
+                // Already PAID -> lock & preserve existing paymentDate (including 'PREVIOUS') untouched!
+                const lockedDate = normalizeAitStoredPaymentDate(prev.d);
+                if (!lockedDate) {
+                    prev.d = pr.paymentDate || 'PREVIOUS';
+                    abianaChallansChanged = true;
+                }
                 return;
             }
             if (!wasPaid && isNowPaid) {
@@ -5419,11 +5471,11 @@ async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
                     if (!specificDeltasByLKey.has(lKey)) specificDeltasByLKey.set(lKey, []);
                     specificDeltasByLKey.get(lKey).push({ date: effDate, delta: Math.round(pr.amount || 0) });
                 } else {
-                    // Baseline sync where circle already had historical paidAmount -> seed as PAID without overwriting Today
+                    // Baseline sync where circle already had historical paidAmount -> lock as PREVIOUS without overwriting Today
                     abianaChallanDates[pr.psid] = {
                         lKey,
                         status: 'PAID',
-                        d: '',
+                        d: 'PREVIOUS',
                         a: Math.round(pr.amount || 0)
                     };
                     abianaChallansChanged = true;
@@ -6966,7 +7018,7 @@ function normalizeAitGovSyncSnapshot(snap) {
             cnic: cnic || cnicKey || '',
             cnicKey,
             amount,
-            paymentDate: normalizeAitGovDateToIso(item.paymentDate) || ''
+            paymentDate: normalizeAitStoredPaymentDate(item.paymentDate) || ''
         });
     });
     const paidChallans = Array.from(dedupMap.values());
@@ -7063,6 +7115,14 @@ function normalizeDateToLocalYMD(rawVal) {
     return normalizeAitGovDateToIso(rawVal);
 }
 
+function normalizeAitStoredPaymentDate(rawVal) {
+    if (rawVal === null || rawVal === undefined || rawVal === '') return '';
+    const s = String(rawVal).trim();
+    if (!s) return '';
+    if (/^(?:prev|previous|سابقہ|سابقہ وصولی)$/i.test(s)) return 'PREVIOUS';
+    return normalizeAitGovDateToIso(rawVal);
+}
+
 function areCnicValuesCompatible(rawRowCnic, rowCnicKey, candCnic) {
     const rowRaw = cleanAitDigitIdText(rawRowCnic || '');
     const candRaw = cleanAitDigitIdText(candCnic || '');
@@ -7107,16 +7167,24 @@ function reconcileAitDailyLedgerFromTaxpayers() {
     const yr = (document.getElementById('reportYearSelect')?.value || '2025').trim();
     const resolveCache = new Map();
     const rebuiltByKey = {};
+    const paidCircleKeys = new Set();
+    const emptyDatePaidByKey = {};
 
     aitTaxpayers.forEach(p => {
         if (!p || isAitRecordUnassigned(p) || getAitPersonStatus(p) !== 'PAID') return;
         const canonC = resolveAitTaxpayerCircleForLedger(p, resolveCache);
         if (!canonC) return;
-        const dt = normalizeAitGovDateToIso(p.paymentDate);
-        if (!dt) return;
         const amt = Math.round(Number(p.amount) || 0);
         if (amt <= 0) return;
         const lKey = makeLedgerKey(canonC, yr, 'all', 'ait');
+        paidCircleKeys.add(lKey);
+        const storedDt = normalizeAitStoredPaymentDate(p.paymentDate);
+        if (storedDt === 'PREVIOUS') return;
+        const dt = normalizeAitGovDateToIso(storedDt);
+        if (!dt) {
+            emptyDatePaidByKey[lKey] = (emptyDatePaidByKey[lKey] || 0) + amt;
+            return;
+        }
         if (!rebuiltByKey[lKey]) rebuiltByKey[lKey] = {};
         rebuiltByKey[lKey][dt] = (rebuiltByKey[lKey][dt] || 0) + amt;
     });
@@ -7124,20 +7192,37 @@ function reconcileAitDailyLedgerFromTaxpayers() {
     if (!dailyRecoveryLedger || typeof dailyRecoveryLedger !== 'object') dailyRecoveryLedger = {};
     let changed = false;
 
-    // Update or add taxpayer-backed date entries so inflated/duplicate amounts cannot persist
-    Object.keys(rebuiltByKey).forEach(lKey => {
-        const nextDates = rebuiltByKey[lKey];
+    paidCircleKeys.forEach(lKey => {
+        const nextDates = rebuiltByKey[lKey] || {};
         const prevDates = dailyRecoveryLedger[lKey] && typeof dailyRecoveryLedger[lKey] === 'object'
             ? dailyRecoveryLedger[lKey]
             : {};
-        const merged = { ...prevDates };
-        Object.keys(nextDates).forEach(dt => {
-            if (merged[dt] !== nextDates[dt]) {
-                merged[dt] = nextDates[dt];
+
+        if ((emptyDatePaidByKey[lKey] || 0) === 0) {
+            // All PAID taxpayers in this circle have explicit dates or PREVIOUS -> ledger should strictly match nextDates (removes stale today/ghost dates)
+            const prevKeys = Object.keys(prevDates);
+            const nextKeys = Object.keys(nextDates);
+            const differs = prevKeys.length !== nextKeys.length || nextKeys.some(dt => prevDates[dt] !== nextDates[dt]);
+            if (differs) {
+                if (nextKeys.length > 0) {
+                    dailyRecoveryLedger[lKey] = { ...nextDates };
+                } else {
+                    delete dailyRecoveryLedger[lKey];
+                }
                 changed = true;
             }
-        });
-        dailyRecoveryLedger[lKey] = merged;
+        } else {
+            const merged = { ...prevDates };
+            Object.keys(nextDates).forEach(dt => {
+                if (merged[dt] !== nextDates[dt]) {
+                    merged[dt] = nextDates[dt];
+                    changed = true;
+                }
+            });
+            if (Object.keys(merged).length > 0) {
+                dailyRecoveryLedger[lKey] = merged;
+            }
+        }
     });
 
     if (changed && activeUid) {
@@ -7193,7 +7278,7 @@ async function cleanDuplicateUnassignedAitRecords(options = {}) {
                 normalizedFieldCount++;
             }
             if (p.paymentDate) {
-                const normDt = normalizeAitGovDateToIso(p.paymentDate);
+                const normDt = normalizeAitStoredPaymentDate(p.paymentDate);
                 if (normDt !== p.paymentDate) {
                     p.paymentDate = normDt;
                     normalizedFieldCount++;
@@ -7241,20 +7326,26 @@ async function cleanDuplicateUnassignedAitRecords(options = {}) {
             if (String(r.type || '').trim()) s += 5;
             if (String(r.name || '').trim() && String(r.fatherName || '').trim()) s += 5;
             if ((Number(r.amount) || 0) > 0) s += 10;
-            if (normalizeAitGovDateToIso(r.paymentDate)) s += 5;
+            if (normalizeAitStoredPaymentDate(r.paymentDate)) s += 5;
             return s;
+        };
+
+        const sortDateKey = (v) => {
+            const st = normalizeAitStoredPaymentDate(v);
+            if (st === 'PREVIOUS') return '0000-00-00';
+            return st || '9999-99-99';
         };
 
         const compareAitKeepOrder = (a, b) => {
             const diff = scoreAitRecord(b) - scoreAitRecord(a);
             if (diff !== 0) return diff;
-            const da = normalizeAitGovDateToIso(a.paymentDate) || '9999-99-99';
-            const db = normalizeAitGovDateToIso(b.paymentDate) || '9999-99-99';
-            return da.localeCompare(db);
+            return sortDateKey(a.paymentDate).localeCompare(sortDateKey(b.paymentDate));
         };
 
         const pickEarliestDate = (dates) => {
-            const valid = dates.map(d => normalizeAitGovDateToIso(d)).filter(Boolean).sort();
+            const valid = dates.map(d => normalizeAitStoredPaymentDate(d)).filter(Boolean);
+            if (valid.includes('PREVIOUS')) return 'PREVIOUS';
+            valid.sort();
             return valid.length > 0 ? valid[0] : '';
         };
 
@@ -7881,7 +7972,7 @@ async function handleUploadAitTaxpayers() {
             const statusRaw = getAitField(obj, ['Status', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
             const rowStatus = statusRaw ? classifyPaymentStatus(statusRaw) : '';
             const rowPayDateRaw = getAitField(obj, ['paymentDate', 'Payment Date', 'paidDate', 'Paid Date', 'date', 'Date', 'تاریخ']);
-            const rowPaymentDate = normalizeAitGovDateToIso(rowPayDateRaw);
+            const rowPaymentDate = normalizeAitStoredPaymentDate(rowPayDateRaw);
 
             if (/^-+do-+$/i.test(mouza) || mouza === '"' || mouza === '〃') mouza = prevMouza;
             if (/^-+do-+$/i.test(circle) || circle === '"' || circle === '〃') circle = prevCircle;
@@ -7982,14 +8073,15 @@ async function handleUploadAitTaxpayers() {
                 boundIndicesThisUpload.add(existingIdx);
                 const wasPaid = getAitPersonStatus(existing) === 'PAID';
                 const nextStatus = rowStatus || existing.paymentStatus || 'UNPAID';
-                const existingDate = normalizeAitGovDateToIso(existing.paymentDate);
+                const existingDate = normalizeAitStoredPaymentDate(existing.paymentDate);
                 let nextPaymentDate = existingDate;
                 if (nextStatus === 'PAID') {
                     if (wasPaid) {
-                        // Already PAID -> keep existing paymentDate untouched!
-                        nextPaymentDate = existingDate || rowPaymentDate || '';
+                        // Already PAID -> lock & preserve existing paymentDate (including 'PREVIOUS') untouched!
+                        nextPaymentDate = existingDate || rowPaymentDate || 'PREVIOUS';
                     } else {
-                        nextPaymentDate = rowPaymentDate || syncTodayYMD;
+                        // Master Excel PAID rows without explicit date belong in Previous Recovery ('PREVIOUS'), NEVER Today's date
+                        nextPaymentDate = rowPaymentDate || 'PREVIOUS';
                     }
                 } else if (rowStatus === 'UNPAID') {
                     nextPaymentDate = '';
@@ -8061,7 +8153,7 @@ async function handleUploadAitTaxpayers() {
                     caste,
                     remarks,
                     paymentStatus: initStatus,
-                    paymentDate: initStatus === 'PAID' ? (rowPaymentDate || syncTodayYMD) : '',
+                    paymentDate: initStatus === 'PAID' ? (rowPaymentDate || 'PREVIOUS') : '',
                     matchedCircle: templateReal?.matchedCircle || '',
                     matchedMouzaKey: templateReal?.matchedMouzaKey || '',
                     matchedMouzaStrippedKey: templateReal?.matchedMouzaStrippedKey || '',
@@ -9192,11 +9284,57 @@ function sanitizeAitPersonModalDom() {
         `;
         formRow.appendChild(stCol);
     }
+    if (formRow && !document.getElementById('aitPersonPaymentDate')) {
+        const dtCol = document.createElement('div');
+        dtCol.className = 'col-md-12';
+        dtCol.innerHTML = `
+            <label class="form-label small fw-bold">تاریخِ وصولی (Payment Date):</label>
+            <div class="d-flex flex-wrap align-items-center gap-3">
+                <input type="date" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonPaymentDate" style="max-width: 190px;">
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" id="aitPersonIsPrevious">
+                    <label class="form-check-label small fw-bold" for="aitPersonIsPrevious">Previous (سابقہ وصولی)</label>
+                </div>
+            </div>
+        `;
+        formRow.appendChild(dtCol);
+    }
     ['aitPersonCnic', 'aitPersonType', 'aitPersonArea', 'aitPersonCaste', 'aitPersonAmount', 'aitPersonStatus'].forEach(id => {
         const el = document.getElementById(id);
         const col = el ? el.closest('[class*="col-"]') : null;
         if (col) col.className = 'col-md-6';
     });
+    const payDtCol = document.getElementById('aitPersonPaymentDate')?.closest('[class*="col-"]');
+    if (payDtCol) payDtCol.className = 'col-md-12';
+
+    const prevChk = document.getElementById('aitPersonIsPrevious');
+    const dtInp = document.getElementById('aitPersonPaymentDate');
+    const stSel = document.getElementById('aitPersonStatus');
+    if (prevChk && !prevChk.dataset.bound) {
+        prevChk.dataset.bound = '1';
+        prevChk.addEventListener('change', () => {
+            if (dtInp) {
+                dtInp.disabled = Boolean(prevChk.checked);
+                if (prevChk.checked) dtInp.value = '';
+            }
+        });
+    }
+    if (stSel && !stSel.dataset.dateBound) {
+        stSel.dataset.dateBound = '1';
+        stSel.addEventListener('change', () => {
+            if (stSel.value === 'PAID') {
+                if (prevChk && !prevChk.checked && dtInp && !dtInp.value) {
+                    dtInp.value = getLocalYMD(new Date());
+                }
+            } else {
+                if (prevChk) prevChk.checked = false;
+                if (dtInp) {
+                    dtInp.disabled = false;
+                    dtInp.value = '';
+                }
+            }
+        });
+    }
 }
 
 function ensureAitReportTablePersonsHeader(aitActive) {
@@ -9247,6 +9385,13 @@ function openAddAitPersonModal() {
     if (amtEl) amtEl.value = '';
     const stEl = document.getElementById('aitPersonStatus');
     if (stEl) stEl.value = 'UNPAID';
+    const dtEl = document.getElementById('aitPersonPaymentDate');
+    if (dtEl) {
+        dtEl.value = '';
+        dtEl.disabled = false;
+    }
+    const prevChk = document.getElementById('aitPersonIsPrevious');
+    if (prevChk) prevChk.checked = false;
 
     const modalEl = document.getElementById('aitPersonModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
@@ -9301,6 +9446,21 @@ window.openEditAitPersonModal = (encodedId) => {
     const stEl = document.getElementById('aitPersonStatus');
     if (stEl) stEl.value = getAitPersonStatus(person);
 
+    const storedDt = normalizeAitStoredPaymentDate(person.paymentDate);
+    const dtEl = document.getElementById('aitPersonPaymentDate');
+    const prevChk = document.getElementById('aitPersonIsPrevious');
+    if (prevChk && dtEl) {
+        if (storedDt === 'PREVIOUS') {
+            prevChk.checked = true;
+            dtEl.value = '';
+            dtEl.disabled = true;
+        } else {
+            prevChk.checked = false;
+            dtEl.disabled = false;
+            dtEl.value = storedDt || '';
+        }
+    }
+
     const modalEl = document.getElementById('aitPersonModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
         showStackedBootstrapModal(modalEl);
@@ -9321,12 +9481,15 @@ async function handleSaveAitPerson(keepOpen = false) {
     const rawAmt = document.getElementById('aitPersonAmount')?.value;
     const amount = Math.max(0, parseExcelAmount(rawAmt || 0));
     const paymentStatus = (document.getElementById('aitPersonStatus')?.value || 'UNPAID').toUpperCase() === 'PAID' ? 'PAID' : 'UNPAID';
+    const isPrevChecked = Boolean(document.getElementById('aitPersonIsPrevious')?.checked);
+    const inputIsoDate = normalizeAitGovDateToIso(document.getElementById('aitPersonPaymentDate')?.value || '');
 
     if (!circle || !mouza || !name) {
         return alert("قانون گوئی، موضع اور نام درج کرنا ضروری ہے!");
     }
 
-    const beforePaidSnapshot = captureCirclePaidMap('ait');
+    const yr = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+    const resolveCache = new Map();
     const todayKey = getLocalYMD(new Date());
     let savedPerson = null;
     if (editId) {
@@ -9334,10 +9497,35 @@ async function handleSaveAitPerson(keepOpen = false) {
         if (idx >= 0) {
             const prevPerson = aitTaxpayers[idx];
             const wasPaid = getAitPersonStatus(prevPerson) === 'PAID';
-            const prevNormDate = normalizeAitGovDateToIso(prevPerson.paymentDate);
-            const nextPaymentDate = paymentStatus === 'PAID'
-                ? (wasPaid && prevNormDate ? prevNormDate : todayKey)
-                : '';
+            const prevStoredDate = normalizeAitStoredPaymentDate(prevPerson.paymentDate);
+            const prevIsoDate = normalizeAitGovDateToIso(prevStoredDate);
+            const prevAmt = Math.round(Number(prevPerson.amount) || 0);
+
+            let nextPaymentDate = '';
+            if (paymentStatus === 'PAID') {
+                if (isPrevChecked) {
+                    nextPaymentDate = 'PREVIOUS';
+                } else if (inputIsoDate) {
+                    nextPaymentDate = inputIsoDate;
+                } else if (wasPaid && prevStoredDate) {
+                    nextPaymentDate = prevStoredDate;
+                } else {
+                    nextPaymentDate = todayKey;
+                }
+            }
+
+            if (wasPaid && prevIsoDate && prevIsoDate !== nextPaymentDate && prevAmt > 0) {
+                const oldCanonC = resolveAitTaxpayerCircleForLedger(prevPerson, resolveCache);
+                if (oldCanonC) {
+                    const oldLKey = makeLedgerKey(oldCanonC, yr, 'all', 'ait');
+                    if (dailyRecoveryLedger[oldLKey] && dailyRecoveryLedger[oldLKey][prevIsoDate] !== undefined) {
+                        const rem = Math.max(0, (Number(dailyRecoveryLedger[oldLKey][prevIsoDate]) || 0) - prevAmt);
+                        if (rem > 0) dailyRecoveryLedger[oldLKey][prevIsoDate] = rem;
+                        else delete dailyRecoveryLedger[oldLKey][prevIsoDate];
+                    }
+                }
+            }
+
             aitTaxpayers[idx] = {
                 ...prevPerson,
                 circle, mouza, tehsil, name, fatherName, cnic, type, area, caste, amount, paymentStatus,
@@ -9347,11 +9535,14 @@ async function handleSaveAitPerson(keepOpen = false) {
             savedPerson = aitTaxpayers[idx];
         }
     } else {
+        const newPayDate = paymentStatus === 'PAID'
+            ? (isPrevChecked ? 'PREVIOUS' : (inputIsoDate || todayKey))
+            : '';
         savedPerson = {
             id: `aitp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
             srNo: '',
             circle, mouza, tehsil, name, fatherName, cnic, type, area, caste, amount, paymentStatus,
-            paymentDate: paymentStatus === 'PAID' ? todayKey : '',
+            paymentDate: newPayDate,
             remarks: '',
             matchLocked: false
         };
@@ -9361,10 +9552,12 @@ async function handleSaveAitPerson(keepOpen = false) {
     if (savedPerson) {
         resolveAitTaxpayerLinks([savedPerson]);
     }
+    const ledgerUpdated = reconcileAitDailyLedgerFromTaxpayers();
     await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
     await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
-    if (editId || beforePaidSnapshot.size > 0 || paymentStatus === 'PAID') {
-        recordCirclePaidDeltasIntoLedger(beforePaidSnapshot, captureCirclePaidMap('ait'), todayKey, 'ait');
+    if (ledgerUpdated || activeUid) {
+        if (activeUid) saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, 'ait');
+        schedulePortalStateSync();
     }
     renderAitModalIfOpen();
     refreshAitReportAndPersonsModalIfActive();
@@ -9388,6 +9581,13 @@ async function handleSaveAitPerson(keepOpen = false) {
         if (amtEl) amtEl.value = '';
         const stEl = document.getElementById('aitPersonStatus');
         if (stEl) stEl.value = 'UNPAID';
+        const dtEl = document.getElementById('aitPersonPaymentDate');
+        if (dtEl) {
+            dtEl.value = '';
+            dtEl.disabled = false;
+        }
+        const prevChk = document.getElementById('aitPersonIsPrevious');
+        if (prevChk) prevChk.checked = false;
         document.getElementById('aitPersonName').focus();
     } else {
         const modalEl = document.getElementById('aitPersonModal');
@@ -10431,19 +10631,22 @@ async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, op
             const person = aitTaxpayers[targetIdx];
             const wasAlreadyPaid = getAitPersonStatus(person) === 'PAID';
             const prevAmount = Number(person.amount) || 0;
-            const prevPaymentDate = normalizeAitGovDateToIso(person.paymentDate);
+            const prevPaymentDate = normalizeAitStoredPaymentDate(person.paymentDate);
 
             boundIndicesThisSync.add(targetIdx);
 
-            // Step A: If exact PSID already exists and is ALREADY PAID, keep paymentDate & Net Demand untouched
+            // Step A: If exact PSID already exists and is ALREADY PAID, lock & preserve existing paymentDate (including 'PREVIOUS') untouched!
             if (wasAlreadyPaid && rowStatus === 'PAID') {
                 if (prevPaymentDate) {
                     person.paymentDate = prevPaymentDate;
                 } else if (normalizedGovPaymentDate) {
                     person.paymentDate = normalizedGovPaymentDate;
+                } else {
+                    person.paymentDate = 'PREVIOUS';
                 }
                 if (prevAmount <= 0 && rowAmount > 0) {
                     person.amount = rowAmount;
+                    transitionedItems.push({ person, delta: Math.round(rowAmount), dateKey: person.paymentDate });
                 }
                 if (rowPsid && !isRealPsidValue(person.psid)) {
                     person.psid = rowPsid;
@@ -10837,6 +11040,7 @@ function handleExportAitListExcel() {
         'PSID': p.psid || '',
         'Amount': Number(p.amount) || 0,
         'Status': getAitPersonStatus(p),
+        'Payment Date': p.paymentDate || '',
         'Type': p.type || '',
         'موضع': p.mouza || '',
         'قانون گوئی': p.circle || '',
@@ -11254,6 +11458,10 @@ function renderAitReportPersonsModalBody() {
                             const st = getAitPersonStatus(p);
                             const amt = Number(p.amount) || 0;
                             const badgeCls = st === 'PAID' ? 'bg-success' : 'bg-danger';
+                            const storedPayDt = st === 'PAID' ? normalizeAitStoredPaymentDate(p.paymentDate) : '';
+                            const payDtLabel = storedPayDt === 'PREVIOUS'
+                                ? 'Previous'
+                                : (storedPayDt ? formatDottedDate(storedPayDt, true) : '');
                             return `
                                 <tr>
                                     <td class="fw-bold">${idx + 1}</td>
@@ -11262,7 +11470,10 @@ function renderAitReportPersonsModalBody() {
                                     <td dir="ltr">${escHtml(p.cnic || '-')}</td>
                                     <td>${escHtml(p.type || '-')}</td>
                                     <td class="fw-bold">${amt.toLocaleString()}</td>
-                                    <td><span class="badge ${badgeCls}">${st}</span></td>
+                                    <td>
+                                        <span class="badge ${badgeCls}">${st}</span>
+                                        ${payDtLabel ? `<div class="text-muted" style="font-size:0.7rem;" dir="ltr">${escHtml(payDtLabel)}</div>` : ''}
+                                    </td>
                                     <td class="fw-bold">${escHtml(p.mouza || g.mouzaUrdu)}</td>
                                     <td dir="ltr">${escHtml(p.area || '-')}</td>
                                     <td>${escHtml(p.caste || '-')}</td>
@@ -12603,7 +12814,8 @@ function captureCirclePaidMap(mode = activeWbMode) {
 }
 
 function recordCirclePaidDeltasIntoLedger(beforeMap, afterMap, dateKey = getActiveTodayDateKey(), mode = activeWbMode) {
-    if (!afterMap || !dateKey) return false;
+    const validIsoDate = normalizeAitGovDateToIso(dateKey);
+    if (!afterMap || !validIsoDate) return false;
     let changed = false;
     afterMap.forEach((afterVal, key) => {
         const beforeVal = beforeMap.has(key) ? (beforeMap.get(key) || 0) : 0;
@@ -12612,12 +12824,12 @@ function recordCirclePaidDeltasIntoLedger(beforeMap, afterMap, dateKey = getActi
         if (!dailyRecoveryLedger[key] || typeof dailyRecoveryLedger[key] !== 'object') {
             dailyRecoveryLedger[key] = {};
         }
-        const prevDateAmt = Number(dailyRecoveryLedger[key][dateKey]) || 0;
+        const prevDateAmt = Number(dailyRecoveryLedger[key][validIsoDate]) || 0;
         const nextAmt = Math.max(0, prevDateAmt + delta);
         if (nextAmt > 0) {
-            dailyRecoveryLedger[key][dateKey] = nextAmt;
+            dailyRecoveryLedger[key][validIsoDate] = nextAmt;
         } else {
-            delete dailyRecoveryLedger[key][dateKey];
+            delete dailyRecoveryLedger[key][validIsoDate];
         }
         changed = true;
     });
@@ -12628,21 +12840,38 @@ function recordCirclePaidDeltasIntoLedger(beforeMap, afterMap, dateKey = getActi
     return changed;
 }
 
-function getAitTaxpayerPaidByDateForCircle(circleName) {
+function getAitTaxpayerPaidSummaryForCircle(circleName) {
     const byDate = {};
+    let previousTotal = 0;
+    let datedTotal = 0;
+    let paidTotal = 0;
     const normC = normalizeEngKey(normalizeAitCircleCanonicalName(circleName) || circleName);
-    if (!normC || !Array.isArray(aitTaxpayers) || aitTaxpayers.length === 0) return byDate;
+    if (!normC || !Array.isArray(aitTaxpayers) || aitTaxpayers.length === 0) {
+        return { byDate, previousTotal, datedTotal, paidTotal };
+    }
     const resolveCache = new Map();
     aitTaxpayers.forEach(p => {
         if (!p || isAitRecordUnassigned(p) || getAitPersonStatus(p) !== 'PAID') return;
         const canonC = resolveAitTaxpayerCircleForLedger(p, resolveCache);
         const normCanon = canonC ? normalizeEngKey(normalizeAitCircleCanonicalName(canonC) || canonC) : '';
         if (!normCanon || normCanon !== normC) return;
-        const dt = normalizeAitGovDateToIso(p.paymentDate);
+        const amt = Number(p.amount) || 0;
+        paidTotal += amt;
+        const storedDt = normalizeAitStoredPaymentDate(p.paymentDate);
+        if (storedDt === 'PREVIOUS') {
+            previousTotal += amt;
+            return;
+        }
+        const dt = normalizeAitGovDateToIso(storedDt);
         if (!dt) return;
-        byDate[dt] = (byDate[dt] || 0) + (Number(p.amount) || 0);
+        byDate[dt] = (byDate[dt] || 0) + amt;
+        datedTotal += amt;
     });
-    return byDate;
+    return { byDate, previousTotal, datedTotal, paidTotal };
+}
+
+function getAitTaxpayerPaidByDateForCircle(circleName) {
+    return getAitTaxpayerPaidSummaryForCircle(circleName).byDate;
 }
 
 function getCircleDateBreakdown(circleName, year, season, totalPaid, fromDate, toDate, todayDate) {
@@ -12678,12 +12907,11 @@ function getCircleDateBreakdown(circleName, year, season, totalPaid, fromDate, t
     let rawRange = 0;
 
     if (ait && aitTaxpayers.length > 0) {
-        // Compute strictly from PAID AIT taxpayer challans' normalized paymentDate
-        const taxpayerByDate = getAitTaxpayerPaidByDateForCircle(circleName);
-        let datedTaxpayerTotal = 0;
+        // Compute strictly from PAID AIT taxpayer challans' paymentDate (YYYY-MM-DD vs PREVIOUS)
+        const taxpayerSummary = getAitTaxpayerPaidSummaryForCircle(circleName);
+        const taxpayerByDate = taxpayerSummary.byDate;
         Object.keys(taxpayerByDate).forEach(dt => {
             const amt = Math.max(0, Number(taxpayerByDate[dt]) || 0);
-            datedTaxpayerTotal += amt;
             if (dt === todayYMD) {
                 rawToday += amt;
             } else if (fromYMD && dt >= fromYMD && dt < todayYMD) {
@@ -12691,9 +12919,9 @@ function getCircleDateBreakdown(circleName, year, season, totalPaid, fromDate, t
             }
         });
 
-        // Allow non-overlapping manual daily ledger dates only up to remaining undated PAID amount
-        const undatedPool = Math.max(0, cappedPaid - Math.round(datedTaxpayerTotal));
-        if (undatedPool > 0) {
+        // Allow non-overlapping manual daily ledger dates ONLY up to truly undated PAID balance (excluding PREVIOUS records!)
+        const trulyUndatedPool = Math.max(0, cappedPaid - Math.round(taxpayerSummary.datedTotal) - Math.round(taxpayerSummary.previousTotal));
+        if (trulyUndatedPool > 0) {
             let extraLedgerToday = 0;
             let extraLedgerRange = 0;
             Object.keys(ledgerByDate).forEach(dt => {
@@ -12702,8 +12930,8 @@ function getCircleDateBreakdown(circleName, year, season, totalPaid, fromDate, t
                 if (dt === todayYMD) extraLedgerToday += amt;
                 else if (fromYMD && dt >= fromYMD && dt < todayYMD) extraLedgerRange += amt;
             });
-            const addToday = Math.min(undatedPool, Math.round(extraLedgerToday));
-            const addRange = Math.min(Math.max(0, undatedPool - addToday), Math.round(extraLedgerRange));
+            const addToday = Math.min(trulyUndatedPool, Math.round(extraLedgerToday));
+            const addRange = Math.min(Math.max(0, trulyUndatedPool - addToday), Math.round(extraLedgerRange));
             rawToday += addToday;
             rawRange += addRange;
         }
@@ -13264,6 +13492,10 @@ function openDailyLedgerModal() {
     const cSel = document.getElementById('ledgerCircleSelect');
     const dtInp = document.getElementById('ledgerEntryDate');
     const amtInp = document.getElementById('ledgerEntryAmount');
+    const stampFile = document.getElementById('ledgerStampExcelInput');
+    const stampDt = document.getElementById('ledgerStampTargetDate');
+    const stampPrev = document.getElementById('ledgerStampMarkPrevious');
+    const stampFb = document.getElementById('ledgerStampFeedback');
     if (cSel) {
         const circles = getUniqueCircles();
         cSel.innerHTML = circles.map(c => `<option value="${escHtml(c)}">${escHtml(toUrduName(c))} (${escHtml(c)})</option>`).join('');
@@ -13274,6 +13506,13 @@ function openDailyLedgerModal() {
     }
     if (dtInp && !dtInp.value) dtInp.value = getActiveTodayDateKey();
     if (amtInp) amtInp.value = '';
+    if (stampFile) stampFile.value = '';
+    if (stampPrev) stampPrev.checked = false;
+    if (stampDt) stampDt.disabled = false;
+    if (stampFb) {
+        stampFb.classList.add('d-none');
+        stampFb.innerText = '';
+    }
     renderDailyLedgerTable();
 
     const modalEl = document.getElementById('dailyLedgerModal');
@@ -13304,30 +13543,62 @@ function renderDailyLedgerTable() {
         Object.keys(dailyRecoveryLedger || {}).forEach(k => {
             if (k.startsWith(prefix) && dailyRecoveryLedger[k]) {
                 Object.entries(dailyRecoveryLedger[k]).forEach(([dt, val]) => {
-                    const normDt = normalizeAitGovDateToIso(dt) || dt;
-                    dateAmtMap[normDt] = (dateAmtMap[normDt] || 0) + (Number(val) || 0);
+                    const normDt = normalizeAitGovDateToIso(dt);
+                    if (normDt) {
+                        dateAmtMap[normDt] = (dateAmtMap[normDt] || 0) + (Number(val) || 0);
+                    }
                 });
             }
         });
         const taxpayerByDate = getAitTaxpayerPaidByDateForCircle(circle);
         Object.entries(taxpayerByDate).forEach(([dt, val]) => {
-            const normDt = normalizeAitGovDateToIso(dt) || dt;
-            dateAmtMap[normDt] = Math.max(Number(dateAmtMap[normDt]) || 0, Number(val) || 0);
+            const normDt = normalizeAitGovDateToIso(dt);
+            if (normDt) {
+                dateAmtMap[normDt] = Math.max(Number(dateAmtMap[normDt]) || 0, Number(val) || 0);
+            }
         });
     } else if (dailyRecoveryLedger[lKey]) {
         Object.entries(dailyRecoveryLedger[lKey]).forEach(([dt, val]) => {
-            const normDt = normalizeAitGovDateToIso(dt) || dt;
-            dateAmtMap[normDt] = (dateAmtMap[normDt] || 0) + (Number(val) || 0);
+            const normDt = normalizeAitGovDateToIso(dt);
+            if (normDt) {
+                dateAmtMap[normDt] = (dateAmtMap[normDt] || 0) + (Number(val) || 0);
+            }
         });
     }
 
+    let circlePaidTotal = 0;
+    if (isAitMode() && aitTaxpayers.length > 0) {
+        circlePaidTotal = getAitTaxpayerPaidSummaryForCircle(circle).paidTotal;
+    } else {
+        masterMouzas.forEach(m => {
+            if (!m) return;
+            if (normalizeEngKey(m.revenueCircle) !== normC) return;
+            if (String(m.year || '2025').trim() !== year) return;
+            if (!isAitMode() && normalizeEngKey(normalizeSeasonValue(m.season, 'Kharif')) !== normalizeEngKey(season)) return;
+            circlePaidTotal += (Number(m.paidAmount) || 0);
+        });
+    }
+    const fromDateVal = document.getElementById('repFromDate')?.value || '';
+    const toDateVal = document.getElementById('repToDate')?.value || '';
+    const todayDateVal = getActiveTodayDateKey();
+    const bd = getCircleDateBreakdown(circle, year, season, circlePaidTotal, fromDateVal, toDateVal, todayDateVal);
+    const summaryStripHtml = `
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center bg-light border rounded px-2 py-2 mb-2 small fw-bold">
+            <span class="text-secondary">سابقہ (Previous): <strong class="text-dark">${bd.previousRec.toLocaleString()}</strong></span>
+            <span class="text-primary">درمیانی (Range): <strong>${bd.rangeRec.toLocaleString()}</strong></span>
+            <span class="text-success">آج (${escHtml(formatDottedDate(todayDateVal, true))}): <strong>${bd.todayRec.toLocaleString()}</strong></span>
+            <span class="text-dark">کل وصولی: <strong>${bd.totalRec.toLocaleString()}</strong></span>
+        </div>
+    `;
+
     const dates = Object.keys(dateAmtMap).sort((a, b) => b.localeCompare(a));
     if (dates.length === 0) {
-        container.innerHTML = `<div class="text-center py-3 text-muted small fw-bold">اس سرکل (${escHtml(circle)}) کی کوئی تاریخ وار وصولی درج نہیں ہے — تمام موجودہ وصولی "Previous Recovery" شمار ہوگی۔ اوپر سے کسی بھی تاریخ کی وصولی محفوظ کریں۔</div>`;
+        container.innerHTML = `${summaryStripHtml}<div class="text-center py-3 text-muted small fw-bold">اس سرکل (${escHtml(circle)}) کی کوئی تاریخ وار وصولی درج نہیں ہے — تمام موجودہ وصولی "Previous Recovery" شمار ہوگی۔</div>`;
         return;
     }
 
     container.innerHTML = `
+        ${summaryStripHtml}
         <table class="table table-bordered table-sm align-middle text-center small mb-0">
             <thead class="table-success">
                 <tr>
@@ -13385,6 +13656,289 @@ function handleSaveManualLedgerEntry() {
     }
 }
 
+async function handleStampPastPaymentDatesFromExcel() {
+    const fileInp = document.getElementById('ledgerStampExcelInput');
+    const dtInp = document.getElementById('ledgerStampTargetDate');
+    const prevChk = document.getElementById('ledgerStampMarkPrevious');
+    const fb = document.getElementById('ledgerStampFeedback');
+    const btn = document.getElementById('btnApplyStampPastDates');
+
+    const files = fileInp ? fileInp.files : null;
+    if (!files || files.length === 0) {
+        return alert("براہ کرم پچھلی تاریخ کا Paid ایکسل / CSV فائل منتخب کریں!");
+    }
+
+    const markPrevious = Boolean(prevChk?.checked);
+    const targetIsoDate = markPrevious ? '' : normalizeAitGovDateToIso(dtInp?.value || '');
+    if (!markPrevious && !targetIsoDate) {
+        return alert("براہ کرم ہدف تاریخ (Target Date) منتخب کریں یا 'Mark as Previous Recovery' پر نشان لگائیں!");
+    }
+    const targetDateVal = markPrevious ? 'PREVIOUS' : targetIsoDate;
+
+    const showFeedback = (msg, isError = false) => {
+        if (!fb) return;
+        fb.innerText = msg;
+        fb.classList.remove('d-none', 'text-danger', 'text-success', 'text-dark');
+        fb.classList.add(isError ? 'text-danger' : 'text-success');
+    };
+
+    if (btn) btn.disabled = true;
+    try {
+        const parsedRows = [];
+        for (let f = 0; f < files.length; f++) {
+            const file = files[f];
+            let rowsToScan = [];
+            try {
+                const { records } = await parseAitTaxpayerSpreadsheetFile(file, 1);
+                rowsToScan = (records || []).map(r => r.obj).filter(Boolean);
+            } catch (e) {}
+            if (rowsToScan.length === 0) {
+                const generic = await parseUploadedSpreadsheetFile(file);
+                if (generic && Array.isArray(generic.rows)) {
+                    rowsToScan = generic.rows;
+                }
+            }
+            rowsToScan.forEach(obj => parsedRows.push(obj));
+        }
+
+        if (parsedRows.length === 0) {
+            showFeedback("⚠️ منتخب فائل سے کوئی ریکارڈ نہیں پڑھا جا سکا۔", true);
+            return;
+        }
+
+        const yr = (document.getElementById('reportYearSelect')?.value || '2025').trim();
+        const defaultSeason = normalizeSeasonValue(document.getElementById('reportSeasonSelect')?.value || 'Kharif', 'Kharif');
+        const resolveCache = new Map();
+        let totalRowsScanned = 0;
+        let matchedCount = 0;
+        let matchedAmount = 0;
+        let unmatchedCount = 0;
+        let skippedUnpaidCount = 0;
+
+        if (isAitMode()) {
+            const paidByPsid = new Map();
+            const paidByCnic = new Map();
+            aitTaxpayers.forEach((p, idx) => {
+                if (!p || getAitPersonStatus(p) !== 'PAID') return;
+                const pk = isRealPsidValue(p.psid) ? normalizePsidKey(p.psid) : '';
+                if (pk) {
+                    if (!paidByPsid.has(pk)) paidByPsid.set(pk, []);
+                    paidByPsid.get(pk).push(idx);
+                }
+                const ck = normalizeCnicKey(p.cnic);
+                if (ck) {
+                    if (!paidByCnic.has(ck)) paidByCnic.set(ck, []);
+                    paidByCnic.get(ck).push(idx);
+                }
+            });
+
+            const stampedIdxSet = new Set();
+            const touchedPsidSet = new Set();
+            const touchedCnicSet = new Set();
+
+            parsedRows.forEach(obj => {
+                const rowPsidRaw = normalizePsidKey(getAitField(obj, ['psid', 'PSID', 'PSID No', 'Challan No', 'Challan', 'challanNo', 'چالان نمبر'], [k => k.includes('psid') || k.includes('challan')]));
+                const rowPsid = isRealPsidValue(rowPsidRaw) ? rowPsidRaw : '';
+                const rowCnicKey = normalizeCnicKey(getAitField(obj, ['cnic', 'CNIC', 'CNIC No', 'CNIC Number', 'شناختی کارڈ', 'شناختی کارڈ نمبر', 'ID Card'], [k => k.includes('cnic') || k.includes('شناختی')]));
+                if (!rowPsid && !rowCnicKey) return;
+
+                totalRowsScanned++;
+                const statusRaw = getAitField(obj, ['paymentStatus', 'Payment Status', 'status', 'Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
+                const paidRaw = getAitField(obj, ['paidAmount', 'Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
+                const unpaidRaw = getAitField(obj, ['unpaidAmount', 'Unpaid Amount', 'UnpaidAmount', 'Unpaid', 'Balance', 'Remaining', 'بقایا']);
+                if (statusRaw !== '') {
+                    if (classifyPaymentStatus(statusRaw) !== 'PAID') {
+                        skippedUnpaidCount++;
+                        return;
+                    }
+                } else if (paidRaw !== '' || unpaidRaw !== '') {
+                    const pVal = parseExcelAmount(paidRaw);
+                    const uVal = parseExcelAmount(unpaidRaw);
+                    if (pVal <= 0 || uVal > 0) {
+                        skippedUnpaidCount++;
+                        return;
+                    }
+                }
+
+                const rowAmount = Math.round(parseExcelAmount(getAitField(obj, ['amount', 'Amount', 'Total AIT', 'AIT Amount', 'AIT', 'Tax', 'Total', 'Challan Amount', 'رقم']) || 0));
+
+                let matchedIndices = [];
+                if (rowPsid && paidByPsid.has(rowPsid)) {
+                    const idx = paidByPsid.get(rowPsid).find(i => !stampedIdxSet.has(i));
+                    if (idx !== undefined) matchedIndices = [idx];
+                }
+                if (matchedIndices.length === 0 && rowCnicKey && paidByCnic.has(rowCnicKey)) {
+                    const pool = paidByCnic.get(rowCnicKey).filter(i => !stampedIdxSet.has(i));
+                    if (pool.length > 0) {
+                        if (rowAmount > 0) {
+                            const exactAmt = pool.find(i => Math.abs((Number(aitTaxpayers[i]?.amount) || 0) - rowAmount) <= 1);
+                            matchedIndices = [exactAmt !== undefined ? exactAmt : pool[0]];
+                        } else {
+                            matchedIndices = [pool[0]];
+                        }
+                    }
+                }
+
+                if (matchedIndices.length === 0) {
+                    unmatchedCount++;
+                    return;
+                }
+
+                matchedIndices.forEach(targetIdx => {
+                    const person = aitTaxpayers[targetIdx];
+                    stampedIdxSet.add(targetIdx);
+                    const oldIso = normalizeAitGovDateToIso(person.paymentDate);
+                    const amt = Math.round(Number(person.amount) || 0);
+                    const canonC = resolveAitTaxpayerCircleForLedger(person, resolveCache);
+                    if (oldIso && oldIso !== targetDateVal && canonC && amt > 0) {
+                        const lKey = makeLedgerKey(canonC, yr, 'all', 'ait');
+                        if (dailyRecoveryLedger[lKey] && dailyRecoveryLedger[lKey][oldIso] !== undefined) {
+                            const rem = Math.max(0, (Number(dailyRecoveryLedger[lKey][oldIso]) || 0) - amt);
+                            if (rem > 0) dailyRecoveryLedger[lKey][oldIso] = rem;
+                            else delete dailyRecoveryLedger[lKey][oldIso];
+                        }
+                    }
+                    person.paymentDate = targetDateVal;
+                    if (isRealPsidValue(person.psid)) touchedPsidSet.add(normalizePsidKey(person.psid));
+                    if (normalizeCnicKey(person.cnic)) touchedCnicSet.add(normalizeCnicKey(person.cnic));
+                    matchedCount++;
+                    matchedAmount += amt;
+                });
+            });
+
+            if (aitGovSyncSnapshot && Array.isArray(aitGovSyncSnapshot.paidChallans)) {
+                aitGovSyncSnapshot.paidChallans.forEach(item => {
+                    if (!item) return;
+                    const gp = isRealPsidValue(item.psid) ? normalizePsidKey(item.psid) : '';
+                    const gc = normalizeCnicKey(item.cnicKey || item.cnic);
+                    if ((gp && touchedPsidSet.has(gp)) || (gc && touchedCnicSet.has(gc))) {
+                        item.paymentDate = targetDateVal;
+                    }
+                });
+                if (activeUid) saveUserCache(activeUid, 'ait_gov_snapshot', aitGovSyncSnapshot, 'ait');
+            }
+
+            reconcileAitDailyLedgerFromTaxpayers();
+            if (activeUid) saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, 'ait');
+            await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true, keepCloudSavingStatus: true });
+            if (currentUser) {
+                await syncUserBackupToCloud('ait');
+                setCloudStatus("Cloud Synced 🟢");
+            }
+        } else {
+            // e-Abiana mode: stamp tracked abianaChallanDates PSIDs or circle-level Paid amounts cleanly
+            if (!abianaChallanDates || typeof abianaChallanDates !== 'object') abianaChallanDates = {};
+            const todayKey = getActiveTodayDateKey();
+            const fallbackCircleDeltas = new Map();
+            let abianaChanged = false;
+
+            parsedRows.forEach(obj => {
+                const rawPsidVal = getExcelField(obj, ['psid', 'PSID', 'PSID No', 'Challan No', 'Challan', 'challanNo', 'Bill No', 'BillNo', 'چالان نمبر']);
+                const rowPsidNorm = normalizePsidKey(rawPsidVal);
+                const rowPsid = isRealPsidValue(rowPsidNorm) ? rowPsidNorm : '';
+                const statusRaw = getExcelField(obj, ['status', 'Status', 'paymentStatus', 'Payment Status', 'Bill Status', 'اسٹیٹس', 'حالت']);
+                const paidRaw = getExcelField(obj, ['paidAmount', 'Paid Amount', 'PaidAmount', 'Paid', 'Recovered', 'Collection', 'وصول شدہ']);
+                const demandRaw = getExcelField(obj, ['totalAbiana', 'Total Abiana', 'TotalAbiana', 'Abiana', 'Total Demand', 'Demand', 'amount', 'Amount', 'Total', 'کل ابیانہ', 'کل رقم']);
+                const circle = String(getExcelField(obj, ['revenueCircle', 'RevenueCircle Name', 'RevenueCircleName', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'Circle', 'ریونیو سرکل'])).trim();
+                const year = String(getExcelField(obj, ['year', 'Year', 'Assessment Year', 'سال']) || yr).trim();
+                const season = normalizeSeasonValue(getExcelField(obj, ['season', 'Season', 'Crop Season', 'Fasal', 'فصل']) || defaultSeason, defaultSeason);
+
+                if (statusRaw !== '' && classifyPaymentStatus(statusRaw) !== 'PAID') {
+                    skippedUnpaidCount++;
+                    return;
+                }
+                const rowAmt = Math.round(parseExcelAmount(paidRaw !== '' ? paidRaw : demandRaw) || 0);
+
+                if (rowPsid && abianaChallanDates[rowPsid] && abianaChallanDates[rowPsid].status === 'PAID') {
+                    totalRowsScanned++;
+                    const rec = abianaChallanDates[rowPsid];
+                    const oldIso = normalizeAitGovDateToIso(rec.d);
+                    const amt = Math.round(Number(rec.a) || rowAmt || 0);
+                    if (oldIso && oldIso !== targetDateVal && rec.lKey && amt > 0) {
+                        if (dailyRecoveryLedger[rec.lKey] && dailyRecoveryLedger[rec.lKey][oldIso] !== undefined) {
+                            const rem = Math.max(0, (Number(dailyRecoveryLedger[rec.lKey][oldIso]) || 0) - amt);
+                            if (rem > 0) dailyRecoveryLedger[rec.lKey][oldIso] = rem;
+                            else delete dailyRecoveryLedger[rec.lKey][oldIso];
+                        }
+                    }
+                    rec.d = targetDateVal;
+                    if (!markPrevious && rec.lKey && amt > 0 && oldIso !== targetDateVal) {
+                        if (!dailyRecoveryLedger[rec.lKey] || typeof dailyRecoveryLedger[rec.lKey] !== 'object') {
+                            dailyRecoveryLedger[rec.lKey] = {};
+                        }
+                        dailyRecoveryLedger[rec.lKey][targetDateVal] = (Number(dailyRecoveryLedger[rec.lKey][targetDateVal]) || 0) + amt;
+                    }
+                    abianaChanged = true;
+                    matchedCount++;
+                    matchedAmount += amt;
+                } else if (circle && rowAmt > 0) {
+                    totalRowsScanned++;
+                    const matchedMaster = masterMouzas.find(m =>
+                        normalizeEngKey(m.revenueCircle) === normalizeEngKey(circle) &&
+                        normalizeEngKey(m.year || '2025') === normalizeEngKey(year)
+                    );
+                    const canonC = matchedMaster?.revenueCircle || circle;
+                    const lKey = makeLedgerKey(canonC, year, season, 'abiana');
+                    fallbackCircleDeltas.set(lKey, (fallbackCircleDeltas.get(lKey) || 0) + rowAmt);
+                    if (rowPsid) {
+                        abianaChallanDates[rowPsid] = { lKey, status: 'PAID', d: targetDateVal, a: rowAmt };
+                        abianaChanged = true;
+                    }
+                    matchedCount++;
+                    matchedAmount += rowAmt;
+                } else if (rowPsid) {
+                    totalRowsScanned++;
+                    unmatchedCount++;
+                }
+            });
+
+            fallbackCircleDeltas.forEach((amt, lKey) => {
+                if (!dailyRecoveryLedger[lKey] || typeof dailyRecoveryLedger[lKey] !== 'object') {
+                    dailyRecoveryLedger[lKey] = {};
+                }
+                if (todayKey !== targetDateVal && dailyRecoveryLedger[lKey][todayKey] !== undefined) {
+                    const rem = Math.max(0, (Number(dailyRecoveryLedger[lKey][todayKey]) || 0) - amt);
+                    if (rem > 0) dailyRecoveryLedger[lKey][todayKey] = rem;
+                    else delete dailyRecoveryLedger[lKey][todayKey];
+                }
+                if (!markPrevious) {
+                    dailyRecoveryLedger[lKey][targetDateVal] = (Number(dailyRecoveryLedger[lKey][targetDateVal]) || 0) + amt;
+                }
+            });
+
+            if (activeUid) {
+                saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, 'abiana');
+                if (abianaChanged) saveUserCache(activeUid, 'abiana_challan_dates', abianaChallanDates, 'abiana');
+            }
+            if (currentUser) {
+                await syncUserBackupToCloud('abiana');
+                setCloudStatus("Cloud Synced 🟢");
+            }
+        }
+
+        if (fileInp) fileInp.value = '';
+        renderDailyLedgerTable();
+        refreshActiveReportOrStatementIfVisible();
+        if (document.getElementById('aitReportPersonsModal')?.classList.contains('show')) {
+            refreshAitReportAndPersonsModalIfActive();
+        }
+        renderAitModalIfOpen();
+
+        const targetLabel = markPrevious ? 'Previous Recovery (سابقہ وصولی)' : `${targetIsoDate} (${formatDottedDate(targetIsoDate)})`;
+        const extraUnmatched = unmatchedCount > 0 ? ` | غیر میچ: ${unmatchedCount.toLocaleString()}` : '';
+        const extraUnpaid = skippedUnpaidCount > 0 ? ` | نظرانداز (Unpaid): ${skippedUnpaidCount.toLocaleString()}` : '';
+        showFeedback(
+            `✅ ${matchedCount.toLocaleString()} ادا شدہ چالانز (${Math.round(matchedAmount).toLocaleString()} روپے) کامیابی سے "${targetLabel}" پر سیٹ ہو گئے!${extraUnmatched}${extraUnpaid}`,
+            matchedCount === 0
+        );
+    } catch (err) {
+        console.error('Stamp past payment dates error:', err);
+        showFeedback(`❌ خرابی: ${err?.message || err}`, true);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
 window.deleteDailyLedgerEntry = async (encKey, encDate) => {
     const lKey = decodeURIComponent(encKey || '');
     const dt = decodeURIComponent(encDate || '');
@@ -13408,7 +13962,7 @@ window.deleteDailyLedgerEntry = async (encKey, encDate) => {
             if (normalizeAitGovDateToIso(p.paymentDate) !== dt) return;
             const canonC = resolveAitTaxpayerCircleForLedger(p, resolveCache);
             if (canonC && normalizeEngKey(canonC) === targetNormCircle) {
-                p.paymentDate = '';
+                p.paymentDate = 'PREVIOUS';
                 clearedAnyDate = true;
             }
         });
@@ -13419,10 +13973,7 @@ window.deleteDailyLedgerEntry = async (encKey, encDate) => {
     if (activeUid) saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger);
     schedulePortalStateSync();
     renderDailyLedgerTable();
-    const scope = document.getElementById('wbReportScope')?.value || 'circle';
-    if ((scope === 'tehsil' || scope === 'district') && !document.getElementById('statementContainer')?.classList.contains('d-none')) {
-        handleGenerateStatement(scope, { silent: true });
-    }
+    refreshActiveReportOrStatementIfVisible();
 };
 
 // ==========================================================================
@@ -14298,7 +14849,7 @@ function renderAitReconciliationAndDuplicatePanels() {
                     cnicKey: gCnicKey,
                     psid: gPsid,
                     taxYear: g.taxYear || useYear,
-                    paymentDate: normalizeAitGovDateToIso(g.paymentDate) || '',
+                    paymentDate: normalizeAitStoredPaymentDate(g.paymentDate) || '',
                     amount: Number(g.amount) || 0,
                     mouzaHint: g.mouzaHint || '',
                     circleHint: g.circleHint || '',
@@ -14318,7 +14869,7 @@ function renderAitReconciliationAndDuplicatePanels() {
                         cnicKey: gCnicKey,
                         psid: gPsid || normalizePsidKey(person.psid),
                         taxYear: g.taxYear || person.taxYear || useYear,
-                        paymentDate: normalizeAitGovDateToIso(g.paymentDate) || normalizeAitGovDateToIso(person.paymentDate) || '',
+                        paymentDate: normalizeAitStoredPaymentDate(g.paymentDate) || normalizeAitStoredPaymentDate(person.paymentDate) || '',
                         amount: Number(person.amount) || Number(g.amount) || 0,
                         mouzaHint: person.mouza || g.mouzaHint || '',
                         circleHint: person.circle || g.circleHint || '',
@@ -14344,7 +14895,7 @@ function renderAitReconciliationAndDuplicatePanels() {
                 cnicKey: normalizeCnicKey(p.cnic),
                 psid: normalizePsidKey(p.psid),
                 taxYear: p.taxYear || useYear,
-                paymentDate: normalizeAitGovDateToIso(p.paymentDate) || '',
+                paymentDate: normalizeAitStoredPaymentDate(p.paymentDate) || '',
                 amount: Number(p.amount) || 0,
                 mouzaHint: p.mouza || '',
                 circleHint: p.circle || '',
@@ -14907,13 +15458,13 @@ async function handleSaveMissingAitAssign() {
     );
 
     const beforePaidSnapshot = captureCirclePaidMap('ait');
-    const todayDateKey = getActiveTodayDateKey();
+    const todayDateKey = getLocalYMD(new Date());
     const existingIdx = item.taxpayerId
         ? aitTaxpayers.findIndex(p => p && p.id === item.taxpayerId)
         : -1;
     const existingPerson = existingIdx >= 0 ? aitTaxpayers[existingIdx] : null;
-    const effectiveDate = normalizeAitGovDateToIso(item.paymentDate)
-        || normalizeAitGovDateToIso(existingPerson?.paymentDate)
+    const effectiveDate = normalizeAitStoredPaymentDate(item.paymentDate)
+        || normalizeAitStoredPaymentDate(existingPerson?.paymentDate)
         || todayDateKey;
 
     const cleanItemPsid = isRealPsidValue(item.psid) ? normalizePsidKey(item.psid) : '';
