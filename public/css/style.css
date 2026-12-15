@@ -384,53 +384,6 @@ td[contenteditable="true"]:focus {
     color: white;
 }
 
-/* ==========================================================================
-   Adsterra Banner Placeholders (Clean & Non-Intrusive)
-   ========================================================================== */
-.adsterra-banner-container {
-    width: 100%;
-    margin: 12px 0;
-    clear: both;
-}
-
-.adsterra-placeholder {
-    background: #fbfcfe;
-    border: 2px dashed #b0c9e8;
-    border-radius: 10px;
-    padding: 12px;
-    color: #6c757d;
-    text-align: center;
-    transition: all 0.3s;
-}
-
-[data-bs-theme="dark"] .adsterra-placeholder {
-    background: #1a202c;
-    border-color: #2d3748;
-    color: #a0aec0;
-}
-
-.adsterra-placeholder:hover {
-    background: #f0f6ff;
-    border-color: #0d6efd;
-}
-
-[data-bs-theme="dark"] .adsterra-placeholder:hover {
-    background: #232d3f;
-    border-color: #3b82f6;
-}
-
-.adsterra-top-banner {
-    min-height: 90px;
-    max-width: 728px;
-    margin: 0 auto;
-}
-
-.adsterra-sidebar-banner {
-    min-height: 250px;
-    max-width: 300px;
-    margin: 0 auto;
-}
-
 /* Smooth Fade-in Transition */
 .fade-in {
     animation: fadeInApp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -463,11 +416,7 @@ html.auth-logged-in #wbNavbar {
 
 html.auth-logged-in #mainAppSection,
 html.auth-logged-in #mAppSection,
-html.auth-logged-in #wbMainSection,
-html.auth-logged-in #topBannerAd,
-html.auth-logged-in #mTopBannerAd,
-html.auth-logged-in #wbTopBannerAd,
-html.auth-logged-in #wbBottomBannerAd {
+html.auth-logged-in #wbMainSection {
     display: block !important;
 }
 
@@ -475,11 +424,7 @@ html.auth-logged-out #mainNavbar,
 html.auth-logged-out #wbNavbar,
 html.auth-logged-out #mainAppSection,
 html.auth-logged-out #mAppSection,
-html.auth-logged-out #wbMainSection,
-html.auth-logged-out #topBannerAd,
-html.auth-logged-out #mTopBannerAd,
-html.auth-logged-out #wbTopBannerAd,
-html.auth-logged-out #wbBottomBannerAd {
+html.auth-logged-out #wbMainSection {
     display: none !important;
 }
 
@@ -612,23 +557,13 @@ html.auth-logged-out #wbAuthSection {
     }
     html.auth-logged-in #mainNavbar,
     html.auth-logged-in #wbNavbar,
-    html.auth-logged-in #topBannerAd,
-    html.auth-logged-in #mTopBannerAd,
-    html.auth-logged-in #wbTopBannerAd,
-    html.auth-logged-in #wbBottomBannerAd,
     #mainNavbar,
     #wbNavbar,
-    #topBannerAd,
-    #mTopBannerAd,
-    #wbTopBannerAd,
-    #wbBottomBannerAd,
     .no-print, 
     .navbar,
     .navbar-custom, 
     .btn, 
     .drop-zone, 
-    .adsterra-banner-container, 
-    .adsterra-sidebar-ad,
     .modal,
     #columnToggles,
     .input-group,
@@ -697,8 +632,10 @@ html.auth-logged-out #wbAuthSection {
         background: #e9ecef !important;
         color: black !important;
     }
-    #mainTable th:nth-child(4),
-    #mainTable td:nth-child(4),
+    #mainTable th:nth-child(5),
+    #mainTable td:nth-child(5),
+    #mainTable th.col-psid,
+    #mainTable td.col-psid,
     #mAppSection .table-wrapper th:nth-child(4),
     #mAppSection .table-wrapper td:nth-child(4) {
         white-space: nowrap !important;
@@ -709,9 +646,17 @@ html.auth-logged-out #wbAuthSection {
         padding: 1px 6px !important;
         font-size: 7pt !important;
     }
-    /* Official Recovery Report 1-Page A4 Print Fit */
+    /* Official Recovery Report & BOR Statement 1-Page A4 Print Fit */
+    .official-report-card.d-none,
+    #reportContainer.d-none,
+    #statementContainer.d-none,
+    body.printing-statement #reportContainer,
+    body.printing-circle-report #statementContainer {
+        display: none !important;
+    }
     .official-report-card,
-    #reportContainer {
+    #reportContainer,
+    #statementContainer {
         border: none !important;
         box-shadow: none !important;
         padding: 0 !important;
@@ -945,7 +890,9 @@ body.patwari-lang-urdu #mLangFilter,
 }
 
 /* Keep digits & 17-digit PSID crisp even inside Jameel Noori Urdu mode */
-.patwari-compact-table td:nth-child(4) {
+#mTable.patwari-compact-table td:nth-child(4),
+#mainTable.patwari-compact-table td:nth-child(5),
+.patwari-compact-table td.col-psid {
     font-family: 'Segoe UI', Roboto, monospace, sans-serif !important;
     direction: ltr;
     unicode-bidi: isolate;
@@ -975,16 +922,19 @@ body.patwari-lang-urdu #mLangFilter,
     font-size: 0.92rem !important;
     line-height: 1.5;
 }
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(4),
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(5),
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(6),
-.rtl-table-mode.patwari-compact-table tbody td:nth-child(7) {
+.rtl-table-mode.patwari-compact-table tbody td.col-psid,
+.rtl-table-mode.patwari-compact-table tbody td.col-khata,
+.rtl-table-mode.patwari-compact-table tbody td.col-within,
+.rtl-table-mode.patwari-compact-table tbody td.col-after,
+#mTable.rtl-table-mode.patwari-compact-table tbody td:nth-child(4),
+#mTable.rtl-table-mode.patwari-compact-table tbody td:nth-child(5),
+#mTable.rtl-table-mode.patwari-compact-table tbody td:nth-child(6) {
     font-family: 'Segoe UI', Roboto, Arial, sans-serif !important;
     font-size: 0.8rem !important;
     line-height: 1.25;
 }
 
-/* Patwari Compact 10-Column Table (tight spacing, zero wide gaps, all columns visible front & fixed) */
+/* Patwari Compact 11-Column Table (tight spacing, zero wide gaps, all columns visible front & fixed) */
 .patwari-compact-table {
     width: 100%;
     table-layout: auto;
@@ -1016,7 +966,8 @@ body.patwari-lang-urdu #mLangFilter,
     border-inline-end: 1px solid rgba(15, 23, 42, 0.09);
 }
 .patwari-compact-table tbody td:nth-child(2),
-.patwari-compact-table tbody td:nth-child(3) {
+.patwari-compact-table tbody td:nth-child(3),
+.patwari-compact-table tbody td.col-qaum {
     text-align: center;
     word-break: break-word;
     overflow-wrap: anywhere;
@@ -1027,16 +978,21 @@ body.patwari-lang-urdu #mLangFilter,
     padding-left: 2px !important;
     padding-right: 2px !important;
 }
-.patwari-compact-table td:nth-child(4) {
+#mTable.patwari-compact-table td:nth-child(4),
+#mainTable.patwari-compact-table td:nth-child(5),
+.patwari-compact-table td.col-psid {
     font-size: 0.72rem !important;
     white-space: nowrap;
 }
-.patwari-compact-table th:nth-child(8),
-.patwari-compact-table td:nth-child(8) {
+#mainTable.patwari-compact-table th:nth-child(9),
+#mainTable.patwari-compact-table td:nth-child(9),
+.patwari-compact-table th.col-area,
+.patwari-compact-table td.col-area {
     white-space: normal;
     font-size: 0.75rem !important;
 }
-.rtl-table-mode.patwari-compact-table td:nth-child(8) {
+#mainTable.rtl-table-mode.patwari-compact-table td:nth-child(9),
+.rtl-table-mode.patwari-compact-table td.col-area {
     font-size: 0.84rem !important;
     line-height: 1.38;
 }
@@ -1237,4 +1193,293 @@ body.patwari-lang-urdu #mLangFilter,
         page-break-after: avoid;
     }
 }
+
+/* BOR English Tehsil & District Statements */
+#statementContainer,
+.bor-statement-table {
+    font-family: 'Times New Roman', Georgia, serif !important;
+    direction: ltr !important;
+    text-align: center;
+}
+.bor-statement-table thead th {
+    position: static !important;
+    background-color: #b4b4b4 !important;
+    color: #000000 !important;
+    font-weight: 700 !important;
+    font-size: 0.86rem !important;
+    line-height: 1.25 !important;
+    vertical-align: middle !important;
+    border: 1px solid #222 !important;
+    padding: 7px 6px !important;
+    white-space: pre-line !important;
+}
+.bor-statement-table tbody td {
+    font-size: 0.88rem !important;
+    color: #000000 !important;
+    border: 1px solid #333 !important;
+    padding: 6px 8px !important;
+    vertical-align: middle !important;
+}
+.bor-statement-table tr.stmt-tehsil-total td {
+    background-color: #d9d9d9 !important;
+    font-weight: 700 !important;
+}
+.bor-statement-table tfoot tr.stmt-grand-total td {
+    background-color: #bfbfbf !important;
+    font-weight: 700 !important;
+    color: #000000 !important;
+    border: 1.5px solid #000 !important;
+}
+@media print {
+    .bor-statement-table thead th,
+    .bor-statement-table tbody td,
+    .bor-statement-table tfoot td {
+        padding: 4px 5px !important;
+        font-size: 8.5pt !important;
+        border: 1px solid #000 !important;
+        color: #000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+    .bor-statement-table thead th {
+        background-color: #b4b4b4 !important;
+    }
+    .bor-statement-table tr.stmt-tehsil-total td {
+        background-color: #d9d9d9 !important;
+    }
+    .bor-statement-table tfoot tr.stmt-grand-total td {
+        background-color: #bfbfbf !important;
+    }
+}
+
+/* Clickable Duplicate Stat Filter Tile */
+.stat-dupe-btn {
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    user-select: none;
+}
+
+.stat-dupe-btn.has-dupes:hover,
+.stat-dupe-btn.has-dupes:focus-visible {
+    background-color: rgba(220, 53, 69, 0.08);
+    border-color: rgba(220, 53, 69, 0.35);
+    outline: none;
+}
+
+.stat-dupe-btn.active {
+    background-color: rgba(220, 53, 69, 0.14);
+    border-color: var(--danger-color);
+    box-shadow: 0 0 0 2px rgba(220, 53, 69, 0.2);
+}
+
+[data-bs-theme="dark"] .stat-dupe-btn.has-dupes:hover,
+[data-bs-theme="dark"] .stat-dupe-btn.has-dupes:focus-visible {
+    background-color: rgba(220, 53, 69, 0.18);
+}
+
+[data-bs-theme="dark"] .stat-dupe-btn.active {
+    background-color: rgba(220, 53, 69, 0.26);
+}
+
+.stat-filter-btn {
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    user-select: none;
+}
+
+.stat-filter-btn:hover,
+.stat-filter-btn:focus-visible {
+    background-color: rgba(13, 110, 253, 0.07);
+    border-color: rgba(13, 110, 253, 0.28);
+    outline: none;
+}
+
+.stat-filter-btn.active {
+    background-color: rgba(13, 110, 253, 0.12);
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 2px rgba(13, 110, 253, 0.18);
+}
+
+[data-bs-theme="dark"] .stat-filter-btn:hover,
+[data-bs-theme="dark"] .stat-filter-btn:focus-visible {
+    background-color: rgba(59, 130, 246, 0.16);
+}
+
+[data-bs-theme="dark"] .stat-filter-btn.active {
+    background-color: rgba(59, 130, 246, 0.24);
+}
+
+.stat-acres-line {
+    font-size: 0.84rem;
+    color: #0f766e;
+}
+
+[data-bs-theme="dark"] .stat-acres-line {
+    color: #5eead4;
+}
+
+/* Support & Donate Section */
+.btn-support-nav {
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-size: 0.8rem;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.btn-support-nav:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: rgba(255, 255, 255, 0.65);
+    color: #ffffff;
+}
+
+.support-donate-card {
+    background: linear-gradient(135deg, #f8fbff 0%, #f0fdf4 100%);
+    border: 1px solid #cce3dc !important;
+    border-radius: 14px;
+    transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+[data-bs-theme="dark"] .support-donate-card {
+    background: linear-gradient(135deg, #1a2232 0%, #162420 100%);
+    border-color: #2d4048 !important;
+}
+
+.support-urdu-heading,
+.support-urdu-text {
+    font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', 'Segoe UI', sans-serif;
+}
+
+.support-urdu-text {
+    font-size: 0.96rem;
+    line-height: 2.15;
+}
+
+.support-account-box {
+    background: rgba(255, 255, 255, 0.9);
+    border-color: #dbe7e3 !important;
+}
+
+[data-bs-theme="dark"] .support-account-box {
+    background: rgba(30, 35, 44, 0.9);
+    border-color: #36454f !important;
+}
+
+.support-acc-val {
+    font-size: 0.92rem;
+    word-break: break-word;
+}
+
+.support-qr-img {
+    width: 68px;
+    height: 68px;
+    background: #ffffff;
+    border: 1px solid #cce3dc;
+    border-radius: 8px;
+    padding: 3px;
+    object-fit: contain;
+}
+
+.support-card-highlight {
+    box-shadow: 0 0 0 3px rgba(25, 135, 84, 0.28) !important;
+    border-color: #198754 !important;
+}
+
+/* Gov Website Auto Fetch Running Progress Strip */
+.gov-sync-progress-box {
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid #9ec5fe;
+    background: linear-gradient(135deg, #eef6ff 0%, #f0fdf4 100%);
+    color: #084298;
+    box-shadow: 0 2px 8px rgba(13, 110, 253, 0.08);
+    transition: background 0.3s ease, border-color 0.3s ease, color 0.3s ease;
+}
+
+.gov-sync-progress-box.is-complete {
+    border-color: #75b798;
+    background: linear-gradient(135deg, #e8f8f0 0%, #d1e7dd 100%);
+    color: #0f5132;
+}
+
+[data-bs-theme="dark"] .gov-sync-progress-box {
+    border-color: #1e4d7b;
+    background: linear-gradient(135deg, #132238 0%, #112a24 100%);
+    color: #9ec5fe;
+}
+
+[data-bs-theme="dark"] .gov-sync-progress-box.is-complete {
+    border-color: #1f5c43;
+    background: linear-gradient(135deg, #112b20 0%, #15392a 100%);
+    color: #75b798;
+}
+
+.gov-sync-progress-track {
+    height: 13px;
+    border-radius: 999px;
+    background-color: rgba(13, 110, 253, 0.14);
+    overflow: hidden;
+    position: relative;
+}
+
+[data-bs-theme="dark"] .gov-sync-progress-track {
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.gov-sync-progress-fill {
+    background-image: linear-gradient(
+        110deg,
+        #0d6efd 0%,
+        #0dcaf0 30%,
+        #198754 55%,
+        #0dcaf0 80%,
+        #0d6efd 100%
+    );
+    background-size: 220% 100%;
+    animation: govSyncStripFlow 1.4s linear infinite;
+    transition: width 0.35s ease;
+}
+
+.gov-sync-progress-box.is-complete .gov-sync-progress-fill {
+    background-image: none;
+    background-color: #198754;
+    animation: none;
+}
+
+@keyframes govSyncStripFlow {
+    0% {
+        background-position: 200% 0;
+    }
+    100% {
+        background-position: 0% 0;
+    }
+}
+
+/* AIT Reconciliation & Duplicate CNIC Panels */
+.ait-recon-table-scroll {
+    max-height: 350px;
+    overflow-y: auto;
+}
+
+.ait-recon-stat-box {
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+[data-bs-theme="dark"] .ait-recon-stat-box {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #e2e8f0;
+}
+
+[data-bs-theme="dark"] .ait-recon-stat-box .text-dark {
+    color: #f8fafc !important;
+}
+
+
+
+
+
+
 

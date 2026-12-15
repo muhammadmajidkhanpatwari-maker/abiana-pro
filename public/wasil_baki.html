@@ -11,12 +11,38 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="css/style.css?v=6.6" rel="stylesheet">
+    <link href="css/style.css?v=7.3" rel="stylesheet">
 
     <!-- Fast Local Session Hydration -->
     <script>
         (function() {
+            var d = new Date();
+            var todayKey = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
             var isLogged = localStorage.getItem('abiana_logged_in') === 'true';
+            var loginDate = localStorage.getItem('abiana_login_date');
+            var lastActivityTs = Number(localStorage.getItem('abiana_last_activity_ts') || '0');
+            var INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
+            if (isLogged && loginDate && loginDate !== todayKey) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
+                localStorage.setItem('abiana_daily_signout_notice', '1');
+                isLogged = false;
+            } else if (isLogged && lastActivityTs > 0 && (Date.now() - lastActivityTs) >= INACTIVITY_LIMIT_MS) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
+                localStorage.setItem('abiana_inactivity_signout_notice', '1');
+                isLogged = false;
+            } else if (isLogged && (!lastActivityTs || lastActivityTs <= 0)) {
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
+            }
             var role = localStorage.getItem('abiana_user_role') || 'wasil_baki';
 
             // Redirect logged-out users to home page immediately
@@ -79,6 +105,7 @@
                     <button type="button" class="btn btn-outline-light fw-bold px-2" id="navModeAit" title="AIT Recovery System">🏛️ AIT Recovery</button>
                 </div>
                 <span class="badge bg-warning text-dark fw-bold px-2 py-1">👑 واصل باقی نویس</span>
+                <button type="button" class="btn btn-sm fw-bold px-2 py-1 rounded btn-support-nav" id="btnNavbarSupport" title="ویب سائٹ کے اخراجات میں تعاون کریں">☕ Support Website</button>
                 <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
                 <span id="wbCloudStatus" class="cloud-status-badge">
                     <span class="status-dot"></span> Cloud Ready
@@ -89,22 +116,6 @@
         </div>
     </div>
 </nav>
-
-<!-- ================================================================= -->
-<!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
-<!-- ================================================================= -->
-<div id="wbTopBannerAd" class="adsterra-banner-container text-center no-print my-2">
-    <script>
-    atOptions = {
-    'key' : '0da56c416a72d6f571477ffdef839e15',
-    'format' : 'iframe',
-    'height' : 90,
-    'width' : 728,
-    'params' : {}
-    };
-    </script>
-    <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
-</div>
 
 <!-- ================================================================= -->
 <!-- AUTHENTICATION CARD (Displayed ONLY when logged out) -->
@@ -313,6 +324,12 @@
                             <button type="button" class="btn btn-outline-primary fw-bold" id="btnLangUrdu">اردو</button>
                         </div>
                         <span class="badge bg-primary" id="filteredMouzasCount">0 موضع جات</span>
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnOpenBulkHierarchyEdit" title="ضلع یا تحصیل کا نام ایک ساتھ تمام متعلقہ مواضعات کے لیے تبدیل کریں">
+                            ✏️ ضلع / تحصیل ایڈٹ کریں
+                        </button>
+                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold d-none" id="btnDeleteSelectedMasterCircle" title="منتخب ریونیو سرکل اور اس کے تمام موضع جات حذف کریں">
+                            🗑️ سرکل حذف کریں
+                        </button>
                         <button type="button" class="btn btn-success btn-sm fw-bold" id="btnOpenManualAddMouzaDir" title="مینوئل ضلع، تحصیل، سرکل اور موضع شامل کریں">
                             ➕ مینوئل شامل کریں
                         </button>
@@ -507,28 +524,28 @@
         <div class="tab-pane fade" id="pane-recovery-reports" role="tabpanel">
             
             <!-- AIT Mode Only: Mouza-wise Taxpayers Excel Upload & Manual Add Card -->
-            <div class="card p-3 shadow-sm mb-3 border-success no-print d-none" id="aitTaxpayerUploadCard">
+            <div class="card p-2 px-3 shadow-sm mb-2 border-success no-print d-none" id="aitTaxpayerUploadCard">
                 <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
                     <div>
-                        <h5 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h5>
-                        <small class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم، Remarks) اپلوڈ کریں یا مینوئل شامل کریں</small>
+                        <h6 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h6>
+                        <small id="aitUploadHintText" class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم) اپلوڈ کریں یا مینوئل شامل کریں</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span class="badge bg-success-subtle text-success border border-success px-3 py-2 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
-                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold" id="btnClearAitTaxpayers">🗑️ لسٹ صاف کریں</button>
+                        <span class="badge bg-success-subtle text-success border border-success px-2 py-1 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
+                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold py-1" id="btnClearAitTaxpayers">🗑️ لسٹ صاف کریں</button>
                     </div>
                 </div>
                 <div class="row g-2 align-items-end">
-                    <div class="col-md-6">
-                        <label class="form-label small fw-bold mb-1">📥 AIT افراد کی ایکسل فائل منتخب کریں (1 یا زائد فائلیں):</label>
+                    <div class="col-md-5 d-none" id="aitTaxpayerUploadInputCol">
+                        <label id="aitUploadFileLabel" class="form-label small fw-bold mb-1">📥 AIT افراد کی ایکسل فائل منتخب کریں:</label>
                         <input type="file" id="aitTaxpayerExcelInput" class="form-control form-control-sm border-success" multiple accept=".xlsx, .xls, .csv">
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-6" id="aitTaxpayerUploadBtnCol">
                         <button type="button" class="btn btn-success btn-sm w-100 fw-bold py-2" id="btnUploadAitTaxpayers">
                             ⚡ AIT ایکسل اپلوڈ کریں
                         </button>
                     </div>
-                    <div class="col-md-3">
+                    <div class="col-md-6" id="aitTaxpayerAddManualBtnCol">
                         <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold py-2" id="btnOpenAddAitPerson">
                             ➕ مینوئل بندہ شامل کریں (Add Manual)
                         </button>
@@ -537,13 +554,22 @@
             </div>
 
             <!-- Report Controls Card -->
-            <div class="card p-3 shadow-sm mb-3 border-info no-print">
+            <div class="card p-3 shadow-sm mb-3 border-info no-print" id="reportGeneratorCard">
                 <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
                     <div>
                         <h5 id="wbReportGeneratorTitle" class="fw-bold text-dark mb-0">📑 خودکار e-Abiana ریکوری رپورٹ جنریٹر (Automated Recovery Report)</h5>
                         <small id="wbReportGeneratorSubtitle" class="text-muted">قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ e-Abiana ریکوری رپورٹ تیار کریں</small>
                     </div>
-                    <div class="d-flex align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-warning text-dark btn-sm fw-bold px-2 py-2 shadow-sm d-none" id="btnCleanAitDuplicateUnassigned" title="ڈبل غیر متعین موضع/سرکل ریکارڈز کو اصل موضع/سرکل میں ضم کر کے حذف کریں">
+                            🧹 ڈبل غیر متعین ریکارڈز صاف کریں (Clean Duplicate Unassigned)
+                        </button>
+                        <button type="button" class="btn btn-outline-info text-dark btn-sm fw-bold px-2 py-2 shadow-sm d-none" id="btnRefreshAitRecon" title="رپورٹ اور موضع میچنگ دوبارہ چیک کریں">
+                            🔄 ری چیک / موضع میچ کریں (Recheck &amp; Match Mouza)
+                        </button>
+                        <button type="button" class="btn btn-outline-primary fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitMouzaMatch" title="1. قانونگوئی / ریونیو سرکل اور ماسٹر ڈائریکٹری سے AIT موضع جات کے نام درست اور میچ کریں">
+                            🔗 موضع میچ کریں (Mouza Match)
+                        </button>
                         <button type="button" class="btn btn-success fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitTaxpayersList">
                             📋 فہرست دیکھیں (See List) <span class="badge bg-light text-success ms-1" id="aitSeeListCountBadge">0</span>
                         </button>
@@ -564,6 +590,50 @@
                                 🔄 سالانہ ڈیمانڈ اور وصولی اپڈیٹ کریں (Update Demand &amp; Paid/Unpaid)
                             </button>
                         </div>
+                    </div>
+
+                    <!-- Auto Fetch from Gov Website (Chrome Extension Bridge - e-Abiana & AIT Modes) -->
+                    <div class="mt-2 pt-2 border-top d-flex flex-column gap-2" id="wbGovAutoFetchBox">
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
+                            <div class="small fw-bold text-primary" id="wbGovAutoFetchTitle">
+                                🌐 Auto Fetch from Gov Website (گورنمنٹ ویب سائٹ سے خودکار ڈیٹا حاصل کریں)
+                            </div>
+                            <span class="badge bg-secondary-subtle text-secondary border" id="wbGovExtBadge">Extension Checking...</span>
+                        </div>
+
+                        <!-- State 1: Extension Not Installed -->
+                        <div id="wbGovExtNotInstalledView" class="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded bg-white border">
+                            <small class="text-muted fw-semibold mb-0">گورنمنٹ ویب سائٹ سے براہِ راست ڈیٹا اٹھانے کے لیے ایک بار ہیلپر ایکسٹینشن انسٹال کریں۔</small>
+                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                <a id="btnWbInstallGovExtension" href="https://chromewebstore.google.com/detail/dpedliaadhoanbieochfjjpcfnfikea" target="_blank" rel="noopener noreferrer" class="btn btn-outline-primary btn-sm fw-bold px-3 shadow-sm">
+                                    🧩 Install Helper Extension (ہیلپر ایکسٹینشن انسٹال کریں)
+                                </a>
+                                <button type="button" id="btnWbRefreshGovExtCheck" class="btn btn-outline-secondary btn-sm fw-bold px-2 shadow-sm" onclick="window.location.reload()">
+                                    🔄 ایکسٹینشن انسٹال کر لی ہے؟ صفحہ ریفریش کریں (I Installed It - Refresh)
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- State 2: Extension Installed -->
+                        <div id="wbGovExtInstalledView" class="d-none">
+                            <button type="button" class="btn btn-primary btn-sm w-100 fw-bold py-2 shadow-sm" id="btnWbFetchGovData" style="background: linear-gradient(135deg, #0d6efd 0%, #198754 100%); border: none;">
+                                ⚡ Auto Fetch from Gov Website (گورنمنٹ ویب سائٹ سے خودکار ڈیٹا حاصل کریں)
+                            </button>
+                            <div id="wbGovExtLoadingBox" class="d-none mt-2 gov-sync-progress-box" aria-live="polite">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                                    <div class="d-flex align-items-center gap-2 small fw-bold gov-sync-status-line">
+                                        <span class="spinner-border spinner-border-sm text-primary" id="wbGovExtSpinner" role="status" aria-hidden="true"></span>
+                                        <span id="wbGovExtLoadingText">گورنمنٹ پورٹل سے ڈیٹا اٹھایا جا رہا ہے اور ریکارڈز اپڈیٹ ہو رہے ہیں...</span>
+                                    </div>
+                                    <span class="small fw-bold text-primary" id="wbGovExtProgressMeta" dir="ltr">0%</span>
+                                </div>
+                                <div class="progress gov-sync-progress-track" role="progressbar" aria-label="Gov Portal Update Progress" aria-valuemin="0" aria-valuemax="100">
+                                    <div id="wbGovExtProgressBar" class="progress-bar progress-bar-striped progress-bar-animated gov-sync-progress-fill" style="width: 12%;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="wbGovExtStatusAlert" class="alert py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
                     </div>
                 </div>
 
@@ -604,6 +674,97 @@
                         <button type="button" class="btn btn-primary w-100 fw-bold py-2 shadow-sm" id="btnGenerateReport">
                             🚀 رپورٹ تیار کریں
                         </button>
+                    </div>
+                </div>
+
+                <!-- Report Scope (Circle / Tehsil Statement / District Statement) & Date Range -->
+                <div class="p-2 mt-3 bg-light rounded border">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold mb-1">📊 رپورٹ کی قسم (Report Type):</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="wbReportScope">
+                                <option value="circle" selected>قانونگوئی / پٹوار سرکل رپورٹ (Urdu)</option>
+                                <option value="tehsil">تحصیل اسٹیٹمنٹ (Tehsil Statement)</option>
+                                <option value="district">ضلعی اسٹیٹمنٹ (District Statement)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-none" id="repDistrictFilterCol">
+                            <label class="form-label small fw-bold mb-1">ضلع (District):</label>
+                            <select class="form-select form-select-sm fw-bold" id="repStatementDistrictSelect">
+                                <option value="all">تمام اضلاع (All)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2 d-none" id="repTehsilFilterCol">
+                            <label class="form-label small fw-bold mb-1">تحصیل (Tehsil):</label>
+                            <select class="form-select form-select-sm fw-bold" id="repStatementTehsilSelect">
+                                <option value="all">تمام تحصیلیں (All)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">📅 تاریخ از (From Date):</label>
+                            <input type="date" class="form-control form-control-sm fw-bold" id="repFromDate">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">📅 تاریخ تا (To Date):</label>
+                            <input type="date" class="form-control form-control-sm fw-bold" id="repToDate">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold mb-1">📅 آج کی تاریخ (Today):</label>
+                            <input type="date" class="form-control form-control-sm fw-bold" id="repTodayDate">
+                        </div>
+                        <div class="col-md-3 d-flex gap-1 align-items-end flex-wrap">
+                            <button type="button" class="btn btn-outline-success btn-sm fw-bold flex-fill" id="btnGenerateTehsilStatement" title="تحصیل اسٹیٹمنٹ تیار کریں">
+                                🏛️ تحصیل رپورٹ
+                            </button>
+                            <button type="button" class="btn btn-outline-dark btn-sm fw-bold flex-fill" id="btnGenerateDistrictStatement" title="ضلعی اسٹیٹمنٹ تیار کریں">
+                                🗺️ ضلعی رپورٹ
+                            </button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm fw-bold" id="btnOpenDailyLedgerModal" title="روزانہ وصولی لیجر اور پرانی وصولی دیکھیں / تبدیل کریں">
+                                📅 لیجر
+                            </button>
+                        </div>
+                    </div>
+                    <div class="row g-2 mt-1 d-none" id="repStatementTitleRow">
+                        <div class="col-md-12">
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text fw-bold bg-white">اسٹیٹمنٹ ہیڈنگ (Heading):</span>
+                                <input type="text" dir="ltr" class="form-control fw-bold" id="repStatementTitleInput" placeholder="Auto BOR Heading (e.g. AIT LAND BASE (PREVIOUS) LIST PROVIDED BY BOR YEAR 2025-26 AND 2027)">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Missing from Master List Alert (AIT Mode Only, Hidden unless count > 0, No-Print) -->
+            <div id="aitReconciliationWrapper" class="no-print d-none mb-3">
+                <!-- Missing / Unmatched / Unassigned Paid Challans Card -->
+                <div class="card border-danger shadow-sm mb-3 d-none ait-missing-card" id="aitMissingChallansCard">
+                    <div class="card-header bg-danger-subtle text-danger-emphasis d-flex flex-wrap justify-content-between align-items-center gap-2 py-2 px-3">
+                        <div>
+                            <h6 class="fw-bold mb-0">⚠️ نئے ادا شدہ چالان جو ماسٹر لسٹ میں نہیں (New Paid Challans Not in Master List)</h6>
+                            <small class="d-block opacity-75">نیچے دیے گئے ہر چالان کے سامنے "+ Add &amp; Assign Mouza/Circle" دبا کر موضع و سرکل تفویض کریں تاکہ تمام سرکلز، تحصیل اور آج کی وصولی 100% اپڈیٹ ہو جائیں۔</small>
+                        </div>
+                        <span class="badge bg-danger text-white px-3 py-2 fw-bold" id="aitMissingChallansSummaryBadge">0 چالان | 0</span>
+                    </div>
+                    <div class="card-body p-0">
+                        <div class="table-responsive ait-recon-table-scroll">
+                            <table class="table table-bordered table-hover table-sm align-middle text-center small mb-0">
+                                <thead class="table-danger sticky-top">
+                                    <tr>
+                                        <th style="width: 42px;">#</th>
+                                        <th>نام (Name)</th>
+                                        <th>ولدیت (Father Name)</th>
+                                        <th>CNIC</th>
+                                        <th>PSID</th>
+                                        <th>ٹیکس سال</th>
+                                        <th>رقم (Amount)</th>
+                                        <th>وجہ (Reason)</th>
+                                        <th style="width: 195px;">ایکشن (Action)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="aitMissingChallansTableBody"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -693,10 +854,13 @@
                     </table>
                 </div>
 
-                <!-- Report Action Buttons (Print & Excel) -->
-                <div class="d-flex justify-content-center gap-3 mt-4 no-print">
+                <!-- Report Action Buttons (Print, Open Full Page & Excel) -->
+                <div class="d-flex flex-wrap justify-content-center gap-3 mt-4 no-print">
                     <button class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="btnPrintReport">
                         🖨️ پرنٹ رپورٹ (1-Page A4 Print)
+                    </button>
+                    <button class="btn btn-info text-white fw-bold px-4 py-2 shadow-sm" id="btnOpenFullPageReport">
+                        🖥️ بڑا پیج کھولیں (Open Full Page)
                     </button>
                     <button class="btn btn-primary fw-bold px-4 py-2 shadow-sm" id="btnExportReportExcel">
                         📊 ایکسل ڈاؤنلوڈ (Export Excel)
@@ -705,26 +869,81 @@
 
             </div>
 
+            <!-- Tehsil & District Official BOR Statement Container (English Times New Roman) -->
+            <div id="statementContainer" class="official-report-card p-4 shadow-sm mb-4 d-none" dir="ltr">
+                <div class="text-center pb-2 mb-3 border-bottom border-2 border-dark">
+                    <h4 class="fw-bold text-dark mb-1" id="stmtMainTitle" style="font-family: 'Times New Roman', serif;">STATEMENT REGARDING RECOVERY</h4>
+                    <div class="small fw-semibold text-muted" id="stmtSubTitle" style="font-family: 'Times New Roman', serif;">-</div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle text-center mb-3 border-dark bor-statement-table" id="statementMainTable">
+                        <thead id="statementTableHead"></thead>
+                        <tbody id="statementTableBody"></tbody>
+                        <tfoot id="statementTableFoot"></tfoot>
+                    </table>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-center gap-3 mt-3 no-print" dir="rtl">
+                    <button class="btn btn-success fw-bold px-4 py-2 shadow-sm" id="btnPrintStatement">
+                        🖨️ پرنٹ اسٹیٹمنٹ (1-Page A4 Print)
+                    </button>
+                    <button class="btn btn-info text-white fw-bold px-4 py-2 shadow-sm" id="btnOpenFullPageStatement">
+                        🖥️ بڑا پیج کھولیں (Open Full Page)
+                    </button>
+                    <button class="btn btn-primary fw-bold px-4 py-2 shadow-sm" id="btnExportStatementExcel">
+                        📊 ایکسل ڈاؤنلوڈ (BOR Styled Excel)
+                    </button>
+                </div>
+            </div>
+
         </div>
 
     </div>
 
-</div>
+    <!-- Support & Donate Card (Non-intrusive, Post-Login Only) -->
+    <div id="supportDonateCard" class="card support-donate-card shadow-sm p-3 p-md-4 my-3 no-print">
+        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+            <div style="width: 28px;" class="d-none d-sm-block"></div>
+            <h5 class="fw-bold text-primary mb-0 text-center flex-grow-1 support-urdu-heading" dir="rtl">ویب سائٹ کے اخراجات میں تعاون کریں ❤️</h5>
+            <button type="button" class="btn btn-sm btn-outline-secondary border-0 fw-bold px-2 py-0 support-close-btn" id="btnHideSupportCard" aria-label="Minimize" title="چھپائیں / Minimize" style="font-size: 1.15rem; line-height: 1.2;">×</button>
+        </div>
+        <p class="mb-0 text-body text-center support-urdu-text mx-auto" dir="rtl" style="max-width: 820px;">
+            السلام علیکم! اس ویب سائٹ کی تمام سروسز اور فیچرز آپ کو بالکل مفت (Free) فراہم کیے جا رہے ہیں۔ ویب سائٹ، ڈومین اور سرور کے ماہانہ اخراجات پورے کرنے کے لیے اگر یہ سسٹم آپ کے کام آ رہا ہے، تو آپ اپنی خوشی سے 100 روپے یا جتنا آپ مناسب سمجھیں تعاون (Donate) کر سکتے ہیں۔ آپ کا تھوڑا سا تعاون اس سروس کو ہمیشہ مفت اور بہتر رکھنے میں مددگار ثابت ہوگا۔ جزاک اللہ!
+        </p>
+        <div class="row g-2 justify-content-center align-items-stretch mt-3">
+            <div class="col-12 col-md-4">
+                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                    <div class="text-start" dir="ltr">
+                        <div class="small text-muted fw-bold" style="font-size: 0.72rem;">JazzCash</div>
+                        <div class="fw-bold text-body support-acc-val" id="supportValJazzCash">03075398150</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValJazzCash">📋 Copy</button>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                    <div class="text-start" dir="ltr">
+                        <div class="small text-muted fw-bold" style="font-size: 0.72rem;">Easypaisa</div>
+                        <div class="fw-bold text-body support-acc-val" id="supportValEasypaisa">03415611687</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-success fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValEasypaisa">📋 Copy</button>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                    <div class="text-start" dir="ltr">
+                        <div class="small text-success fw-bold" style="font-size: 0.72rem;">Easypaisa QR Code</div>
+                        <div class="fw-bold text-body support-acc-val" style="font-size: 0.82rem;">Scan &amp; Pay</div>
+                        <div class="small text-muted" style="font-size: 0.72rem;">03415611687</div>
+                    </div>
+                    <img src="assets/easypaisa_qr.svg" alt="Easypaisa QR Code 03415611687" class="support-qr-img flex-shrink-0">
+                </div>
+            </div>
+        </div>
+        <div id="supportCopyToast" class="text-center small fw-bold text-success mt-2 d-none" role="status"></div>
+    </div>
 
-<!-- ================================================================= -->
-<!-- ADSTERRA BOTTOM BANNER PLACEHOLDER (468x60 / Responsive)          -->
-<!-- ================================================================= -->
-<div id="wbBottomBannerAd" class="adsterra-banner-container text-center no-print my-4">
-    <script>
-    atOptions = {
-    'key' : 'be0bf7fc8f59594eb61201da9368ca15',
-    'format' : 'iframe',
-    'height' : 60,
-    'width' : 468,
-    'params' : {}
-    };
-    </script>
-    <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
 </div>
 
 <!-- ================================================================= -->
@@ -780,6 +999,57 @@
             <div class="modal-footer d-flex justify-content-between">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
                 <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedMapping">💾 نام و تبدیلیاں محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- EDIT CREATED PATWAR CIRCLE MODAL (Step A Unassigned Circles)      -->
+<!-- ================================================================= -->
+<div class="modal fade" id="editCreatedCircleModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ پٹوار سرکل میں ترمیم (Edit Patwar Circle)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editCreatedCircleForm">
+                    <input type="hidden" id="editCreatedCircleId">
+                    <div class="mb-3">
+                        <span class="small fw-bold text-muted">قانونگوئی / ریونیو سرکل: </span>
+                        <span id="editCreatedCircleRevDisplay" class="badge bg-primary-subtle text-primary border px-2 py-1 fw-bold">-</span>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">مرکزی موضع منتخب کریں:</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="editCreatedCentralMouza" required></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">پٹوار سرکل کا نام:</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="editCreatedCircleNameInput" required>
+                        </div>
+                    </div>
+                    <div class="mb-2 d-flex flex-wrap justify-content-between align-items-center gap-1">
+                        <label class="form-label small fw-bold mb-0">زیریں موضع جات کا انتخاب کریں:</label>
+                        <div class="d-flex gap-1 align-items-center">
+                            <input type="text" id="editCreatedCircleSearchInput" autocomplete="off" class="form-control form-control-sm" placeholder="🔍 موضع تلاش کریں..." style="max-width: 150px;">
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary py-0" id="btnEditCreatedSelectAll">سب چنیں</button>
+                                <button type="button" class="btn btn-outline-secondary py-0" id="btnEditCreatedDeselectAll">غیر منتخب</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="border rounded p-2 mb-2 bg-light" style="max-height: 240px; overflow-y: auto;" id="editCreatedCircleMouzasChips"></div>
+                    <div class="p-2 bg-primary-subtle rounded d-flex justify-content-between align-items-center">
+                        <span class="small fw-bold">منتخب کردہ موضع جات: <span id="editCreatedCircleSelectedCount" class="badge bg-primary">0</span></span>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-between">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedCreatedCircle">💾 تبدیلیاں محفوظ کریں</button>
             </div>
         </div>
     </div>
@@ -933,10 +1203,11 @@
             <div class="modal-body">
                 <!-- View Switcher & Quick Actions -->
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
-                    <div class="btn-group btn-group-sm" role="group">
+                    <div class="btn-group btn-group-sm flex-wrap" role="group">
                         <button type="button" class="btn btn-success fw-bold px-3" id="btnAitViewCircle">🌐 سرکل وائز (Circle Wise)</button>
                         <button type="button" class="btn btn-outline-success fw-bold px-3" id="btnAitViewMouza">🏘️ موضع وائز (Mouza Wise)</button>
                         <button type="button" class="btn btn-outline-success fw-bold px-3" id="btnAitViewTotal">👥 مکمل فہرست (Total List)</button>
+                        <button type="button" class="btn btn-outline-warning text-dark fw-bold px-3" id="btnAitViewDupes">🔁 ڈبل شناختی کارڈ (Duplicate CNICs) <span class="badge bg-warning text-dark ms-1" id="aitModalDupesCountBadge">0</span></button>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
                         <button type="button" class="btn btn-success btn-sm fw-bold" id="btnAitListManualAdd">➕ مینوئل شامل کریں</button>
@@ -1035,17 +1306,24 @@
                             <label class="form-label small fw-bold">قسم (Type):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonType" value="Crop" placeholder="Crop">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">رقبہ (K-M-F):</label>
                             <input type="text" dir="ltr" class="form-control form-control-sm" id="aitPersonArea" placeholder="131-1-0">
                         </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">قوم (Caste):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonCaste" placeholder="جٹ">
                         </div>
-                        <div class="col-md-4">
-                            <label class="form-label small fw-bold">Remarks:</label>
-                            <input type="text" class="form-control form-control-sm" id="aitPersonRemarks">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">رقم / ڈیمانڈ (Amount):</label>
+                            <input type="number" min="0" step="1" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonAmount" placeholder="0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">اسٹیٹس (Status):</label>
+                            <select class="form-select form-select-sm fw-bold" id="aitPersonStatus">
+                                <option value="UNPAID">❌ بقایا (UNPAID)</option>
+                                <option value="PAID">✅ وصول شدہ (PAID)</option>
+                            </select>
                         </div>
                     </div>
                 </form>
@@ -1056,6 +1334,83 @@
                     <button type="button" class="btn btn-outline-success fw-bold" id="btnSaveAndAddNextAitPerson">➕ محفوظ کر کے اگلا شامل کریں</button>
                     <button type="button" class="btn btn-success px-4 fw-bold" id="btnSaveAitPerson">💾 محفوظ کریں</button>
                 </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- EDIT AIT MOUZA NAME / CIRCLE MODAL                                -->
+<!-- ================================================================= -->
+<div class="modal fade" id="editAitMouzaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ موضع / قانون گوئی میں ترمیم (Edit AIT Mouza)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editAitMouzaForm">
+                    <input type="hidden" id="editAitMouzaOrigCircle">
+                    <input type="hidden" id="editAitMouzaOrigMouza">
+                    <div class="mb-2 small text-muted" id="editAitMouzaCountNote"></div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold">قانون گوئی / سرکل منتخب کریں یا تبدیل کریں (Circle):</label>
+                        <select class="form-select form-select-sm fw-bold border-primary mb-1" id="editAitMouzaCircleSelect">
+                            <option value="">-- موجودہ سرکل منتخب کریں --</option>
+                        </select>
+                        <input type="text" class="form-control form-control-sm fw-bold" id="editAitMouzaNewCircle" list="dlAitCircles" required>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">نام موضع (Mouza):</label>
+                        <input type="text" class="form-control form-control-sm fw-bold" id="editAitMouzaNewName" list="dlAitMouzas" required>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer d-flex justify-content-between">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-primary px-4 fw-bold" id="btnSaveEditedAitMouza">💾 محفوظ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- MOVE / SEND AIT MOUZA TO ANOTHER CIRCLE MODAL                     -->
+<!-- ================================================================= -->
+<div class="modal fade no-print" id="moveAitMouzaModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title fw-bold">📤 موضع دوسرے سرکل میں بھیجیں (Send Mouza)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="moveAitMouzaOrigCircle">
+                <input type="hidden" id="moveAitMouzaOrigMouza">
+                <div class="p-2 mb-3 bg-light rounded border small">
+                    <div class="mb-1"><strong>موضع (Mouza):</strong> <span class="text-dark fw-bold fs-6" id="moveAitMouzaNameLabel">-</span></div>
+                    <div class="mb-1"><strong>موجودہ سرکل:</strong> <span class="text-primary fw-bold" id="moveAitMouzaFromCircleLabel">-</span></div>
+                    <div><strong>کل افراد:</strong> <span class="badge bg-info text-dark fw-bold" id="moveAitMouzaCountLabel">0</span></div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-bold text-dark">کس سرکل میں بھیجنا ہے؟ (مطلوبہ سرکل منتخب کریں):</label>
+                    <select class="form-select form-select-sm fw-bold border-success" id="moveAitMouzaTargetCircleSelect">
+                        <option value="">-- سرکل منتخب کریں --</option>
+                    </select>
+                    <div class="small fw-bold text-success mt-1 d-none" id="moveAitMouzaAutoHint"></div>
+                    <div class="form-text small text-muted">یہاں صرف موجودہ سرکلز دکھائے جا رہے ہیں تاکہ نیا الگ سرکل نہ بنے اور موضع براہِ راست اسی سرکل میں شامل ہو جائے۔</div>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="moveAitMouzaAutoResolveCheck" checked>
+                    <label class="form-check-label small fw-bold" for="moveAitMouzaAutoResolveCheck">
+                        نئے سرکل کی ماسٹر ڈائریکٹری سے خودکار میچنگ بھی اپڈیٹ کریں
+                    </label>
+                </div>
+            </div>
+            <div class="modal-footer d-flex justify-content-between">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">کینسل</button>
+                <button type="button" class="btn btn-success px-4 fw-bold" id="btnConfirmMoveAitMouza">📤 منتخب سرکل میں بھیجیں</button>
             </div>
         </div>
     </div>
@@ -1083,12 +1438,22 @@
                     </div>
                 </div>
                 <div class="row g-2 align-items-center mb-2">
-                    <div class="col-md-8">
+                    <div class="col-md-5">
                         <div class="d-flex flex-wrap gap-1" id="aitReportPersonsMouzaTabs"></div>
+                    </div>
+                    <div class="col-md-3">
+                        <select class="form-select form-select-sm fw-bold border-success" id="aitReportPersonsStatusFilter">
+                            <option value="all">اسٹیٹس: تمام (All)</option>
+                            <option value="PAID">✅ وصول شدہ (PAID)</option>
+                            <option value="UNPAID">❌ بقایا (UNPAID)</option>
+                        </select>
                     </div>
                     <div class="col-md-4">
                         <input type="text" class="form-control form-control-sm" id="aitReportPersonsSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC یا قوم تلاش کریں...">
                     </div>
+                </div>
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-2 py-1 mb-2 bg-light rounded border small fw-bold" id="aitReportPersonsSummaryStrip">
+                    <span id="aitReportPersonsSummaryText">-</span>
                 </div>
                 <div id="aitReportPersonsModalBody"></div>
             </div>
@@ -1099,15 +1464,264 @@
     </div>
 </div>
 
+<!-- ================================================================= -->
+<!-- AIT MOUZA MATCH & SPELLING REPAIR MODAL (From Master Directory)   -->
+<!-- ================================================================= -->
+<div class="modal fade no-print" id="aitMouzaMatchModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h5 class="modal-title fw-bold mb-0">🔗 موضع میچنگ و درستی (ماسٹر ڈائریکٹری سے)</h5>
+                    <span class="badge bg-light text-primary fw-bold" id="aitMouzaMatchSummaryBadge">0 گروپس</span>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info py-2 small mb-2">
+                    یہ ٹول منتخب <strong>1. قانونگوئی / ریونیو سرکل</strong> اور <strong>📋 موضع جات کی فہرست (Master Directory)</strong> کے اصل ناموں سے AIT فہرست کے موضع جات کا موازنہ کر کے چھوٹی موٹی املا یا اسپیس کی غلطیاں (جیسے <em>بیٹ رنوجہ ← بیٹ رنونجہ</em> یا <em>احسانپور مستقل ← احسان پور مستقل</em>) درست اور میچ کرتا ہے۔
+                </div>
+
+                <div class="row g-2 align-items-end mb-2 p-2 bg-light rounded border">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold mb-1">1. ماسٹر قانونگوئی / ریونیو سرکل (میچ کے لیے):</label>
+                        <select class="form-select form-select-sm fw-bold border-primary" id="aitMatchCircleSelect">
+                            <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold mb-1">2. AIT فہرست کا سرکل فلٹر:</label>
+                        <select class="form-select form-select-sm fw-bold border-info" id="aitMatchSourceCircleFilter">
+                            <option value="auto">خودکار: صرف منتخب سرکل سے میچ ہونے والے</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4 d-flex flex-column gap-1">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" id="aitMatchIncludeUnspecified">
+                            <label class="form-check-label small fw-bold" for="aitMatchIncludeUnspecified">
+                                غیر متعین سرکل کے موضع جات بھی شامل کریں
+                            </label>
+                        </div>
+                        <div class="d-flex align-items-center justify-content-between gap-2">
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" id="aitMatchOnlyPending">
+                                <label class="form-check-label small fw-bold" for="aitMatchOnlyPending">
+                                    صرف تصحیح طلب / غیر میچ دکھائیں
+                                </label>
+                            </div>
+                            <button type="button" class="btn btn-outline-primary btn-sm fw-bold text-nowrap" id="btnRefreshAitMouzaSuggestions">
+                                🔄 آٹو میچ اسکین
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-2 align-items-end mb-2 p-2 bg-warning-subtle rounded border border-warning">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold mb-1 text-dark">📤 موضع دوسرے سرکل میں بھیجیں (منتخب سرکل چنیں):</label>
+                        <select class="form-select form-select-sm fw-bold border-warning" id="aitMatchMoveToCircleSelect">
+                            <option value="">-- سرکل منتخب کریں --</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="form-check mt-2">
+                            <input class="form-check-input" type="checkbox" id="aitMatchApplyCircleMove">
+                            <label class="form-check-label small fw-bold text-dark" for="aitMatchApplyCircleMove">
+                                موضع محفوظ کرتے وقت بھی منتخب سرکل میں بھیجیں
+                            </label>
+                        </div>
+                    </div>
+                    <div class="col-md-3 text-end">
+                        <button type="button" class="btn btn-warning btn-sm w-100 fw-bold text-dark border-dark-subtle" id="btnApplyAitCircleMoveOnly">
+                            📤 منتخب موضع اس سرکل میں بھیجیں
+                        </button>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-2 mb-2 bg-white rounded border small fw-bold" id="aitMouzaMatchStatsBar">
+                    <span id="aitMouzaMatchStatsText">-</span>
+                    <div class="btn-group btn-group-sm">
+                        <button type="button" class="btn btn-outline-success fw-bold py-0" id="btnAitMatchSelectAllReady">☑️ تمام منتخب کریں</button>
+                        <button type="button" class="btn btn-outline-secondary fw-bold py-0" id="btnAitMatchDeselectAll">☐ سب ہٹائیں</button>
+                    </div>
+                </div>
+
+                <div id="aitMouzaMatchTableContainer"></div>
+            </div>
+            <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
+                <span class="small fw-bold text-muted" id="aitMouzaMatchSelectedCountText">تبدیلی کے لیے منتخب: 0</span>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                    <button type="button" class="btn btn-warning px-3 fw-bold text-dark border-dark-subtle" id="btnFooterMoveAitMouza">
+                        📤 منتخب دوسرے سرکل میں بھیجیں
+                    </button>
+                    <button type="button" class="btn btn-success px-4 fw-bold" id="btnApplyAitMouzaMatches">
+                        ✅ منتخب موضع جات درست اور محفوظ کریں
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Dedicated Printable Container for Persons Lists Only -->
 <div id="aitPersonsPrintSheet"></div>
+
+<!-- ================================================================= -->
+<!-- BULK EDIT DISTRICT / TEHSIL / REVENUE CIRCLE MODAL                -->
+<!-- ================================================================= -->
+<div class="modal fade" id="bulkEditHierarchyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">✏️ ضلع اور تحصیل کا نام ایک ساتھ تبدیل کریں</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info py-2 small mb-3">
+                    موجودہ ضلع یا تحصیل منتخب کریں اور نیا انگریزی / اردو نام درج کریں — منتخب ضلع یا تحصیل کے تمام موضع جات میں صرف ضلع / تحصیل کا نام تبدیل ہو گا، باقی تمام ڈیٹا (موضع، سرکل، پٹوار سرکل، AIT اور وصولی) مکمل محفوظ رہے گا۔
+                </div>
+                <form id="bulkEditHierarchyForm">
+                    <div class="row g-2 mb-3 p-2 bg-light rounded border">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">موجودہ ضلع (Filter District):</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="bulkOrigDistrict"></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">موجودہ تحصیل (Filter Tehsil):</label>
+                            <select class="form-select form-select-sm fw-bold border-primary" id="bulkOrigTehsil"></select>
+                        </div>
+                        <div class="col-12">
+                            <span class="badge bg-primary" id="bulkMatchedMouzasCountBadge">متاثر ہونے والے ریکارڈز: 0</span>
+                        </div>
+                    </div>
+
+                    <div class="row g-2">
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا نام ضلع (District English - خالی چھوڑیں اگر نہ بدلنا ہو):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="bulkNewDistrict" placeholder="e.g. Muzaffargarh / Kot Addu">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا اردو نام ضلع (District Urdu):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="bulkNewDistrictUrdu" placeholder="مثال: مظفر گڑھ / کوٹ ادو">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا نام تحصیل (Tehsil English - خالی چھوڑیں اگر نہ بدلنا ہو):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="bulkNewTehsil" placeholder="e.g. Kot Addu">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">نیا اردو نام تحصیل (Tehsil Urdu):</label>
+                            <input type="text" class="form-control form-control-sm fw-bold" id="bulkNewTehsilUrdu" placeholder="مثال: کوٹ ادو">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+                <button type="button" class="btn btn-primary fw-bold px-4" id="btnApplyBulkHierarchyEdit">💾 تمام منتخب ریکارڈز اپڈیٹ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- DAILY RECOVERY LEDGER & PREVIOUS BASELINE MODAL                   -->
+<!-- ================================================================= -->
+<div class="modal fade" id="dailyLedgerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title fw-bold">📅 روزانہ وصولی لیجر و سابقہ وصولی (Daily Recovery Ledger)</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info py-2 small mb-3">
+                    جب بھی آپ روزانہ ایکسل اپڈیٹ کرتے ہیں یا اسٹیٹس Paid کرتے ہیں تو وصولی کی رقم خودکار آج کی تاریخ میں درج ہو جاتی ہے۔ یہاں سے آپ کسی بھی تاریخ کی وصولی شامل یا درست کر سکتے ہیں۔
+                </div>
+                <div class="row g-2 align-items-end mb-3 p-2 bg-light rounded border">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">ریونیو سرکل:</label>
+                        <select class="form-select form-select-sm fw-bold" id="ledgerCircleSelect"></select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">تاریخ (Date):</label>
+                        <input type="date" class="form-control form-control-sm fw-bold" id="ledgerEntryDate">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">وصولی رقم (Amount):</label>
+                        <input type="number" min="0" step="1" dir="ltr" class="form-control form-control-sm fw-bold" id="ledgerEntryAmount" placeholder="0">
+                    </div>
+                    <div class="col-md-2">
+                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold" id="btnSaveLedgerEntry">💾 محفوظ</button>
+                    </div>
+                </div>
+                <div id="dailyLedgerTableContainer" class="table-responsive"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">بند کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
+<!-- ASSIGN / ADD MISSING AIT PAID CHALLAN MODAL                       -->
+<!-- ================================================================= -->
+<div class="modal fade" id="aitAssignMissingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <h5 class="modal-title fw-bold">➕ گمشدہ چالان شامل کریں / سرکل لگائیں</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-light border py-2 px-3 small mb-3">
+                    <div class="row g-1">
+                        <div class="col-6"><strong>CNIC:</strong> <span id="aitAssignCnicDisplay" dir="ltr" class="fw-bold text-primary">-</span></div>
+                        <div class="col-6"><strong>PSID:</strong> <span id="aitAssignPsidDisplay" dir="ltr" class="fw-bold text-dark">-</span></div>
+                        <div class="col-6"><strong>ٹیکس سال:</strong> <span id="aitAssignYearDisplay" class="fw-bold">-</span></div>
+                        <div class="col-6"><strong>اسٹیٹس:</strong> <span class="badge bg-success">PAID</span></div>
+                    </div>
+                </div>
+                <input type="hidden" id="aitAssignMissingIndex" value="-1">
+                <div class="row g-2 mb-2">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold mb-1">نام (Name):</label>
+                        <input type="text" class="form-control form-control-sm fw-bold" id="aitAssignNameInput">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold mb-1">ولدیت (Father Name):</label>
+                        <input type="text" class="form-control form-control-sm fw-bold" id="aitAssignFatherInput">
+                    </div>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold mb-1">رقم (Amount):</label>
+                    <input type="number" min="0" step="1" dir="ltr" class="form-control form-control-sm fw-bold" id="aitAssignAmountInput">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold mb-1">قانون گوئی / ریونیو سرکل (Revenue Circle) منتخب کریں:</label>
+                    <select class="form-select form-select-sm fw-bold" id="aitAssignCircleSelect"></select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label small fw-bold mb-1">موضع (Mouza / Village) منتخب کریں:</label>
+                    <select class="form-select form-select-sm fw-bold" id="aitAssignMouzaSelect"></select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">منسوخ</button>
+                <button type="button" class="btn btn-success btn-sm fw-bold px-3" id="btnSaveMissingAitAssign">💾 شامل کریں اور رپورٹ اپڈیٹ کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <!-- Essential External Libraries (CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=7.8"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=9.3"></script>
 
 </body>
 </html>

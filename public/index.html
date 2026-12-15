@@ -15,11 +15,37 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=6.0">
+    <link rel="stylesheet" href="css/style.css?v=7.2">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
+            var d = new Date();
+            var todayKey = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
             var isLoggedIn = localStorage.getItem('abiana_logged_in') === 'true';
+            var loginDate = localStorage.getItem('abiana_login_date');
+            var lastActivityTs = Number(localStorage.getItem('abiana_last_activity_ts') || '0');
+            var INACTIVITY_LIMIT_MS = 60 * 60 * 1000;
+            if (isLoggedIn && loginDate && loginDate !== todayKey) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
+                localStorage.setItem('abiana_daily_signout_notice', '1');
+                isLoggedIn = false;
+            } else if (isLoggedIn && lastActivityTs > 0 && (Date.now() - lastActivityTs) >= INACTIVITY_LIMIT_MS) {
+                localStorage.removeItem('abiana_logged_in');
+                localStorage.removeItem('abiana_user_email');
+                localStorage.removeItem('abiana_user_role');
+                localStorage.removeItem('abiana_user_uid');
+                localStorage.removeItem('abiana_login_date');
+                localStorage.removeItem('abiana_last_activity_ts');
+                localStorage.setItem('abiana_inactivity_signout_notice', '1');
+                isLoggedIn = false;
+            } else if (isLoggedIn && (!lastActivityTs || lastActivityTs <= 0)) {
+                localStorage.setItem('abiana_last_activity_ts', String(Date.now()));
+            }
             var role = localStorage.getItem('abiana_user_role') || 'patwari';
             if (isLoggedIn && role === 'wasil_baki') {
                 window.location.replace('wasil_baki.html');
@@ -60,6 +86,7 @@
 
             <div class="d-flex align-items-center flex-wrap gap-2 mt-2 mt-lg-0">
                 <span id="userRoleBadge" class="badge bg-success fw-bold d-none px-2 py-1">🌾 پٹواری</span>
+                <button type="button" class="btn btn-sm fw-bold px-2 py-1 rounded btn-support-nav" id="btnNavbarSupport" title="ویب سائٹ کے اخراجات میں تعاون کریں">☕ Support Website</button>
                 <button class="btn-theme-toggle" id="themeToggleBtn" title="Toggle Dark/Light Mode">🌙</button>
                 <span id="cloudSyncStatus" class="cloud-status-badge">
                     <span class="status-dot"></span> Cloud Ready
@@ -70,23 +97,6 @@
         </div>
     </div>
 </nav>
-
-<!-- ================================================================= -->
-<!-- ADSTERRA TOP BANNER PLACEHOLDER (728x90 Leaderboard / Responsive) -->
-<!-- Instructions: Paste your Adsterra banner script code between the comment tags below -->
-<div id="topBannerAd" class="adsterra-banner-container text-center no-print my-2">
-    <script>
-    atOptions = {
-    'key' : '0da56c416a72d6f571477ffdef839e15',
-    'format' : 'iframe',
-    'height' : 90,
-    'width' : 728,
-    'params' : {}
-    };
-    </script>
-    <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
-</div>
-<!-- ================================================================= -->
 
 <!-- ================================================================= -->
 <!-- 1. AUTHENTICATION SECTION (Displayed ONLY when logged out) -->
@@ -154,19 +164,6 @@
                 </small>
             </div>
         </div>
-    </div>
-
-    <div class="adsterra-banner-container text-center no-print mt-2" style="max-width: 100%; overflow-x: auto;">
-        <script>
-        atOptions = {
-        'key' : 'be0bf7fc8f59594eb61201da9368ca15',
-        'format' : 'iframe',
-        'height' : 60,
-        'width' : 468,
-        'params' : {}
-        };
-        </script>
-        <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
     </div>
 </div>
 
@@ -238,22 +235,56 @@
 
                 <!-- Live Dashboard Card -->
                 <div class="card stat-card p-3 mb-3">
-                    <div class="fw-bold border-bottom mb-3 pb-2 text-primary d-flex justify-content-between align-items-center">
+                    <div class="fw-bold border-bottom mb-2 pb-2 text-primary d-flex justify-content-between align-items-center">
                         <span>LIVE DASHBOARD</span>
                         <span class="badge bg-success-subtle text-success border">Cloud Online</span>
                     </div>
-                    <div class="row g-3">
+                    <div class="row g-2">
                         <div class="col-6">
-                            <div class="stat-label">Total Bills</div>
-                            <div id="statTotal" class="stat-value">0</div>
+                            <div id="btnFilterAllExtractor" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="تمام ریکارڈز دکھائیں / Show All Bills">
+                                <div class="stat-label" id="statTotalLabel">Total Bills</div>
+                                <div id="statTotal" class="stat-value">0</div>
+                            </div>
                         </div>
                         <div class="col-6">
-                            <div class="stat-label text-danger">Duplicates</div>
-                            <div id="statDupes" class="stat-value stat-dupe">0</div>
+                            <div id="btnFilterDupes" class="stat-dupe-btn rounded p-1" role="button" tabindex="0" title="ڈپلیکیٹ کھاتہ دار فلٹر کریں (نام، ولدیت اور قوم یکساں) / Click to filter duplicate people">
+                                <div class="stat-label text-danger d-flex align-items-center justify-content-between gap-1">
+                                    <span id="statDupesLabel">Duplicates</span>
+                                    <span id="statDupesFilterHint" class="badge bg-danger-subtle text-danger border border-danger-subtle d-none" style="font-size: 0.65rem;">فلٹر</span>
+                                </div>
+                                <div class="d-flex align-items-baseline gap-2">
+                                    <div id="statDupes" class="stat-value stat-dupe">0</div>
+                                    <small id="statDupesSub" class="text-muted fw-semibold d-none" style="font-size: 0.72rem;"></small>
+                                </div>
+                            </div>
                         </div>
-                        <div class="col-12 mt-2 border-top pt-2">
-                            <div class="stat-label text-primary">Total Collection (Within)</div>
+                        <div class="col-4 border-top pt-2">
+                            <div id="btnFilterPaidExtractor" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="صرف ادا شدہ بلز دیکھیں / Filter Paid Bills">
+                                <div class="stat-label text-success" id="statPaidLabel">Paid</div>
+                                <div id="statPaid" class="stat-value text-success fs-5">0</div>
+                            </div>
+                        </div>
+                        <div class="col-4 border-top pt-2">
+                            <div id="btnFilterUnpaidExtractor" class="stat-filter-btn rounded p-1" role="button" tabindex="0" title="صرف غیر ادا شدہ بلز دیکھیں / Filter Unpaid Bills">
+                                <div class="stat-label text-danger" id="statUnpaidLabel">Unpaid</div>
+                                <div id="statUnpaid" class="stat-value text-danger fs-5">0</div>
+                            </div>
+                        </div>
+                        <div class="col-4 border-top pt-2">
+                            <div class="p-1">
+                                <div class="stat-label text-primary" id="statRecoveryLabel">Recovery %</div>
+                                <div id="statRecovery" class="stat-value text-primary fs-5">0%</div>
+                            </div>
+                        </div>
+                        <div class="col-12 mt-1 border-top pt-2">
+                            <div class="stat-label text-primary" id="statTotalAmountLabel">Total Collection (Within)</div>
                             <div id="statTotalAmount" class="stat-value stat-amount">PKR 0</div>
+                            <div id="statAmountBreakdown" class="small text-muted fw-semibold d-none" style="font-size: 0.75rem;"></div>
+                        </div>
+                        <div class="col-12 mt-1 border-top pt-2">
+                            <div class="stat-label text-success" id="statTotalAreaLabel">کل رقبہ (Total Area)</div>
+                            <div id="statTotalArea" class="stat-value text-success fs-5">0 کنال، 0 مرلہ</div>
+                            <div id="statTotalAcres" class="stat-acres-line fw-bold small mt-1">0 ایکڑ، 0 کنال، 0 مرلہ (0 ایکڑ)</div>
                         </div>
                     </div>
                 </div>
@@ -301,25 +332,12 @@
                             <input class="form-check-input m-0" type="checkbox" id="topToggleAreaCol" style="cursor: pointer;">
                             <label class="form-check-label fw-bold small mb-0 text-dark" for="topToggleAreaCol" id="topToggleAreaLabel" style="cursor: pointer;">رقبہ</label>
                         </div>
+                        <div class="form-check form-check-inline m-0 d-flex align-items-center gap-1 border border-secondary-subtle rounded px-2 py-1 bg-light shadow-sm" title="قوم کالم دکھائیں یا چھپائیں / Show or Hide Qaum Column">
+                            <input class="form-check-input m-0" type="checkbox" id="topToggleQaumCol" style="cursor: pointer;">
+                            <label class="form-check-label fw-bold small mb-0 text-dark" for="topToggleQaumCol" id="topToggleQaumLabel" style="cursor: pointer;">قوم</label>
+                        </div>
                     </div>
                 </div>
-
-                <!-- ================================================================= -->
-                <!-- ADSTERRA IN-CONTENT BANNER PLACEHOLDER (728x90 or 468x60) -->
-                <!-- Instructions: Paste your Adsterra responsive horizontal ad snippet below -->
-                <div class="adsterra-banner-container text-center no-print px-3 pt-2">
-                    <script>
-                    atOptions = {
-                    'key' : 'be0bf7fc8f59594eb61201da9368ca15',
-                    'format' : 'iframe',
-                    'height' : 60,
-                    'width' : 468,
-                    'params' : {}
-                    };
-                    </script>
-                    <script data-cfasync="false" src="https://bauval.org/22/be0bf7fc8f59594eb61201da9368ca15"></script>
-                </div>
-                <!-- ================================================================= -->
 
                 <div class="card-body p-0">
                     <div id="reportHeader" class="d-none p-4 text-center">
@@ -329,20 +347,31 @@
                         <hr>
                     </div>
 
+                    <div id="extractorDupesFilterBanner" class="alert alert-danger py-2 px-3 m-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
+                        <span class="small fw-bold" id="extractorDupesFilterText">🔁 ڈپلیکیٹ کھاتہ دار دکھائے جا رہے ہیں (ایک جیسے نام، ولدیت اور قوم)</span>
+                        <button type="button" class="btn btn-sm btn-outline-danger fw-bold" id="btnClearExtractorDupesFilter">تمام ریکارڈز دکھائیں (Show All)</button>
+                    </div>
+
+                    <div id="extractorStatusFilterBanner" class="alert alert-info py-2 px-3 m-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
+                        <span class="small fw-bold" id="extractorStatusFilterText"></span>
+                        <button type="button" class="btn btn-sm btn-outline-dark fw-bold" id="btnClearExtractorStatusFilter">تمام ریکارڈز دکھائیں (Show All)</button>
+                    </div>
+
                     <div id="extractorTableWrapper" class="table-wrapper">
                         <table class="table table-hover table-sm mb-0 patwari-compact-table" id="mainTable">
                             <thead>
                                 <tr id="tableHeadRow">
                                     <th style="width: 4%;">SR</th>
                                     <th class="sortable" data-col="name" style="width: 12%;">Consumer Name</th>
-                                    <th class="sortable" data-col="father" style="width: 13%;">Father Name</th>
-                                    <th class="sortable" data-col="psid" style="width: 16%;">PSID Number</th>
-                                    <th class="sortable" data-col="khata" style="width: 7%;">Khata No</th>
-                                    <th class="sortable" data-col="amount" style="width: 9%;">Within Due</th>
-                                    <th class="sortable" data-col="late" style="width: 9%;">After Due</th>
-                                    <th class="sortable hidden-col" data-col="area" style="width: 10%;">Area</th>
-                                    <th class="no-print" style="width: 10%;">Action</th>
-                                    <th class="no-print" style="width: 10%;">View Bill</th>
+                                    <th class="sortable" data-col="father" style="width: 12%;">Father Name</th>
+                                    <th class="sortable hidden-col col-qaum" data-col="qaum" style="width: 8%;">Qaum</th>
+                                    <th class="sortable col-psid" data-col="psid" style="width: 15%;">PSID Number</th>
+                                    <th class="sortable col-khata" data-col="khata" style="width: 7%;">Khata No</th>
+                                    <th class="sortable col-within" data-col="amount" style="width: 8%;">Within Due</th>
+                                    <th class="sortable col-after" data-col="late" style="width: 8%;">After Due</th>
+                                    <th class="sortable hidden-col col-area" data-col="area" style="width: 9%;">Area</th>
+                                    <th class="no-print" style="width: 9%;">Action</th>
+                                    <th class="no-print" style="width: 8%;">View Bill</th>
                                 </tr>
                             </thead>
                             <tbody id="tableBody"></tbody>
@@ -351,18 +380,47 @@
                 </div>
             </div>
 
-            <!-- Bottom Banner Ad (728x90) -->
-            <div class="adsterra-banner-container text-center no-print my-3" style="max-width: 100%; overflow-x: auto;">
-                <script>
-                atOptions = {
-                'key' : '0da56c416a72d6f571477ffdef839e15',
-                'format' : 'iframe',
-                'height' : 90,
-                'width' : 728,
-                'params' : {}
-                };
-                </script>
-                <script data-cfasync="false" src="https://bauval.org/22/0da56c416a72d6f571477ffdef839e15"></script>
+            <!-- Support & Donate Card -->
+            <div id="supportDonateCard" class="card support-donate-card shadow-sm p-3 p-md-4 my-3 no-print">
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                    <div style="width: 28px;" class="d-none d-sm-block"></div>
+                    <h5 class="fw-bold text-primary mb-0 text-center flex-grow-1 support-urdu-heading" dir="rtl">ویب سائٹ کے اخراجات میں تعاون کریں ❤️</h5>
+                    <button type="button" class="btn btn-sm btn-outline-secondary border-0 fw-bold px-2 py-0 support-close-btn" id="btnHideSupportCard" aria-label="Minimize" title="چھپائیں / Minimize" style="font-size: 1.15rem; line-height: 1.2;">×</button>
+                </div>
+                <p class="mb-0 text-body text-center support-urdu-text mx-auto" dir="rtl" style="max-width: 820px;">
+                    السلام علیکم! اس ویب سائٹ کی تمام سروسز اور فیچرز آپ کو بالکل مفت (Free) فراہم کیے جا رہے ہیں۔ ویب سائٹ، ڈومین اور سرور کے ماہانہ اخراجات پورے کرنے کے لیے اگر یہ سسٹم آپ کے کام آ رہا ہے، تو آپ اپنی خوشی سے 100 روپے یا جتنا آپ مناسب سمجھیں تعاون (Donate) کر سکتے ہیں۔ آپ کا تھوڑا سا تعاون اس سروس کو ہمیشہ مفت اور بہتر رکھنے میں مددگار ثابت ہوگا۔ جزاک اللہ!
+                </p>
+                <div class="row g-2 justify-content-center align-items-stretch mt-3">
+                    <div class="col-12 col-md-4">
+                        <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                            <div class="text-start" dir="ltr">
+                                <div class="small text-muted fw-bold" style="font-size: 0.72rem;">JazzCash</div>
+                                <div class="fw-bold text-body support-acc-val" id="supportValJazzCash">03075398150</div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValJazzCash">📋 Copy</button>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                            <div class="text-start" dir="ltr">
+                                <div class="small text-muted fw-bold" style="font-size: 0.72rem;">Easypaisa</div>
+                                <div class="fw-bold text-body support-acc-val" id="supportValEasypaisa">03415611687</div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-success fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValEasypaisa">📋 Copy</button>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                            <div class="text-start" dir="ltr">
+                                <div class="small text-success fw-bold" style="font-size: 0.72rem;">Easypaisa QR Code</div>
+                                <div class="fw-bold text-body support-acc-val" style="font-size: 0.82rem;">Scan &amp; Pay</div>
+                                <div class="small text-muted" style="font-size: 0.72rem;">03415611687</div>
+                            </div>
+                            <img src="assets/easypaisa_qr.svg" alt="Easypaisa QR Code 03415611687" class="support-qr-img flex-shrink-0">
+                        </div>
+                    </div>
+                </div>
+                <div id="supportCopyToast" class="text-center small fw-bold text-success mt-2 d-none" role="status"></div>
             </div>
 
             <!-- Footer -->
@@ -420,8 +478,8 @@
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
 <!-- Abiana Pro Application Scripts -->
-<script src="js/extractor.js?v=6.2"></script>
-<script type="module" src="js/app.js?v=6.4"></script>
+<script src="js/extractor.js?v=6.3"></script>
+<script type="module" src="js/app.js?v=7.2"></script>
 
 </body>
 </html>
