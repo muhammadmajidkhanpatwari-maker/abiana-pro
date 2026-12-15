@@ -523,63 +523,81 @@
         <!-- ============================================================= -->
         <div class="tab-pane fade" id="pane-recovery-reports" role="tabpanel">
             
-            <!-- AIT Mode Only: Mouza-wise Taxpayers Excel Upload & Manual Add Card -->
-            <div class="card p-2 px-3 shadow-sm mb-2 border-success no-print d-none" id="aitTaxpayerUploadCard">
-                <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
-                    <div>
-                        <h6 class="fw-bold text-success mb-0">👥 اے آئی ٹی (AIT) افراد و موضع وائز ٹیکس ڈیٹا اپلوڈ / اندراج</h6>
-                        <small id="aitUploadHintText" class="text-muted">ایکسل شیٹ (Name, Father Name, CNIC, Type, موضع، قانون گوئی، رقبہ، قوم) اپلوڈ کریں یا مینوئل شامل کریں</small>
+            <!-- AIT Mode Only: Sleek Compact Header & Controls Bar -->
+            <div class="card py-2 px-3 shadow-sm mb-2 border-success no-print d-none" id="aitCompactControlsBar">
+                <input type="file" id="aitTaxpayerExcelInput" class="d-none" multiple accept=".xlsx, .xls, .csv">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <span class="fw-bold text-success small">🏛️ اے آئی ٹی (AIT) ریکوری</span>
+                        <span class="badge bg-success-subtle text-success border border-success px-2 py-1 fw-bold" id="aitCompactStatsPill" dir="rtl">کل افراد: 0 | PAID: 0 | UNPAID: 0</span>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <span class="badge bg-success-subtle text-success border border-success px-2 py-1 fw-bold" id="aitTaxpayersStatsBadge">کل افراد: 0 | موضع جات: 0</span>
-                        <button type="button" class="btn btn-warning text-dark btn-sm fw-bold py-1 shadow-sm" id="btnCleanAitDuplicatesTop" title="ڈبل PSID اور ڈبل (CNIC + رقم + موضع) انٹریاں صاف کر کے درست ڈیمانڈ اور وصولی بحال کریں">🧹 ڈبل انٹریاں صاف کریں (Remove 2x Duplicates)</button>
-                        <button type="button" class="btn btn-outline-danger btn-sm fw-bold py-1" id="btnClearAitTaxpayers">🗑️ لسٹ صاف کریں</button>
-                    </div>
-                </div>
-                <div class="row g-2 align-items-end">
-                    <div class="col-md-5 d-none" id="aitTaxpayerUploadInputCol">
-                        <label id="aitUploadFileLabel" class="form-label small fw-bold mb-1">📥 AIT افراد کی ایکسل فائل منتخب کریں:</label>
-                        <input type="file" id="aitTaxpayerExcelInput" class="form-control form-control-sm border-success" multiple accept=".xlsx, .xls, .csv">
-                    </div>
-                    <div class="col-md-6" id="aitTaxpayerUploadBtnCol">
-                        <button type="button" class="btn btn-success btn-sm w-100 fw-bold py-2" id="btnUploadAitTaxpayers">
-                            ⚡ AIT ایکسل اپلوڈ کریں
+                        <button type="button" class="btn btn-success btn-sm fw-bold px-3 shadow-sm" id="btnOpenAitTaxpayersList">
+                            📋 فہرست دیکھیں <span class="badge bg-light text-success ms-1" id="aitSeeListCountBadge">0</span>
                         </button>
-                    </div>
-                    <div class="col-md-6" id="aitTaxpayerAddManualBtnCol">
-                        <button type="button" class="btn btn-outline-success btn-sm w-100 fw-bold py-2" id="btnOpenAddAitPerson">
-                            ➕ مینوئل بندہ شامل کریں (Add Manual)
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3 shadow-sm" id="btnOpenAitMouzaMatch" title="قانونگوئی / ریونیو سرکل اور ماسٹر ڈائریکٹری سے AIT موضع جات کے نام درست اور میچ کریں">
+                            🔗 موضع میچ
                         </button>
+                        <div class="dropdown">
+                            <button class="btn btn-outline-secondary btn-sm fw-bold px-3 dropdown-toggle shadow-sm" type="button" id="aitToolsDropdownBtn" data-bs-toggle="dropdown" aria-expanded="false">
+                                ⚙️ ٹولز (Tools)
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end shadow-sm small" aria-labelledby="aitToolsDropdownBtn">
+                                <li>
+                                    <button type="button" class="dropdown-item fw-bold py-2" id="btnUploadAitTaxpayers">
+                                        📥 AIT ماسٹر ایکسل اپلوڈ (Upload Master Excel)
+                                    </button>
+                                </li>
+                                <li>
+                                    <button type="button" class="dropdown-item fw-bold py-2" id="btnOpenAddAitPerson">
+                                        ➕ مینوئل بندہ شامل کریں (Add Taxpayer)
+                                    </button>
+                                </li>
+                                <li>
+                                    <button type="button" class="dropdown-item fw-bold py-2" id="btnCleanAitDuplicatesTop">
+                                        🧹 ڈبل ریکارڈز صاف کریں (Clean Duplicates)
+                                    </button>
+                                </li>
+                                <li>
+                                    <button type="button" class="dropdown-item fw-bold py-2" id="btnRefreshAitRecon">
+                                        🔄 موضع میچنگ ری چیک کریں (Recheck Mouza Match)
+                                    </button>
+                                </li>
+                                <li>
+                                    <button type="button" class="dropdown-item fw-bold py-2" id="btnToolOpenDailyLedger">
+                                        📅 روزانہ لیجر (Daily Ledger)
+                                    </button>
+                                </li>
+                                <li><hr class="dropdown-divider my-1"></li>
+                                <li>
+                                    <button type="button" class="dropdown-item fw-bold text-danger py-2" id="btnClearAitTaxpayers">
+                                        🗑️ AIT لسٹ صاف کریں (Clear List)
+                                    </button>
+                                </li>
+                            </ul>
+                        </div>
                     </div>
                 </div>
             </div>
 
             <!-- Report Controls Card -->
             <div class="card p-3 shadow-sm mb-3 border-info no-print" id="reportGeneratorCard">
-                <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2">
+                <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-2 border-bottom gap-2" id="wbReportGenHeaderRow">
                     <div>
                         <h5 id="wbReportGeneratorTitle" class="fw-bold text-dark mb-0">📑 خودکار e-Abiana ریکوری رپورٹ جنریٹر (Automated Recovery Report)</h5>
                         <small id="wbReportGeneratorSubtitle" class="text-muted">قانونگوئی منتخب کر کے 1 صفحے پر مشتمل باضابطہ e-Abiana ریکوری رپورٹ تیار کریں</small>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <button type="button" class="btn btn-warning text-dark btn-sm fw-bold px-2 py-2 shadow-sm d-none" id="btnCleanAitDuplicateUnassigned" title="ڈبل PSID، ڈبل (CNIC + رقم + موضع) اور ڈبل غیر متعین ریکارڈز کو صاف کریں">
+                        <button type="button" class="btn btn-warning text-dark btn-sm fw-bold px-2 py-2 shadow-sm d-none" id="btnCleanAitDuplicateUnassigned" title="ڈبل انٹریاں صاف کریں">
                             🧹 ڈبل انٹریاں صاف کریں (Remove 2x Duplicates)
-                        </button>
-                        <button type="button" class="btn btn-outline-info text-dark btn-sm fw-bold px-2 py-2 shadow-sm d-none" id="btnRefreshAitRecon" title="رپورٹ اور موضع میچنگ دوبارہ چیک کریں">
-                            🔄 ری چیک / موضع میچ کریں (Recheck &amp; Match Mouza)
-                        </button>
-                        <button type="button" class="btn btn-outline-primary fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitMouzaMatch" title="1. قانونگوئی / ریونیو سرکل اور ماسٹر ڈائریکٹری سے AIT موضع جات کے نام درست اور میچ کریں">
-                            🔗 موضع میچ کریں (Mouza Match)
-                        </button>
-                        <button type="button" class="btn btn-success fw-bold px-3 py-2 shadow-sm d-none" id="btnOpenAitTaxpayersList">
-                            📋 فہرست دیکھیں (See List) <span class="badge bg-light text-success ms-1" id="aitSeeListCountBadge">0</span>
                         </button>
                     </div>
                 </div>
 
-                <!-- Update Latest Excel Collections (Optional multi-excel refresh / AIT CNIC Paid-Unpaid Check) -->
+                <!-- Sync & Update Collections Card -->
                 <div class="p-2 mb-3 bg-light rounded border">
-                    <div class="row g-2 align-items-center">
+                    <!-- Manual Excel / CSV Upload Row (Always visible in e-Abiana, toggled in AIT mode) -->
+                    <div class="row g-2 align-items-center mb-2 pb-2 border-bottom" id="wbManualExcelUploadRow">
                         <div class="col-md-8">
                             <label id="reportUpdateExcelLabel" class="form-label small fw-bold mb-1">
                                 📥 نئی سالانہ / وصولی کی ایکسل شیٹ اپلوڈ کریں (2 یا زائد فائلیں) - کل طلب اور وصولی رقم اپڈیٹ ہو گی:
@@ -594,10 +612,10 @@
                     </div>
 
                     <!-- Auto Fetch from Gov Website (Chrome Extension Bridge - e-Abiana & AIT Modes) -->
-                    <div class="mt-2 pt-2 border-top d-flex flex-column gap-2" id="wbGovAutoFetchBox">
+                    <div class="d-flex flex-column gap-2" id="wbGovAutoFetchBox">
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2">
                             <div class="small fw-bold text-primary" id="wbGovAutoFetchTitle">
-                                🌐 Auto Fetch from Gov Website (گورنمنٹ ویب سائٹ سے خودکار ڈیٹا حاصل کریں)
+                                🌐 گورنمنٹ پورٹل سنک (Gov Portal Sync)
                             </div>
                             <span class="badge bg-secondary-subtle text-secondary border" id="wbGovExtBadge">Extension Checking...</span>
                         </div>
@@ -610,7 +628,7 @@
                                     🧩 Install Helper Extension (ہیلپر ایکسٹینشن انسٹال کریں)
                                 </a>
                                 <button type="button" id="btnWbRefreshGovExtCheck" class="btn btn-outline-secondary btn-sm fw-bold px-2 shadow-sm" onclick="window.location.reload()">
-                                    🔄 ایکسٹینشن انسٹال کر لی ہے؟ صفحہ ریفریش کریں (I Installed It - Refresh)
+                                    🔄 صفحہ ریفریش کریں (Refresh)
                                 </button>
                             </div>
                         </div>
@@ -618,7 +636,7 @@
                         <!-- State 2: Extension Installed -->
                         <div id="wbGovExtInstalledView" class="d-none">
                             <button type="button" class="btn btn-primary btn-sm w-100 fw-bold py-2 shadow-sm" id="btnWbFetchGovData" style="background: linear-gradient(135deg, #0d6efd 0%, #198754 100%); border: none;">
-                                ⚡ Auto Fetch from Gov Website (گورنمنٹ ویب سائٹ سے خودکار ڈیٹا حاصل کریں)
+                                ⚡ گورنمنٹ AIT پورٹل سے سنک کریں (Auto Fetch &amp; Sync from Gov Site)
                             </button>
                             <div id="wbGovExtLoadingBox" class="d-none mt-2 gov-sync-progress-box" aria-live="polite">
                                 <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
@@ -634,6 +652,13 @@
                             </div>
                         </div>
 
+                        <!-- Subtle Manual CSV / Excel Upload Toggle (AIT mode only) -->
+                        <div class="d-flex justify-content-end d-none" id="aitManualUploadToggleRow">
+                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-secondary" id="btnToggleAitManualCsvUpload">
+                                📁 یا دستی CSV / Excel اپلوڈ کریں
+                            </button>
+                        </div>
+
                         <div id="wbGovExtStatusAlert" class="alert py-2 px-3 small fw-semibold mb-0 d-none" role="alert"></div>
 
                         <div id="wbGovVerificationBanner" class="d-none border rounded bg-white p-2 shadow-sm">
@@ -642,7 +667,7 @@
                                 <div class="d-flex flex-wrap align-items-center gap-2">
                                     <span id="wbGovVerificationDiffBadge" class="badge d-none"></span>
                                     <button type="button" id="btnShowGovSyncDiff" class="btn btn-outline-danger btn-sm fw-bold py-0 px-2 d-none">
-                                        🔍 فرق کی تفصیل دیکھیں (Show Difference)
+                                        🔍 فرق دیکھیں (Show Difference)
                                     </button>
                                 </div>
                             </div>
@@ -1756,7 +1781,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=9.5"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=9.6"></script>
 
 </body>
 </html>
