@@ -88,6 +88,8 @@ let lastGeneratedStatementData = null;
 let aitGovSyncSnapshot = null;
 let aitLastGovChallans = [];
 let aitMissingFromDbList = [];
+let aitExtraChallansForExistingDbList = [];
+let pendingMissingGovSourceItem = null;
 let aitExcludedCircles = [];
 let currentMissingAitChallansList = [];
 let aitDupesPanelExpanded = true;
@@ -758,6 +760,8 @@ function resetPortalStateAndDOM() {
     aitGovSyncSnapshot = null;
     aitLastGovChallans = [];
     aitMissingFromDbList = [];
+    aitExtraChallansForExistingDbList = [];
+    pendingMissingGovSourceItem = null;
     aitExcludedCircles = [];
     currentMissingAitChallansList = [];
     wbGovDiffEntries = [];
@@ -816,6 +820,8 @@ function loadCachedDataForUid(uid) {
         aitGovSyncSnapshot = null;
         aitLastGovChallans = [];
         aitMissingFromDbList = [];
+        aitExtraChallansForExistingDbList = [];
+        pendingMissingGovSourceItem = null;
         aitExcludedCircles = [];
         currentMissingAitChallansList = [];
         return;
@@ -1843,6 +1849,7 @@ function setupWbEventListeners() {
         handleSaveAitPerson(false);
     });
     document.getElementById('aitPersonModal')?.addEventListener('hidden.bs.modal', () => {
+        pendingMissingGovSourceItem = null;
         closeAllWbSearchablePickers();
         const personModalEl = document.getElementById('aitPersonModal');
         if (personModalEl) personModalEl.style.zIndex = '';
@@ -5520,17 +5527,20 @@ async function parseUploadedSpreadsheetFile(file) {
         }
     }
 
-    // 2. Try SheetJS binary/array parse
-    try {
-        const wb = XLSX.read(bytes, { type: 'array' });
-        const xlsxRes = parseWorkbookSheetsToRows(wb);
-        if (xlsxRes.rows.length > 0 && xlsxRes.score >= bestResult.score) {
-            bestResult = xlsxRes;
-            if (xlsxRes.score >= 2) return { rows: xlsxRes.rows, error: null };
+    // 2. Try SheetJS binary/array parse (skip raw array parse on .csv text so UTF-8 Urdu isn't mangled as Latin-1)
+    const isCsvTextFile = !isOle2Binary && !isZipBinary && (/\.csv$/i.test(String(file?.name || '')) || String(file?.type || '').toLowerCase().includes('csv'));
+    if (!isCsvTextFile) {
+        try {
+            const wb = XLSX.read(bytes, { type: 'array' });
+            const xlsxRes = parseWorkbookSheetsToRows(wb);
+            if (xlsxRes.rows.length > 0 && xlsxRes.score >= bestResult.score) {
+                bestResult = xlsxRes;
+                if (xlsxRes.score >= 2) return { rows: xlsxRes.rows, error: null };
+            }
+        } catch (err) {
+            lastError = lastError || err;
+            console.warn(`SheetJS array parse warning for ${file.name}:`, err);
         }
-    } catch (err) {
-        lastError = lastError || err;
-        console.warn(`SheetJS array parse warning for ${file.name}:`, err);
     }
 
     // 3. Fallback: SheetJS string/text parse (CSV/TSV/semicolon/SYLK saved as .xls)
@@ -7790,8 +7800,10 @@ function getEffectiveGovChallansSourceList() {
     if (Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) {
         return aitLastGovChallans;
     }
-    if (aitGovSyncSnapshot && Array.isArray(aitGovSyncSnapshot.missingChallans) && aitGovSyncSnapshot.missingChallans.length > 0) {
-        return aitGovSyncSnapshot.missingChallans;
+    const snapMissing = Array.isArray(aitGovSyncSnapshot?.missingChallans) ? aitGovSyncSnapshot.missingChallans : [];
+    const snapExtra = Array.isArray(aitGovSyncSnapshot?.extraChallans) ? aitGovSyncSnapshot.extraChallans : [];
+    if (snapMissing.length > 0 || snapExtra.length > 0) {
+        return [...snapMissing, ...snapExtra];
     }
     if (aitGovSyncSnapshot && Array.isArray(aitGovSyncSnapshot.paidChallans) && aitGovSyncSnapshot.paidChallans.length > 0) {
         return aitGovSyncSnapshot.paidChallans.map(x => ({ ...x, paymentStatus: 'PAID' }));
@@ -7811,12 +7823,14 @@ function getAitGovRowDismissKey(g) {
     return '';
 }
 
-function computeMissingGovRowsAgainstDb(sourceGovList = null) {
+function computeGovRowsDiffSplit(sourceGovList = null) {
     if (!sourceGovList && aitGovSyncSnapshot && aitGovSyncSnapshot.missingListCleared === true) {
-        return [];
+        return { missing: [], extraChallans: [] };
     }
     const rawList = Array.isArray(sourceGovList) ? sourceGovList : getEffectiveGovChallansSourceList();
-    if (!Array.isArray(rawList) || rawList.length === 0) return [];
+    if (!Array.isArray(rawList) || rawList.length === 0) {
+        return { missing: [], extraChallans: [] };
+    }
 
     const dismissedSet = new Set(
         Array.isArray(aitGovSyncSnapshot?.dismissedMissingKeys)
@@ -7828,6 +7842,7 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
     const aitByCnic = new Map();
     const aitByNamePair = new Map();
 
+    // Sort so records with valid assigned Mouza/Circle come first
     const orderedIdx = aitTaxpayers.map((_, i) => i).sort((a, b) => {
         const ua = isAitRecordUnassigned(aitTaxpayers[a]) ? 1 : 0;
         const ub = isAitRecordUnassigned(aitTaxpayers[b]) ? 1 : 0;
@@ -7892,10 +7907,8 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
         }
         if (aitByGovKey.has(item.govRowKey)) {
             const idx = aitByGovKey.get(item.govRowKey);
-            if (!matchedDbIndices.has(idx)) {
-                matchedDbIndices.add(idx);
-                matchedRowIndices.add(item._i);
-            }
+            matchedDbIndices.add(idx);
+            matchedRowIndices.add(item._i);
         }
     });
 
@@ -7942,25 +7955,78 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
         }
     });
 
-    const missing = normalizedItems.filter(item => !matchedRowIndices.has(item._i));
-    missing.sort((a, b) => {
-        if (a.paymentStatus !== b.paymentStatus) return a.paymentStatus === 'PAID' ? -1 : 1;
-        return a._i - b._i;
+    // Pass 3: Separate 2nd/extra challans whose CNIC (or compatible Name+FatherName) ALREADY exists anywhere in DB
+    const missing = [];
+    const extraChallans = [];
+
+    normalizedItems.forEach(item => {
+        if (matchedRowIndices.has(item._i)) return;
+
+        let existingPersonIdx = -1;
+        if (item.cnicKey && aitByCnic.has(item.cnicKey)) {
+            const pool = aitByCnic.get(item.cnicKey);
+            if (pool.length > 0) {
+                existingPersonIdx = pool[0];
+            }
+        }
+        if (existingPersonIdx < 0) {
+            const np = normalizePersonNamePairKey(item.name, item.fatherName);
+            if (np && aitByNamePair.has(np)) {
+                const pool = aitByNamePair.get(np);
+                existingPersonIdx = pool.find(idx =>
+                    areCnicValuesCompatible(item.cnic, item.cnicKey, aitTaxpayers[idx]?.cnic)
+                ) ?? -1;
+            }
+        }
+
+        if (existingPersonIdx >= 0) {
+            const existingPerson = aitTaxpayers[existingPersonIdx] || {};
+            const dbMouza = String(existingPerson.mouza || '').trim();
+            const dbCircle = String(existingPerson.circle || '').trim();
+            extraChallans.push({
+                ...item,
+                mouzaHint: (dbMouza && !isUnassignedMouzaOrCircle(dbMouza)) ? dbMouza : (dbMouza || item.mouzaHint || ''),
+                circleHint: (dbCircle && !isUnassignedMouzaOrCircle(dbCircle)) ? dbCircle : (dbCircle || item.circleHint || ''),
+                isExistingPersonExtraChallan: true
+            });
+        } else {
+            missing.push(item);
+        }
     });
-    return missing.map((item, idx) => ({ ...item, _origIdx: idx }));
+
+    const sortRows = (arr) => {
+        arr.sort((a, b) => {
+            if (a.paymentStatus !== b.paymentStatus) return a.paymentStatus === 'PAID' ? -1 : 1;
+            return a._i - b._i;
+        });
+        return arr.map((item, idx) => ({ ...item, _origIdx: idx }));
+    };
+
+    return {
+        missing: sortRows(missing),
+        extraChallans: sortRows(extraChallans)
+    };
+}
+
+function computeMissingGovRowsAgainstDb(sourceGovList = null) {
+    return computeGovRowsDiffSplit(sourceGovList).missing;
 }
 
 function updateAitMissingListState() {
-    aitMissingFromDbList = computeMissingGovRowsAgainstDb();
+    const split = computeGovRowsDiffSplit();
+    aitMissingFromDbList = split.missing;
+    aitExtraChallansForExistingDbList = split.extraChallans;
     const cnt = aitMissingFromDbList.length;
     if (
         aitGovSyncSnapshot &&
         typeof aitGovSyncSnapshot === 'object' &&
-        (aitGovSyncSnapshot.missingListCleared === true || (Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) || Array.isArray(aitGovSyncSnapshot.missingChallans))
+        (aitGovSyncSnapshot.missingListCleared === true || (Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) || Array.isArray(aitGovSyncSnapshot.missingChallans) || Array.isArray(aitGovSyncSnapshot.extraChallans))
     ) {
         const prevLen = Array.isArray(aitGovSyncSnapshot.missingChallans) ? aitGovSyncSnapshot.missingChallans.length : -1;
-        aitGovSyncSnapshot.missingChallans = aitMissingFromDbList.map(({ _i, _origIdx, govRowKey, ...rest }) => rest);
-        if (activeUid && prevLen !== aitGovSyncSnapshot.missingChallans.length) {
+        const prevExtraLen = Array.isArray(aitGovSyncSnapshot.extraChallans) ? aitGovSyncSnapshot.extraChallans.length : -1;
+        aitGovSyncSnapshot.missingChallans = aitMissingFromDbList.map(({ _i, _origIdx, govRowKey, isExistingPersonExtraChallan, ...rest }) => rest);
+        aitGovSyncSnapshot.extraChallans = aitExtraChallansForExistingDbList.map(({ _i, _origIdx, govRowKey, isExistingPersonExtraChallan, ...rest }) => rest);
+        if (activeUid && (prevLen !== aitGovSyncSnapshot.missingChallans.length || prevExtraLen !== aitGovSyncSnapshot.extraChallans.length)) {
             saveUserCache(activeUid, 'ait_gov_snapshot', aitGovSyncSnapshot, 'ait');
         }
     }
@@ -7984,29 +8050,34 @@ function renderAitMissingFromGovTable() {
     if (!tbody) return;
 
     const statusFilter = document.getElementById('aitMissingStatusFilter')?.value || 'all';
+    const isExtraMode = statusFilter === 'extra';
     const search = (document.getElementById('aitMissingSearchInput')?.value || '').trim().toLowerCase();
     const searchDigits = search.replace(/\D/g, '');
 
     const totalMissing = aitMissingFromDbList.length;
     const paidMissing = aitMissingFromDbList.filter(x => x.paymentStatus === 'PAID').length;
     const unpaidMissing = totalMissing - paidMissing;
+    const totalExtra = aitExtraChallansForExistingDbList.length;
     const govTotal = (Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0)
         ? aitLastGovChallans.length
         : (Number(aitGovSyncSnapshot?.totalParsed) || 0);
 
     if (countBadge) {
-        countBadge.innerText = `${totalMissing.toLocaleString()} Missing`;
+        countBadge.innerText = isExtraMode
+            ? `${totalExtra.toLocaleString()} ڈبل/اضافی`
+            : `${totalMissing.toLocaleString()} Missing`;
     }
     if (summaryEl) {
-        if (govTotal === 0 && totalMissing === 0) {
+        if (govTotal === 0 && totalMissing === 0 && totalExtra === 0) {
             summaryEl.innerText = 'گورنمنٹ پورٹل سے موازنہ کرنے کے لیے پہلے Auto Fetch یا CSV اپلوڈ کریں۔';
         } else {
-            summaryEl.innerText = `گورنمنٹ پورٹل: ${govTotal.toLocaleString()} | ہمارے ڈیٹا بیس: ${aitTaxpayers.length.toLocaleString()} | Missing: ${totalMissing.toLocaleString()} (PAID: ${paidMissing.toLocaleString()} | UNPAID: ${unpaidMissing.toLocaleString()})`;
+            summaryEl.innerText = `گورنمنٹ پورٹل: ${govTotal.toLocaleString()} | ہمارے ڈیٹا بیس: ${aitTaxpayers.length.toLocaleString()} | Missing (DB میں نہیں): ${totalMissing.toLocaleString()} (PAID: ${paidMissing.toLocaleString()} | UNPAID: ${unpaidMissing.toLocaleString()}) | ڈبل/اضافی چالان (پہلے سے DB میں موجود): ${totalExtra.toLocaleString()}`;
         }
     }
 
-    const filtered = aitMissingFromDbList.filter(item => {
-        if (statusFilter !== 'all' && item.paymentStatus !== statusFilter) return false;
+    const baseSourceList = isExtraMode ? aitExtraChallansForExistingDbList : aitMissingFromDbList;
+    const filtered = baseSourceList.filter(item => {
+        if (!isExtraMode && statusFilter !== 'all' && item.paymentStatus !== statusFilter) return false;
         if (search) {
             if (searchDigits.length >= 3 && (String(item.cnicKey || item.cnic).includes(searchDigits) || String(item.psid || '').includes(searchDigits))) {
                 return true;
@@ -8018,18 +8089,27 @@ function renderAitMissingFromGovTable() {
     });
 
     if (filtered.length === 0) {
-        const emptyMsg = govTotal === 0 && totalMissing === 0
-            ? 'پہلے گورنمنٹ پورٹل سے سنک یا CSV اپلوڈ کریں تاکہ Missing افراد کی فہرست بن سکے۔'
-            : 'کوئی Missing ریکارڈ نہیں ہے — تمام ریکارڈز ڈیٹا بیس میں موجود ہیں! ✅';
+        let emptyMsg = 'کوئی Missing ریکارڈ نہیں ہے — تمام افراد ڈیٹا بیس میں موجود ہیں! ✅';
+        if (govTotal === 0 && totalMissing === 0 && totalExtra === 0) {
+            emptyMsg = 'پہلے گورنمنٹ پورٹل سے سنک یا CSV اپلوڈ کریں تاکہ Missing افراد کی فہرست بن سکے۔';
+        } else if (isExtraMode) {
+            emptyMsg = 'کوئی اضافی یا ڈبل چالان ریکارڈ نہیں ہے۔ ✅';
+        } else if (statusFilter === 'all' && totalMissing === 0 && totalExtra > 0) {
+            emptyMsg = `تمام افراد ڈیٹا بیس میں موجود ہیں! ✅ (${totalExtra.toLocaleString()} ڈبل/اضافی چالان دیکھنے کے لیے اوپر فلٹر سے "ڈبل / اضافی چالان" منتخب کریں)`;
+        }
         tbody.innerHTML = `<tr><td colspan="10" class="text-center py-4 text-muted fw-bold">${emptyMsg}</td></tr>`;
         return;
     }
 
+    const listKindArg = isExtraMode ? 'extra' : 'missing';
     tbody.innerHTML = filtered.map((item, idx) => {
         const statusBadge = item.paymentStatus === 'PAID'
             ? '<span class="badge bg-success">PAID</span>'
             : '<span class="badge bg-danger-subtle text-danger border border-danger">UNPAID</span>';
         const hintLoc = [item.mouzaHint, item.circleHint].filter(Boolean).join(' / ') || 'غیر متعین';
+        const hintHtml = isExtraMode
+            ? `<span class="badge bg-info-subtle text-dark border border-info mb-1">DB میں موجود</span><br>${escHtml(hintLoc)}`
+            : escHtml(hintLoc);
         return `
             <tr>
                 <td class="fw-bold">${idx + 1}</td>
@@ -8040,9 +8120,9 @@ function renderAitMissingFromGovTable() {
                 <td dir="ltr">${escHtml(item.taxYear || '2026')}</td>
                 <td class="fw-bold text-primary">${Math.round(Number(item.amount) || 0).toLocaleString()}</td>
                 <td>${statusBadge}</td>
-                <td class="small text-muted">${escHtml(hintLoc)}</td>
+                <td class="small text-muted">${hintHtml}</td>
                 <td>
-                    <button type="button" class="btn btn-success btn-sm fw-bold py-0 px-2" onclick="window.openAddMissingGovPersonModal(${item._origIdx})">
+                    <button type="button" class="btn btn-success btn-sm fw-bold py-0 px-2" onclick="window.openAddMissingGovPersonModal(${item._origIdx}, '${listKindArg}')">
                         ➕ Add
                     </button>
                 </td>
@@ -8060,8 +8140,9 @@ function openAitMissingFromGovModal() {
     }
 }
 
-window.openAddMissingGovPersonModal = (origIdx) => {
-    const item = aitMissingFromDbList[origIdx];
+window.openAddMissingGovPersonModal = (origIdx, listKind = 'missing') => {
+    const srcList = listKind === 'extra' ? aitExtraChallansForExistingDbList : aitMissingFromDbList;
+    const item = Array.isArray(srcList) ? srcList[origIdx] : null;
     if (!item) return;
     openAddAitPersonModal({ prefillMissing: item, missingIdx: origIdx });
 };
@@ -8072,6 +8153,8 @@ async function handleClearAitMissingList() {
     }
     aitLastGovChallans = [];
     aitMissingFromDbList = [];
+    aitExtraChallansForExistingDbList = [];
+    pendingMissingGovSourceItem = null;
     if (activeUid) {
         removeUserCache(activeUid, 'ait_gov_all_challans', 'ait');
     }
@@ -8079,6 +8162,7 @@ async function handleClearAitMissingList() {
         aitGovSyncSnapshot = { paidChallans: [] };
     }
     aitGovSyncSnapshot.missingChallans = [];
+    aitGovSyncSnapshot.extraChallans = [];
     aitGovSyncSnapshot.missingListCleared = true;
     aitGovSyncSnapshot.dismissedMissingKeys = [];
     if (activeUid) {
@@ -9146,7 +9230,12 @@ async function parseAitTaxpayerSpreadsheetFile(file, minHeaderScore = 3) {
     };
 
     try {
-        const wb = XLSX.read(bytes, { type: 'array' });
+        const isOle2Binary = bytes.length >= 4 && bytes[0] === 0xD0 && bytes[1] === 0xCF && bytes[2] === 0x11 && bytes[3] === 0xE0;
+        const isZipBinary = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04;
+        const isCsvText = !isOle2Binary && !isZipBinary && (/\.csv$/i.test(String(file?.name || '')) || String(file?.type || '').toLowerCase().includes('csv'));
+        const wb = isCsvText
+            ? XLSX.read(decodeBufferSmart(bytes), { type: 'string' })
+            : XLSX.read(bytes, { type: 'array' });
         if (wb && Array.isArray(wb.SheetNames)) {
             wb.SheetNames.forEach(sName => {
                 const sheet = fixSheetRef(wb.Sheets[sName]);
@@ -9546,6 +9635,8 @@ async function handleClearAitTaxpayers() {
     aitGovSyncSnapshot = null;
     aitLastGovChallans = [];
     aitMissingFromDbList = [];
+    aitExtraChallansForExistingDbList = [];
+    pendingMissingGovSourceItem = null;
     currentMissingAitChallansList = [];
     if (activeUid) {
         removeUserCache(activeUid, 'ait_gov_snapshot', 'ait');
@@ -10999,6 +11090,7 @@ function openAddAitPersonModal(options = {}) {
     sanitizeAitPersonModalDom();
     const prefill = options && options.prefillMissing ? options.prefillMissing : null;
     const missingIdx = Number.isInteger(options?.missingIdx) ? options.missingIdx : -1;
+    pendingMissingGovSourceItem = prefill || null;
     const defaultYear = (document.getElementById('reportYearSelect')?.value || '2026').trim();
 
     document.getElementById('aitPersonEditId').value = '';
@@ -11101,6 +11193,7 @@ window.openEditAitPersonModal = (encodedId) => {
     if (!person) return;
 
     const defaultYear = (document.getElementById('reportYearSelect')?.value || '2026').trim();
+    pendingMissingGovSourceItem = null;
     document.getElementById('aitPersonEditId').value = person.id;
     const missingIdxEl = document.getElementById('aitPersonMissingSourceIdx');
     if (missingIdxEl) missingIdxEl.value = '-1';
@@ -11187,13 +11280,14 @@ async function handleSaveAitPerson(keepOpen = false) {
         return alert("براہ کرم ڈیٹا بیس فہرست سے قانون گوئی/سرکل اور موضع منتخب کریں، اور نام درج کریں!");
     }
 
-    const sourceMissingItem = (missingIdx >= 0 && Array.isArray(aitMissingFromDbList))
-        ? (aitMissingFromDbList[missingIdx] || null)
-        : null;
+    const sourceMissingItem = pendingMissingGovSourceItem
+        || ((missingIdx >= 0 && Array.isArray(aitMissingFromDbList)) ? (aitMissingFromDbList[missingIdx] || null) : null);
+    const isFromMissingFlow = Boolean(sourceMissingItem) || missingIdx >= 0;
+    pendingMissingGovSourceItem = null;
     const sourceGovKey = sourceMissingItem ? getAitGovRowDismissKey(sourceMissingItem) : '';
     if (sourceGovKey) {
         if (!aitGovSyncSnapshot || typeof aitGovSyncSnapshot !== 'object') {
-            aitGovSyncSnapshot = { paidChallans: [], missingChallans: [] };
+            aitGovSyncSnapshot = { paidChallans: [], missingChallans: [], extraChallans: [] };
         }
         const curDismissed = Array.isArray(aitGovSyncSnapshot.dismissedMissingKeys)
             ? aitGovSyncSnapshot.dismissedMissingKeys
@@ -11257,7 +11351,7 @@ async function handleSaveAitPerson(keepOpen = false) {
             srNo: '',
             circle, mouza, tehsil, name, fatherName, cnic, psid, taxYear, type, area, caste, amount, paymentStatus,
             paymentDate: newPayDate,
-            remarks: missingIdx >= 0 ? 'گورنمنٹ لسٹ سے شامل کردہ' : '',
+            remarks: isFromMissingFlow ? 'گورنمنٹ لسٹ سے شامل کردہ' : '',
             ...(sourceGovKey ? { sourceGovKey } : {}),
             matchLocked: false
         };
@@ -11289,7 +11383,7 @@ async function handleSaveAitPerson(keepOpen = false) {
         renderDailyLedgerTable();
     }
 
-    if (keepOpen && !editId && missingIdx < 0) {
+    if (keepOpen && !editId && !isFromMissingFlow) {
         const fb = document.getElementById('aitPersonFeedback');
         if (fb) {
             fb.innerText = `✅ "${name}" محفوظ ہو گیا! اب اگلا بندہ درج کریں۔`;
@@ -11323,7 +11417,7 @@ async function handleSaveAitPerson(keepOpen = false) {
 
     await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
     await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
-    if (ledgerUpdated || activeUid || missingIdx >= 0) {
+    if (ledgerUpdated || activeUid || isFromMissingFlow) {
         schedulePortalStateSync();
     }
 }
@@ -12473,8 +12567,12 @@ async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, op
         applyMatchedPersonUpdate(targetIdx, rItem);
     });
 
-    // Pass 2: Match remaining rows cleanly by CNIC (claiming unbound UNPAID/empty-PSID slots), extra PAID challan, or Name+FatherName
-    preparedRows.forEach(rItem => {
+    // Pass 2: Match remaining rows cleanly by CNIC/Name (PAID rows first so PAID challans always claim UNPAID/empty slots before UNPAID rows bind them)
+    const pass2OrderedRows = [
+        ...preparedRows.filter(r => r.rowStatus === 'PAID'),
+        ...preparedRows.filter(r => r.rowStatus !== 'PAID')
+    ];
+    pass2OrderedRows.forEach(rItem => {
         if (rItem._matched) return;
         const {
             cnicKey, rowMouza, rowCircle, rowPsid, rowStatus, rowAmount,
@@ -12569,6 +12667,95 @@ async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, op
         unmatchedCnicCount++;
     });
 
+    // Safeguard pass: ensure no Gov PAID row leaves a matching UNPAID DB record behind
+    preparedRows.forEach(rItem => {
+        if (rItem.rowStatus !== 'PAID' || rItem._matched) return;
+        let fixIdx = -1;
+        if (rItem.rowPsid && psidLookup.has(rItem.rowPsid)) {
+            const pIdx = psidLookup.get(rItem.rowPsid);
+            if (pIdx !== undefined && getAitPersonStatus(aitTaxpayers[pIdx]) !== 'PAID') {
+                fixIdx = pIdx;
+            }
+        }
+        if (fixIdx < 0 && rItem.cnicKey && cnicLookup.has(rItem.cnicKey)) {
+            const allForCnic = cnicLookup.get(rItem.cnicKey);
+            const unboundUnpaid = allForCnic.filter(idx =>
+                !boundIndicesThisSync.has(idx) && getAitPersonStatus(aitTaxpayers[idx]) !== 'PAID'
+            );
+            const unpaidPool = unboundUnpaid.length > 0
+                ? unboundUnpaid
+                : allForCnic.filter(idx => {
+                    const rec = aitTaxpayers[idx];
+                    if (!rec || getAitPersonStatus(rec) === 'PAID') return false;
+                    const recPsid = isRealPsidValue(rec.psid) ? normalizePsidKey(rec.psid) : '';
+                    return !recPsid || !rItem.rowPsid || recPsid === rItem.rowPsid;
+                });
+            if (unpaidPool.length > 0) {
+                fixIdx = unpaidPool.find(idx => Math.round(Number(aitTaxpayers[idx]?.amount) || 0) === Math.round(rItem.rowAmount || 0)) ?? unpaidPool[0];
+            }
+        }
+        if (fixIdx < 0 && rItem.rowNamePair && namePairLookup.has(rItem.rowNamePair)) {
+            const pool = namePairLookup.get(rItem.rowNamePair).filter(idx =>
+                !boundIndicesThisSync.has(idx) &&
+                getAitPersonStatus(aitTaxpayers[idx]) !== 'PAID' &&
+                areCnicValuesCompatible(rItem.rowCnicDisplay, rItem.cnicKey, aitTaxpayers[idx]?.cnic)
+            );
+            if (pool.length > 0) {
+                fixIdx = pool.find(idx => Math.round(Number(aitTaxpayers[idx]?.amount) || 0) === Math.round(rItem.rowAmount || 0)) ?? pool[0];
+            }
+        }
+        if (fixIdx >= 0) {
+            rItem._matched = true;
+            applyMatchedPersonUpdate(fixIdx, rItem);
+            return;
+        }
+        // If this Gov PAID challan has a distinct real PSID and its CNIC has a valid real DB record bound to a different UNPAID PSID, add as extra PAID challan
+        if (rItem.rowPsid && rItem.cnicKey && cnicLookup.has(rItem.cnicKey)) {
+            const candidates = cnicLookup.get(rItem.cnicKey);
+            const tplIdx = candidates.find(idx => !isAitRecordUnassigned(aitTaxpayers[idx]));
+            const template = tplIdx !== undefined ? aitTaxpayers[tplIdx] : null;
+            if (template && !psidLookup.has(rItem.rowPsid)) {
+                const effectiveDate = rItem.normalizedGovPaymentDate || todayDateKey;
+                const newRec = {
+                    id: `aitp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+                    srNo: template.srNo || '',
+                    name: rItem.rowName || template.name || '',
+                    fatherName: rItem.rowFatherName || template.fatherName || '',
+                    cnic: cleanAitDigitIdText(template.cnic || rItem.rowCnicDisplay || rItem.cnicKey),
+                    psid: rItem.rowPsid,
+                    taxYear: rItem.rowTaxYear || template.taxYear || '2026',
+                    paymentDate: effectiveDate,
+                    type: template.type || '',
+                    amount: rItem.rowAmount || 0,
+                    mouza: template.mouza,
+                    circle: template.circle,
+                    tehsil: template.tehsil || '',
+                    area: template.area || '',
+                    caste: template.caste || '',
+                    remarks: '',
+                    paymentStatus: 'PAID',
+                    matchedCircle: template.matchedCircle || '',
+                    matchedMouzaKey: template.matchedMouzaKey || '',
+                    matchedMouzaStrippedKey: template.matchedMouzaStrippedKey || '',
+                    matchedMouzaKeys: Array.isArray(template.matchedMouzaKeys) ? [...template.matchedMouzaKeys] : [],
+                    matchLocked: Boolean(template.matchLocked && template.matchedMouzaKey),
+                    isExtraChallanForCnic: true
+                };
+                const newIdx = aitTaxpayers.length;
+                aitTaxpayers.push(newRec);
+                boundIndicesThisSync.add(newIdx);
+                psidLookup.set(rItem.rowPsid, newIdx);
+                cnicLookup.get(rItem.cnicKey).push(newIdx);
+                duplicateCnicAddedCount++;
+                rItem._matched = true;
+                const effectiveAmt = Number(newRec.amount) || 0;
+                matchedPaidCount++;
+                matchedPaidAmount += effectiveAmt;
+                transitionedItems.push({ person: newRec, delta: effectiveAmt, dateKey: effectiveDate });
+            }
+        }
+    });
+
     const rawRowsCount = Number(options.rawRowsCount) > 0 ? Number(options.rawRowsCount) : parsedRows.length;
     const expectedCount = Number(options.totalExpected) > 0 ? Number(options.totalExpected) : rawRowsCount;
     const isIncompleteFetch = expectedCount > 0 && rawRowsCount < expectedCount;
@@ -12613,7 +12800,9 @@ async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, op
         aitGovSyncSnapshot.missingListCleared = false;
         aitGovSyncSnapshot.dismissedMissingKeys = [];
     }
-    aitMissingFromDbList = computeMissingGovRowsAgainstDb(aitLastGovChallans);
+    const diffSplit = computeGovRowsDiffSplit(aitLastGovChallans);
+    aitMissingFromDbList = diffSplit.missing;
+    aitExtraChallansForExistingDbList = diffSplit.extraChallans;
 
     aitGovSyncSnapshot = {
         syncedAt: new Date().toISOString(),
@@ -12625,7 +12814,8 @@ async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, op
         totalUnpaidCount: govUnpaidCount,
         totalUnpaidAmount: Math.round(govUnpaidAmount),
         paidChallans: finalPaidChallans,
-        missingChallans: aitMissingFromDbList.map(({ _i, _origIdx, govRowKey, ...rest }) => rest),
+        missingChallans: aitMissingFromDbList.map(({ _i, _origIdx, govRowKey, isExistingPersonExtraChallan, ...rest }) => rest),
+        extraChallans: aitExtraChallansForExistingDbList.map(({ _i, _origIdx, govRowKey, isExistingPersonExtraChallan, ...rest }) => rest),
         missingListCleared: false,
         dismissedMissingKeys: []
     };
@@ -16963,7 +17153,10 @@ function computeGovSyncVerificationReport() {
                 psid: gPsid || normalizePsidKey(p.psid) || '-',
                 amount: gAmt,
                 location: pLoc,
-                reason: 'سسٹم میں ابھی تک UNPAID ہے'
+                reason: 'سسٹم میں ابھی تک UNPAID ہے',
+                canMarkPaid: true,
+                taxpayerId: p.id,
+                govChallan: g
             });
             return;
         }
@@ -17069,8 +17262,12 @@ function renderWbGovVerificationBanner(options = {}) {
         diffBtn.classList.toggle('d-none', isExactMatch);
     }
 
+    const fixableCount = report.diffList.filter(d => d.canMarkPaid).length;
     if (diffHeader) {
-        diffHeader.innerText = `کل فرق والے ریکارڈز: ${report.diffList.length.toLocaleString()} | فرق رقم: Rs. ${Math.abs(report.diffAmount).toLocaleString()}`;
+        const fixAllBtnHtml = fixableCount > 0
+            ? ` <button type="button" class="btn btn-success btn-sm fw-bold py-0 px-2 ms-2" onclick="window.applyGovPaidToUnpaidDiffs()">⚡ سسٹم میں Paid اپڈیٹ کریں (${fixableCount})</button>`
+            : '';
+        diffHeader.innerHTML = `کل فرق والے ریکارڈز: ${report.diffList.length.toLocaleString()} | فرق رقم: Rs. ${Math.abs(report.diffAmount).toLocaleString()}${fixAllBtnHtml}`;
     }
 
     if (diffTbody) {
@@ -17085,7 +17282,10 @@ function renderWbGovVerificationBanner(options = {}) {
                     <td dir="ltr" class="font-monospace">${escHtml(item.psid)}</td>
                     <td class="fw-bold text-danger">Rs. ${Math.round(Number(item.amount) || 0).toLocaleString()}</td>
                     <td>${escHtml(item.location)}</td>
-                    <td><span class="badge bg-warning-subtle text-dark border border-warning text-wrap">${escHtml(item.reason)}</span></td>
+                    <td>
+                        <span class="badge bg-warning-subtle text-dark border border-warning text-wrap">${escHtml(item.reason)}</span>
+                        ${item.canMarkPaid ? `<button type="button" class="btn btn-success btn-sm fw-bold py-0 px-2 mt-1" onclick="window.applyGovPaidToUnpaidDiffs(${idx})">✅ Paid کریں</button>` : ''}
+                    </td>
                 </tr>
             `).join('');
         }
@@ -17097,6 +17297,48 @@ function renderWbGovVerificationBanner(options = {}) {
         diffBox.classList.remove('d-none');
     }
 }
+
+window.applyGovPaidToUnpaidDiffs = async (singleIdx = null) => {
+    const entries = Array.isArray(wbGovDiffEntries) ? wbGovDiffEntries : [];
+    const targets = (singleIdx !== null && singleIdx !== undefined)
+        ? (entries[singleIdx] && entries[singleIdx].canMarkPaid ? [entries[singleIdx]] : [])
+        : entries.filter(e => e && e.canMarkPaid);
+    if (targets.length === 0) return;
+
+    const todayKey = getLocalYMD(new Date());
+    let updated = 0;
+    targets.forEach(entry => {
+        const p = aitTaxpayers.find(x => x && x.id === entry.taxpayerId);
+        if (!p || getAitPersonStatus(p) === 'PAID') return;
+        const g = entry.govChallan || {};
+        const gPsid = isRealPsidValue(g.psid) ? normalizePsidKey(g.psid) : '';
+        const gDate = normalizeAitStoredPaymentDate(g.paymentDate) || todayKey;
+        p.paymentStatus = 'PAID';
+        p.paymentDate = gDate;
+        if (gPsid) p.psid = gPsid;
+        if ((Number(p.amount) || 0) <= 0 && Number(g.amount) > 0) {
+            p.amount = Math.round(Number(g.amount));
+        }
+        updated++;
+    });
+    if (updated === 0) return;
+
+    reconcileAitDailyLedgerFromTaxpayers();
+    updateAitTaxpayersBadges();
+    renderAitModalIfOpen();
+    renderWbGovVerificationBanner();
+    refreshActiveReportOrStatementIfVisible();
+    if (document.getElementById('aitReportPersonsModal')?.classList.contains('show')) {
+        refreshAitReportAndPersonsModalIfActive();
+    }
+    if (typeof renderAitReconciliationAndDuplicatePanels === 'function') {
+        renderAitReconciliationAndDuplicatePanels();
+    }
+
+    await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
+    await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
+    await syncUserBackupToCloud('ait');
+};
 
 function populateAitAssignMouzaDropdown(preferredMouzaHint = '') {
     const circleSel = document.getElementById('aitAssignCircleSelect');

@@ -1359,9 +1359,10 @@
                     <div class="small fw-bold text-dark" id="aitMissingModalSummaryText">گورنمنٹ پورٹل سے موازنہ کرنے کے لیے پہلے سنک یا CSV اپلوڈ کریں۔</div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
                         <select class="form-select form-select-sm fw-bold" id="aitMissingStatusFilter" style="width: auto;">
-                            <option value="all">تمام (PAID + UNPAID)</option>
+                            <option value="all">تمام Missing افراد (جو DB میں نہیں)</option>
                             <option value="PAID">✅ صرف PAID</option>
                             <option value="UNPAID">❌ صرف UNPAID</option>
+                            <option value="extra">🔁 ڈبل / اضافی چالان (پہلے سے DB میں موجود)</option>
                         </select>
                         <input type="text" class="form-control form-control-sm" id="aitMissingSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC یا PSID تلاش کریں..." style="min-width: 220px;">
                         <button type="button" class="btn btn-danger btn-sm fw-bold px-2" id="btnClearAitMissingList" title="Missing فہرست صاف کریں">🧹 Clear</button>
@@ -1924,7 +1925,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=10.2"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=10.5"></script>
 
 </body>
 </html>
