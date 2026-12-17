@@ -7660,6 +7660,10 @@ function attachUserFirestoreListeners(uid) {
         patwarCircles = patwarCircles.filter(c => !c.id || !delCircles.has(c.id));
         patwarMappings = patwarMappings.filter(m => !m.id || !delMappings.has(m.id));
         refreshAllUI();
+        if (isAitMode(listenMode) && document.getElementById('aitMissingFromGovModal')?.classList.contains('show')) {
+            updateAitMissingListState();
+            renderAitMissingFromGovTable();
+        }
     }, (err) => {
         console.warn("portal_state listener warning:", err);
     });
@@ -7791,10 +7795,23 @@ function getEffectiveGovChallansSourceList() {
     return [];
 }
 
+function getAitGovRowDismissKey(g) {
+    if (!g || typeof g !== 'object') return '';
+    const p = isRealPsidValue(g.psid) ? normalizePsidKey(g.psid) : '';
+    if (p) return `PSID:${p}`;
+    const ck = normalizeCnicKey(g.cnicKey || g.cnic);
+    const amt = Math.round(Number(g.amount) || 0);
+    if (ck) return `CNIC:${ck}__${amt}`;
+    const np = normalizePersonNamePairKey(g.name, g.fatherName);
+    if (np) return `NAME:${np}__${amt}`;
+    return '';
+}
+
 function computeMissingGovRowsAgainstDb(sourceGovList = null) {
     const rawList = Array.isArray(sourceGovList) ? sourceGovList : getEffectiveGovChallansSourceList();
     if (!Array.isArray(rawList) || rawList.length === 0) return [];
 
+    const aitByGovKey = new Map();
     const aitByPsid = new Map();
     const aitByCnic = new Map();
     const aitByNamePair = new Map();
@@ -7808,6 +7825,8 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
     orderedIdx.forEach(idx => {
         const p = aitTaxpayers[idx];
         if (!p) return;
+        const gk = String(p.sourceGovKey || '').trim();
+        if (gk && !aitByGovKey.has(gk)) aitByGovKey.set(gk, idx);
         const pk = isRealPsidValue(p.psid) ? normalizePsidKey(p.psid) : '';
         if (pk && !aitByPsid.has(pk)) aitByPsid.set(pk, idx);
         const ck = normalizeCnicKey(p.cnic);
@@ -7831,7 +7850,7 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
             const gName = String(g.name || '').trim();
             const gFather = String(g.fatherName || '').trim();
             const gStatus = String(g.paymentStatus || g.status || '').toUpperCase() === 'PAID' ? 'PAID' : 'UNPAID';
-            return {
+            const baseItem = {
                 _i: i,
                 name: gName,
                 fatherName: gFather,
@@ -7845,13 +7864,26 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
                 mouzaHint: String(g.mouzaHint || g.mouza || '').trim(),
                 circleHint: String(g.circleHint || g.circle || '').trim()
             };
+            baseItem.govRowKey = getAitGovRowDismissKey(baseItem);
+            return baseItem;
         });
 
     const matchedDbIndices = new Set();
     const matchedRowIndices = new Set();
 
-    // Pass 1: Strict exact PSID matches first
+    // Pass 0: Explicitly added from Missing modal (even if user adjusted fields)
     normalizedItems.forEach(item => {
+        if (!item.govRowKey || !aitByGovKey.has(item.govRowKey)) return;
+        const idx = aitByGovKey.get(item.govRowKey);
+        if (!matchedDbIndices.has(idx)) {
+            matchedDbIndices.add(idx);
+            matchedRowIndices.add(item._i);
+        }
+    });
+
+    // Pass 1: Strict exact PSID matches
+    normalizedItems.forEach(item => {
+        if (matchedRowIndices.has(item._i)) return;
         if (!item.psid || !aitByPsid.has(item.psid)) return;
         const idx = aitByPsid.get(item.psid);
         if (!matchedDbIndices.has(idx)) {
@@ -7903,8 +7935,16 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
 function updateAitMissingListState() {
     aitMissingFromDbList = computeMissingGovRowsAgainstDb();
     const cnt = aitMissingFromDbList.length;
-    if (aitGovSyncSnapshot && typeof aitGovSyncSnapshot === 'object' && Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) {
-        aitGovSyncSnapshot.missingChallans = aitMissingFromDbList.map(({ _i, _origIdx, ...rest }) => rest);
+    if (
+        aitGovSyncSnapshot &&
+        typeof aitGovSyncSnapshot === 'object' &&
+        ((Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) || Array.isArray(aitGovSyncSnapshot.missingChallans))
+    ) {
+        const prevLen = Array.isArray(aitGovSyncSnapshot.missingChallans) ? aitGovSyncSnapshot.missingChallans.length : -1;
+        aitGovSyncSnapshot.missingChallans = aitMissingFromDbList.map(({ _i, _origIdx, govRowKey, ...rest }) => rest);
+        if (activeUid && prevLen !== aitGovSyncSnapshot.missingChallans.length) {
+            saveUserCache(activeUid, 'ait_gov_snapshot', aitGovSyncSnapshot, 'ait');
+        }
     }
     const btnBadge = document.getElementById('aitMissingBtnCountBadge');
     if (btnBadge) {
@@ -11094,6 +11134,11 @@ async function handleSaveAitPerson(keepOpen = false) {
         return alert("براہ کرم ڈیٹا بیس فہرست سے قانون گوئی/سرکل اور موضع منتخب کریں، اور نام درج کریں!");
     }
 
+    const sourceMissingItem = (missingIdx >= 0 && Array.isArray(aitMissingFromDbList))
+        ? (aitMissingFromDbList[missingIdx] || null)
+        : null;
+    const sourceGovKey = sourceMissingItem ? getAitGovRowDismissKey(sourceMissingItem) : '';
+
     const resolveCache = new Map();
     const todayKey = getLocalYMD(new Date());
     let savedPerson = null;
@@ -11149,6 +11194,7 @@ async function handleSaveAitPerson(keepOpen = false) {
             circle, mouza, tehsil, name, fatherName, cnic, psid, taxYear, type, area, caste, amount, paymentStatus,
             paymentDate: newPayDate,
             remarks: missingIdx >= 0 ? 'گورنمنٹ لسٹ سے شامل کردہ' : '',
+            ...(sourceGovKey ? { sourceGovKey } : {}),
             matchLocked: false
         };
         aitTaxpayers.push(savedPerson);
@@ -11158,12 +11204,13 @@ async function handleSaveAitPerson(keepOpen = false) {
         resolveAitTaxpayerLinks([savedPerson]);
     }
     const ledgerUpdated = reconcileAitDailyLedgerFromTaxpayers();
-    await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
-    await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
-    if (ledgerUpdated || activeUid) {
-        if (activeUid) saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, 'ait');
-        schedulePortalStateSync();
+
+    // Update Missing list, local cache, badges, and UI IMMEDIATELY before slow cloud writes
+    if (activeUid) {
+        saveUserCache(activeUid, 'taxpayers', aitTaxpayers, 'ait');
+        saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, 'ait');
     }
+    updateAitTaxpayersBadges();
     renderAitModalIfOpen();
     if (document.getElementById('aitMissingFromGovModal')?.classList.contains('show')) {
         renderAitMissingFromGovTable();
@@ -11207,6 +11254,12 @@ async function handleSaveAitPerson(keepOpen = false) {
         if (modalEl && window.bootstrap && window.bootstrap.Modal) {
             window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
         }
+    }
+
+    await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true });
+    await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true });
+    if (ledgerUpdated || activeUid || missingIdx >= 0) {
+        schedulePortalStateSync();
     }
 }
 
@@ -17138,6 +17191,7 @@ async function handleSaveMissingAitAssign() {
 
     const cleanItemPsid = isRealPsidValue(item.psid) ? normalizePsidKey(item.psid) : '';
     const cleanItemCnic = cleanAitDigitIdText(item.cnic || item.cnicKey || '');
+    const sourceGovKey = getAitGovRowDismissKey(item);
 
     if (existingIdx >= 0) {
         const person = aitTaxpayers[existingIdx];
@@ -17155,6 +17209,7 @@ async function handleSaveMissingAitAssign() {
             taxYear: item.taxYear || person.taxYear || '',
             paymentDate: effectiveDate,
             paymentStatus: 'PAID',
+            ...(sourceGovKey ? { sourceGovKey } : {}),
             matchedCircle: selectedCircle,
             matchedMouzaKey: normMouza,
             matchedMouzaStrippedKey: stripMouza || normMouza,
@@ -17179,6 +17234,7 @@ async function handleSaveMissingAitAssign() {
             area: '',
             caste: '',
             remarks: 'گورنمنٹ لسٹ سے شامل کردہ',
+            ...(sourceGovKey ? { sourceGovKey } : {}),
             paymentStatus: 'PAID',
             matchedCircle: selectedCircle,
             matchedMouzaKey: normMouza,
@@ -17188,17 +17244,21 @@ async function handleSaveMissingAitAssign() {
         });
     }
 
+    const modalEl = document.getElementById('aitAssignMissingModal');
+    if (modalEl && window.bootstrap) {
+        bootstrap.Modal.getInstance(modalEl)?.hide();
+    }
+
     await cleanDuplicateUnassignedAitRecords({ saveToCloud: false, showAlert: false });
+    updateAitTaxpayersBadges();
+    if (document.getElementById('aitMissingFromGovModal')?.classList.contains('show')) {
+        renderAitMissingFromGovTable();
+    }
     await saveAitTaxpayersToStorageAndCloud({ skipReportRefresh: true, keepCloudSavingStatus: true });
     await syncAitMouzaTotalsToMaster([], { skipReportRefresh: true, keepCloudSavingStatus: true });
     recordCirclePaidDeltasIntoLedger(beforePaidSnapshot, captureCirclePaidMap('ait'), effectiveDate, 'ait');
     await syncUserBackupToCloud('ait');
     setCloudStatus("Cloud Synced 🟢");
-
-    const modalEl = document.getElementById('aitAssignMissingModal');
-    if (modalEl && window.bootstrap) {
-        bootstrap.Modal.getInstance(modalEl)?.hide();
-    }
 
     renderAitModalIfOpen();
     if (document.getElementById('dailyLedgerModal')?.classList.contains('show')) {
