@@ -1679,6 +1679,7 @@ function setupWbEventListeners() {
     document.getElementById('btnDeleteReportCircle')?.addEventListener('click', handleDeleteSelectedReportCircle);
     document.getElementById('btnRestoreExcludedAitCircles')?.addEventListener('click', handleRestoreExcludedAitCircles);
     document.getElementById('btnOpenAitMissingList')?.addEventListener('click', openAitMissingFromGovModal);
+    document.getElementById('btnClearAitMissingList')?.addEventListener('click', handleClearAitMissingList);
     document.getElementById('aitMissingStatusFilter')?.addEventListener('change', renderAitMissingFromGovTable);
     document.getElementById('aitMissingSearchInput')?.addEventListener('input', renderAitMissingFromGovTable);
     document.getElementById('aitPersonCircle')?.addEventListener('change', () => {
@@ -7783,6 +7784,9 @@ function updateAitTaxpayersBadges() {
 }
 
 function getEffectiveGovChallansSourceList() {
+    if (aitGovSyncSnapshot && aitGovSyncSnapshot.missingListCleared === true) {
+        return [];
+    }
     if (Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) {
         return aitLastGovChallans;
     }
@@ -7808,9 +7812,17 @@ function getAitGovRowDismissKey(g) {
 }
 
 function computeMissingGovRowsAgainstDb(sourceGovList = null) {
+    if (!sourceGovList && aitGovSyncSnapshot && aitGovSyncSnapshot.missingListCleared === true) {
+        return [];
+    }
     const rawList = Array.isArray(sourceGovList) ? sourceGovList : getEffectiveGovChallansSourceList();
     if (!Array.isArray(rawList) || rawList.length === 0) return [];
 
+    const dismissedSet = new Set(
+        Array.isArray(aitGovSyncSnapshot?.dismissedMissingKeys)
+            ? aitGovSyncSnapshot.dismissedMissingKeys.map(k => String(k || '').trim()).filter(Boolean)
+            : []
+    );
     const aitByGovKey = new Map();
     const aitByPsid = new Map();
     const aitByCnic = new Map();
@@ -7871,13 +7883,19 @@ function computeMissingGovRowsAgainstDb(sourceGovList = null) {
     const matchedDbIndices = new Set();
     const matchedRowIndices = new Set();
 
-    // Pass 0: Explicitly added from Missing modal (even if user adjusted fields)
+    // Pass 0: Explicitly added or dismissed from Missing modal
     normalizedItems.forEach(item => {
-        if (!item.govRowKey || !aitByGovKey.has(item.govRowKey)) return;
-        const idx = aitByGovKey.get(item.govRowKey);
-        if (!matchedDbIndices.has(idx)) {
-            matchedDbIndices.add(idx);
+        if (!item.govRowKey) return;
+        if (dismissedSet.has(item.govRowKey)) {
             matchedRowIndices.add(item._i);
+            return;
+        }
+        if (aitByGovKey.has(item.govRowKey)) {
+            const idx = aitByGovKey.get(item.govRowKey);
+            if (!matchedDbIndices.has(idx)) {
+                matchedDbIndices.add(idx);
+                matchedRowIndices.add(item._i);
+            }
         }
     });
 
@@ -7938,7 +7956,7 @@ function updateAitMissingListState() {
     if (
         aitGovSyncSnapshot &&
         typeof aitGovSyncSnapshot === 'object' &&
-        ((Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) || Array.isArray(aitGovSyncSnapshot.missingChallans))
+        (aitGovSyncSnapshot.missingListCleared === true || (Array.isArray(aitLastGovChallans) && aitLastGovChallans.length > 0) || Array.isArray(aitGovSyncSnapshot.missingChallans))
     ) {
         const prevLen = Array.isArray(aitGovSyncSnapshot.missingChallans) ? aitGovSyncSnapshot.missingChallans.length : -1;
         aitGovSyncSnapshot.missingChallans = aitMissingFromDbList.map(({ _i, _origIdx, govRowKey, ...rest }) => rest);
@@ -7953,6 +7971,9 @@ function updateAitMissingListState() {
         btnBadge.classList.toggle('text-white', cnt > 0);
         btnBadge.classList.toggle('bg-dark', cnt === 0);
         btnBadge.classList.toggle('text-warning', cnt === 0);
+    }
+    if (document.getElementById('aitMissingFromGovModal')?.classList.contains('show')) {
+        renderAitMissingFromGovTable();
     }
 }
 
@@ -8044,6 +8065,38 @@ window.openAddMissingGovPersonModal = (origIdx) => {
     if (!item) return;
     openAddAitPersonModal({ prefillMissing: item, missingIdx: origIdx });
 };
+
+async function handleClearAitMissingList() {
+    if (!confirm("کیا آپ اس Missing فہرست کو صاف (Clear) کرنا چاہتے ہیں؟\n\n(آپ کے محفوظ شدہ AIT ڈیٹا بیس یا رپورٹس پر کوئی اثر نہیں پڑے گا؛ صرف پرانی Missing فہرست خالی ہو جائے گی)")) {
+        return;
+    }
+    aitLastGovChallans = [];
+    aitMissingFromDbList = [];
+    if (activeUid) {
+        removeUserCache(activeUid, 'ait_gov_all_challans', 'ait');
+    }
+    if (!aitGovSyncSnapshot || typeof aitGovSyncSnapshot !== 'object') {
+        aitGovSyncSnapshot = { paidChallans: [] };
+    }
+    aitGovSyncSnapshot.missingChallans = [];
+    aitGovSyncSnapshot.missingListCleared = true;
+    aitGovSyncSnapshot.dismissedMissingKeys = [];
+    if (activeUid) {
+        saveUserCache(activeUid, 'ait_gov_snapshot', aitGovSyncSnapshot, 'ait');
+    }
+    const searchEl = document.getElementById('aitMissingSearchInput');
+    if (searchEl) searchEl.value = '';
+    const filterEl = document.getElementById('aitMissingStatusFilter');
+    if (filterEl) filterEl.value = 'all';
+
+    updateAitMissingListState();
+    renderAitMissingFromGovTable();
+    if (currentUser) {
+        setCloudStatus("Saving... 🟡");
+        await syncUserBackupToCloud('ait');
+        setCloudStatus("Cloud Synced 🟢");
+    }
+}
 
 async function loadAitTaxpayersFromCloud(uid, packCount) {
     if (!db || !uid) return;
@@ -11138,6 +11191,17 @@ async function handleSaveAitPerson(keepOpen = false) {
         ? (aitMissingFromDbList[missingIdx] || null)
         : null;
     const sourceGovKey = sourceMissingItem ? getAitGovRowDismissKey(sourceMissingItem) : '';
+    if (sourceGovKey) {
+        if (!aitGovSyncSnapshot || typeof aitGovSyncSnapshot !== 'object') {
+            aitGovSyncSnapshot = { paidChallans: [], missingChallans: [] };
+        }
+        const curDismissed = Array.isArray(aitGovSyncSnapshot.dismissedMissingKeys)
+            ? aitGovSyncSnapshot.dismissedMissingKeys
+            : [];
+        if (!curDismissed.includes(sourceGovKey)) {
+            aitGovSyncSnapshot.dismissedMissingKeys = [...curDismissed, sourceGovKey];
+        }
+    }
 
     const resolveCache = new Map();
     const todayKey = getLocalYMD(new Date());
@@ -11209,6 +11273,7 @@ async function handleSaveAitPerson(keepOpen = false) {
     if (activeUid) {
         saveUserCache(activeUid, 'taxpayers', aitTaxpayers, 'ait');
         saveUserCache(activeUid, 'daily_ledger', dailyRecoveryLedger, 'ait');
+        if (aitGovSyncSnapshot) saveUserCache(activeUid, 'ait_gov_snapshot', aitGovSyncSnapshot, 'ait');
     }
     updateAitTaxpayersBadges();
     renderAitModalIfOpen();
@@ -12544,6 +12609,10 @@ async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, op
             saveUserCache(activeUid, 'ait_gov_all_challans', aitLastGovChallans, 'ait');
         }
     }
+    if (aitGovSyncSnapshot && typeof aitGovSyncSnapshot === 'object') {
+        aitGovSyncSnapshot.missingListCleared = false;
+        aitGovSyncSnapshot.dismissedMissingKeys = [];
+    }
     aitMissingFromDbList = computeMissingGovRowsAgainstDb(aitLastGovChallans);
 
     aitGovSyncSnapshot = {
@@ -12556,7 +12625,9 @@ async function processAitCnicStatusParsedRows(parsedRows, selectedReportYear, op
         totalUnpaidCount: govUnpaidCount,
         totalUnpaidAmount: Math.round(govUnpaidAmount),
         paidChallans: finalPaidChallans,
-        missingChallans: aitMissingFromDbList.map(({ _i, _origIdx, ...rest }) => rest)
+        missingChallans: aitMissingFromDbList.map(({ _i, _origIdx, govRowKey, ...rest }) => rest),
+        missingListCleared: false,
+        dismissedMissingKeys: []
     };
     if (activeUid) {
         saveUserCache(activeUid, 'ait_gov_snapshot', aitGovSyncSnapshot, 'ait');
@@ -17192,6 +17263,17 @@ async function handleSaveMissingAitAssign() {
     const cleanItemPsid = isRealPsidValue(item.psid) ? normalizePsidKey(item.psid) : '';
     const cleanItemCnic = cleanAitDigitIdText(item.cnic || item.cnicKey || '');
     const sourceGovKey = getAitGovRowDismissKey(item);
+    if (sourceGovKey) {
+        if (!aitGovSyncSnapshot || typeof aitGovSyncSnapshot !== 'object') {
+            aitGovSyncSnapshot = { paidChallans: [], missingChallans: [] };
+        }
+        const curDismissed = Array.isArray(aitGovSyncSnapshot.dismissedMissingKeys)
+            ? aitGovSyncSnapshot.dismissedMissingKeys
+            : [];
+        if (!curDismissed.includes(sourceGovKey)) {
+            aitGovSyncSnapshot.dismissedMissingKeys = [...curDismissed, sourceGovKey];
+        }
+    }
 
     if (existingIdx >= 0) {
         const person = aitTaxpayers[existingIdx];
