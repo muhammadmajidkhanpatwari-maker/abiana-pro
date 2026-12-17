@@ -535,6 +535,9 @@
                         <button type="button" class="btn btn-success btn-sm fw-bold px-3 shadow-sm" id="btnOpenAitTaxpayersList">
                             📋 فہرست دیکھیں <span class="badge bg-light text-success ms-1" id="aitSeeListCountBadge">0</span>
                         </button>
+                        <button type="button" class="btn btn-warning text-dark btn-sm fw-bold px-3 shadow-sm" id="btnOpenAitMissingList" title="گورنمنٹ پورٹل کے وہ افراد دیکھیں جو ابھی تک ڈیٹا بیس میں شامل نہیں ہیں">
+                            🔍 Missing Add کریں <span class="badge bg-danger text-white ms-1" id="aitMissingBtnCountBadge">0</span>
+                        </button>
                         <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3 shadow-sm" id="btnOpenAitMouzaMatch" title="قانونگوئی / ریونیو سرکل اور ماسٹر ڈائریکٹری سے AIT موضع جات کے نام درست اور میچ کریں">
                             🔗 موضع میچ
                         </button>
@@ -566,6 +569,11 @@
                                 <li>
                                     <button type="button" class="dropdown-item fw-bold py-2" id="btnToolOpenDailyLedger">
                                         📅 روزانہ لیجر (Daily Ledger)
+                                    </button>
+                                </li>
+                                <li id="liRestoreExcludedAitCircles" class="d-none">
+                                    <button type="button" class="dropdown-item fw-bold text-primary py-2" id="btnRestoreExcludedAitCircles">
+                                        ♻️ حذف شدہ AIT سرکلز بحال کریں (<span id="aitExcludedCirclesCountBadge">0</span>)
                                     </button>
                                 </li>
                                 <li><hr class="dropdown-divider my-1"></li>
@@ -700,16 +708,19 @@
                 <div class="row g-3 align-items-center">
                     <div class="col-md-4" id="reportCircleCol">
                         <label class="form-label small fw-bold">1. قانونگوئی / ریونیو سرکل منتخب کریں:</label>
-                        <select class="form-select fw-bold border-info" id="reportCircleSelect">
-                            <option value="">-- ریونیو سرکل منتخب کریں --</option>
-                        </select>
+                        <div class="input-group">
+                            <select class="form-select fw-bold border-info" id="reportCircleSelect">
+                                <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                            </select>
+                            <button type="button" class="btn btn-outline-danger fw-bold px-2" id="btnDeleteReportCircle" title="منتخب کردہ قانونگوئی / ریونیو سرکل حذف کریں">🗑️ حذف</button>
+                        </div>
                     </div>
                     <div class="col-md-2" id="reportYearCol">
                         <label class="form-label small fw-bold">2. سال (Year):</label>
                         <select class="form-select fw-bold" id="reportYearSelect">
-                            <option value="2025" selected>2025</option>
                             <option value="2024">2024</option>
-                            <option value="2026">2026</option>
+                            <option value="2025">2025</option>
+                            <option value="2026" selected>2026</option>
                             <option value="2027">2027</option>
                         </select>
                     </div>
@@ -840,7 +851,7 @@
                         </div>
                         <div>
                             <h4 id="repGovDeptTitle" class="fw-bold text-dark mb-0">حکومت پنجاب - محکمہ انہار و آبپاشی</h4>
-                            <h5 class="fw-bold text-primary mb-0" id="repHeadingTitle">ای-آبیانہ وصولی و بقایا جات رپورٹ برائے سال 2025 فصل خریف</h5>
+                            <h5 class="fw-bold text-primary mb-0" id="repHeadingTitle">ای-آبیانہ وصولی و بقایا جات رپورٹ برائے سال 2026 فصل خریف</h5>
                         </div>
                         <div class="text-end">
                             <small class="fw-bold text-muted">تاریخ اجرا: <span id="repGeneratedDate">-</span></small>
@@ -1322,6 +1333,61 @@
 </div>
 
 <!-- ================================================================= -->
+<!-- MISSING FROM DB (GOV PORTAL VS OUR DATABASE) MODAL                -->
+<!-- ================================================================= -->
+<div class="modal fade" id="aitMissingFromGovModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-warning text-dark">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h5 class="modal-title fw-bold mb-0">🔍 گورنمنٹ پورٹل کے Missing افراد (جو ہمارے ڈیٹا بیس میں نہیں)</h5>
+                    <span class="badge bg-danger text-white fw-bold" id="aitMissingModalCountBadge">0 Missing</span>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="p-2 mb-2 rounded border bg-light d-flex flex-wrap justify-content-between align-items-center gap-2" id="aitMissingModalSummaryBar">
+                    <div class="small fw-bold text-dark" id="aitMissingModalSummaryText">گورنمنٹ پورٹل سے موازنہ کرنے کے لیے پہلے سنک یا CSV اپلوڈ کریں۔</div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <select class="form-select form-select-sm fw-bold" id="aitMissingStatusFilter" style="width: auto;">
+                            <option value="all">تمام (PAID + UNPAID)</option>
+                            <option value="PAID">✅ صرف PAID</option>
+                            <option value="UNPAID">❌ صرف UNPAID</option>
+                        </select>
+                        <input type="text" class="form-control form-control-sm" id="aitMissingSearchInput" autocomplete="off" placeholder="🔍 نام، ولدیت، CNIC یا PSID تلاش کریں..." style="min-width: 240px;">
+                    </div>
+                </div>
+                <div class="table-responsive" style="max-height: 62vh; overflow-y: auto;">
+                    <table class="table table-bordered table-hover table-sm align-middle text-center small mb-0">
+                        <thead class="table-warning sticky-top">
+                            <tr>
+                                <th style="width: 45px;">#</th>
+                                <th>نام</th>
+                                <th>ولدیت</th>
+                                <th>شناختی کارڈ (CNIC)</th>
+                                <th>PSID / چالان</th>
+                                <th>سال</th>
+                                <th>رقم</th>
+                                <th>اسٹیٹس</th>
+                                <th>موضع / سرکل اشارہ</th>
+                                <th style="width: 145px;">ایکشن</th>
+                            </tr>
+                        </thead>
+                        <tbody id="aitMissingModalTableBody">
+                            <tr><td colspan="10" class="text-center py-4 text-muted">کوئی Missing ریکارڈ نہیں ہے۔</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <small class="text-muted fw-semibold">ہر فرد کے آگے "➕ Add" دبا کر موضع، قانونگوئی اور باقی تمام تفصیل درج کر کے ڈیٹا بیس میں شامل کریں۔</small>
+                <button type="button" class="btn btn-secondary btn-sm fw-bold" data-bs-dismiss="modal">بند کریں</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ================================================================= -->
 <!-- ADD / EDIT SINGLE AIT TAXPAYER MODAL                              -->
 <!-- ================================================================= -->
 <div class="modal fade" id="aitPersonModal" tabindex="-1" aria-hidden="true">
@@ -1335,6 +1401,7 @@
                 <div id="aitPersonFeedback" class="alert alert-success py-2 small mb-2 d-none"></div>
                 <form id="aitPersonForm">
                     <input type="hidden" id="aitPersonEditId">
+                    <input type="hidden" id="aitPersonMissingSourceIdx" value="-1">
                     <div class="row g-2">
                         <div class="col-md-4">
                             <label class="form-label small fw-bold">قانون گوئی / سرکل (Circle):</label>
@@ -1358,19 +1425,27 @@
                             <label class="form-label small fw-bold">ولدیت (Father Name):</label>
                             <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonFatherName">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">شناختی کارڈ (CNIC):</label>
                             <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonCnic" placeholder="3230310410551">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">PSID / چالان نمبر:</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold font-monospace" id="aitPersonPsid" placeholder="4075...">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">ٹیکس سال (Tax Year):</label>
+                            <input type="text" dir="ltr" class="form-control form-control-sm fw-bold" id="aitPersonTaxYear" value="2026" placeholder="2026">
+                        </div>
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">قسم (Type):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonType" value="Crop" placeholder="Crop">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">رقبہ (K-M-F):</label>
                             <input type="text" dir="ltr" class="form-control form-control-sm" id="aitPersonArea" placeholder="131-1-0">
                         </div>
-                        <div class="col-md-6">
+                        <div class="col-md-4">
                             <label class="form-label small fw-bold">قوم (Caste):</label>
                             <input type="text" class="form-control form-control-sm" id="aitPersonCaste" placeholder="جٹ">
                         </div>
@@ -1817,7 +1892,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=9.7"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=9.9"></script>
 
 </body>
 </html>
