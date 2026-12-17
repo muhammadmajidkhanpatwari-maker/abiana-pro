@@ -1477,6 +1477,87 @@ body.patwari-lang-urdu #mLangFilter,
     color: #f8fafc !important;
 }
 
+/* Searchable DB-Only Dropdown Pickers & Report Circle Picker Menu */
+.wb-searchable-picker {
+    position: relative;
+}
+
+.wb-searchable-picker-btn {
+    cursor: pointer;
+    min-height: 31px;
+    background-color: var(--bs-body-bg, #ffffff);
+}
+
+.wb-searchable-picker-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1095;
+    border-radius: 10px;
+    overflow: hidden;
+    background-color: var(--card-bg, #ffffff);
+}
+
+.wb-searchable-picker-list {
+    max-height: 230px;
+    overflow-y: auto;
+}
+
+.wb-report-circle-menu .wb-searchable-picker-list {
+    max-height: 310px;
+}
+
+.wb-searchable-picker-item {
+    cursor: pointer;
+    font-size: 0.87rem;
+    padding: 7px 10px;
+    transition: background-color 0.14s ease, color 0.14s ease;
+    border-left: 0;
+    border-right: 0;
+}
+
+.wb-searchable-picker-item:hover {
+    background-color: rgba(13, 110, 253, 0.08);
+}
+
+.wb-searchable-picker-item.is-selected {
+    background-color: rgba(25, 135, 84, 0.14);
+    color: #0f5132;
+    font-weight: 700;
+}
+
+.wb-report-circle-menu .wb-searchable-picker-item.is-selected {
+    background-color: rgba(13, 202, 240, 0.16);
+    color: #055160;
+}
+
+[data-bs-theme="dark"] .wb-searchable-picker-menu {
+    background-color: #1e242b;
+    border-color: #3a4552 !important;
+}
+
+[data-bs-theme="dark"] .wb-searchable-picker-item {
+    background-color: #1e242b;
+    color: #e9ecef;
+    border-color: #2f3842;
+}
+
+[data-bs-theme="dark"] .wb-searchable-picker-item:hover {
+    background-color: #2a333e;
+}
+
+[data-bs-theme="dark"] .wb-searchable-picker-item.is-selected {
+    background-color: rgba(25, 135, 84, 0.3);
+    color: #a3cfbb;
+}
+
+[data-bs-theme="dark"] .wb-report-circle-menu .wb-searchable-picker-item.is-selected {
+    background-color: rgba(13, 202, 240, 0.25);
+    color: #9eeaf9;
+}
+
+
 
 
 

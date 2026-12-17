@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="css/style.css?v=7.3" rel="stylesheet">
+    <link href="css/style.css?v=7.4" rel="stylesheet">
 
     <!-- Fast Local Session Hydration -->
     <script>
@@ -708,11 +708,20 @@
                 <div class="row g-3 align-items-center">
                     <div class="col-md-4" id="reportCircleCol">
                         <label class="form-label small fw-bold">1. قانونگوئی / ریونیو سرکل منتخب کریں:</label>
-                        <div class="input-group">
-                            <select class="form-select fw-bold border-info" id="reportCircleSelect">
-                                <option value="">-- ریونیو سرکل منتخب کریں --</option>
-                            </select>
-                            <button type="button" class="btn btn-outline-danger fw-bold px-2" id="btnDeleteReportCircle" title="منتخب کردہ قانونگوئی / ریونیو سرکل حذف کریں">🗑️ حذف</button>
+                        <select class="form-select fw-bold border-info d-none" id="reportCircleSelect">
+                            <option value="">-- ریونیو سرکل منتخب کریں --</option>
+                        </select>
+                        <div class="wb-searchable-picker" id="reportCirclePicker">
+                            <button type="button" class="form-select fw-bold border-info text-start d-flex align-items-center justify-content-between" id="reportCirclePickerBtn" aria-expanded="false">
+                                <span id="reportCirclePickerLabel" class="text-truncate">-- ریونیو سرکل منتخب کریں --</span>
+                            </button>
+                            <div id="reportCirclePickerMenu" class="wb-searchable-picker-menu wb-report-circle-menu card shadow-lg border-info d-none">
+                                <div class="p-2 border-bottom bg-body-tertiary d-flex align-items-center gap-2">
+                                    <input type="search" class="form-control form-control-sm fw-bold" id="reportCirclePickerSearch" placeholder="🔍 قانونگوئی / سرکل تلاش کریں..." autocomplete="off">
+                                    <button type="button" class="btn btn-success btn-sm fw-bold text-nowrap px-2" id="btnAddInsideReportCircleMenu" title="نیا سرکل / موضع شامل کریں">➕ Add</button>
+                                </div>
+                                <div id="reportCirclePickerList" class="wb-searchable-picker-list list-group list-group-flush"></div>
+                            </div>
                         </div>
                     </div>
                     <div class="col-md-2" id="reportYearCol">
@@ -1405,13 +1414,33 @@
                     <div class="row g-2">
                         <div class="col-md-4">
                             <label class="form-label small fw-bold">قانون گوئی / سرکل (Circle):</label>
-                            <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonCircle" list="dlAitCircles" placeholder="مثال: گرمانی" required>
-                            <datalist id="dlAitCircles"></datalist>
+                            <input type="hidden" id="aitPersonCircle" value="">
+                            <div class="wb-searchable-picker" id="aitPersonCirclePicker">
+                                <button type="button" class="form-select form-select-sm fw-bold text-start wb-searchable-picker-btn d-flex align-items-center justify-content-between" id="aitPersonCirclePickerBtn" aria-expanded="false">
+                                    <span id="aitPersonCirclePickerLabel" class="text-truncate text-muted">-- سرکل منتخب کریں --</span>
+                                </button>
+                                <div id="aitPersonCirclePickerMenu" class="wb-searchable-picker-menu card shadow-lg border-success d-none">
+                                    <div class="p-2 border-bottom bg-body-tertiary">
+                                        <input type="search" class="form-control form-control-sm fw-bold" id="aitPersonCircleSearchInput" placeholder="🔍 سرکل تلاش کریں..." autocomplete="off">
+                                    </div>
+                                    <div id="aitPersonCirclePickerList" class="wb-searchable-picker-list list-group list-group-flush"></div>
+                                </div>
+                            </div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-bold">موضع (Mouza):</label>
-                            <input type="text" class="form-control form-control-sm fw-bold" id="aitPersonMouza" list="dlAitMouzas" placeholder="مثال: پتی چاکر خان" required>
-                            <datalist id="dlAitMouzas"></datalist>
+                            <input type="hidden" id="aitPersonMouza" value="">
+                            <div class="wb-searchable-picker" id="aitPersonMouzaPicker">
+                                <button type="button" class="form-select form-select-sm fw-bold text-start wb-searchable-picker-btn d-flex align-items-center justify-content-between" id="aitPersonMouzaPickerBtn" aria-expanded="false">
+                                    <span id="aitPersonMouzaPickerLabel" class="text-truncate text-muted">-- موضع منتخب کریں --</span>
+                                </button>
+                                <div id="aitPersonMouzaPickerMenu" class="wb-searchable-picker-menu card shadow-lg border-success d-none">
+                                    <div class="p-2 border-bottom bg-body-tertiary">
+                                        <input type="search" class="form-control form-control-sm fw-bold" id="aitPersonMouzaSearchInput" placeholder="🔍 موضع تلاش کریں..." autocomplete="off">
+                                    </div>
+                                    <div id="aitPersonMouzaPickerList" class="wb-searchable-picker-list list-group list-group-flush"></div>
+                                </div>
+                            </div>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label small fw-bold">تحصیل (Tehsil):</label>
@@ -1505,10 +1534,12 @@
                             <option value="">-- موجودہ سرکل منتخب کریں --</option>
                         </select>
                         <input type="text" class="form-control form-control-sm fw-bold" id="editAitMouzaNewCircle" list="dlAitCircles" required>
+                        <datalist id="dlAitCircles"></datalist>
                     </div>
                     <div class="mb-2">
                         <label class="form-label small fw-bold">نام موضع (Mouza):</label>
                         <input type="text" class="form-control form-control-sm fw-bold" id="editAitMouzaNewName" list="dlAitMouzas" required>
+                        <datalist id="dlAitMouzas"></datalist>
                     </div>
                 </form>
             </div>
@@ -1892,7 +1923,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=9.9"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=10.0"></script>
 
 </body>
 </html>

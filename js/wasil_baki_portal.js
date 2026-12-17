@@ -530,6 +530,12 @@ function applyWbPortalModeUI(mode = activeWbMode) {
     if (delReportCircleBtn) {
         delReportCircleBtn.classList.toggle('d-none', !isAit);
     }
+    if (typeof renderReportCirclePickerMenu === 'function') {
+        renderReportCirclePickerMenu();
+    }
+    if (typeof syncReportCirclePickerButtonText === 'function') {
+        syncReportCirclePickerButtonText();
+    }
 
     const aitMouzaMatchBtn = document.getElementById('btnOpenAitMouzaMatch');
     if (aitMouzaMatchBtn) {
@@ -1656,6 +1662,7 @@ function setupWbEventListeners() {
     document.getElementById('repStatementDistrictSelect')?.addEventListener('change', populateStatementTehsilOptions);
     document.getElementById('reportCircleSelect')?.addEventListener('change', (e) => {
         const val = e.target?.value || '';
+        syncReportCirclePickerButtonText();
         if (val === '__ALL_CIRCLES__') {
             const scopeEl = document.getElementById('wbReportScope');
             if (scopeEl) scopeEl.value = 'circle';
@@ -1668,13 +1675,16 @@ function setupWbEventListeners() {
             handleGenerateReport({ silent: true });
         }
     });
+    setupWbSearchablePickerListeners();
     document.getElementById('btnDeleteReportCircle')?.addEventListener('click', handleDeleteSelectedReportCircle);
     document.getElementById('btnRestoreExcludedAitCircles')?.addEventListener('click', handleRestoreExcludedAitCircles);
     document.getElementById('btnOpenAitMissingList')?.addEventListener('click', openAitMissingFromGovModal);
     document.getElementById('aitMissingStatusFilter')?.addEventListener('change', renderAitMissingFromGovTable);
     document.getElementById('aitMissingSearchInput')?.addEventListener('input', renderAitMissingFromGovTable);
-    document.getElementById('aitPersonCircle')?.addEventListener('input', () => populateAitPersonMouzaDatalistForCircle());
-    document.getElementById('aitPersonCircle')?.addEventListener('change', () => populateAitPersonMouzaDatalistForCircle());
+    document.getElementById('aitPersonCircle')?.addEventListener('change', () => {
+        syncAitPersonCirclePickerUi();
+        renderAitPersonMouzaPickerList();
+    });
     document.getElementById('reportYearSelect')?.addEventListener('change', (e) => {
         try { localStorage.setItem(`abiana_wb_last_year_${activeWbMode}`, e.target.value || '2026'); } catch (err) {}
         if ((document.getElementById('wbReportScope')?.value || 'circle') === 'circle' && document.getElementById('reportCircleSelect')?.value) {
@@ -1832,6 +1842,7 @@ function setupWbEventListeners() {
         handleSaveAitPerson(false);
     });
     document.getElementById('aitPersonModal')?.addEventListener('hidden.bs.modal', () => {
+        closeAllWbSearchablePickers();
         const personModalEl = document.getElementById('aitPersonModal');
         if (personModalEl) personModalEl.style.zIndex = '';
         const listModalEl = document.getElementById('aitTaxpayersListModal');
@@ -2743,11 +2754,334 @@ window.deleteMasterCircle = async (circleName) => {
     }
 };
 
-async function handleDeleteSelectedReportCircle() {
+function closeAllWbSearchablePickers(exceptMenuId = '') {
+    [
+        { menuId: 'reportCirclePickerMenu', btnId: 'reportCirclePickerBtn' },
+        { menuId: 'aitPersonCirclePickerMenu', btnId: 'aitPersonCirclePickerBtn' },
+        { menuId: 'aitPersonMouzaPickerMenu', btnId: 'aitPersonMouzaPickerBtn' }
+    ].forEach(({ menuId, btnId }) => {
+        if (exceptMenuId && menuId === exceptMenuId) return;
+        const menuEl = document.getElementById(menuId);
+        const btnEl = document.getElementById(btnId);
+        if (menuEl) menuEl.classList.add('d-none');
+        if (btnEl) btnEl.setAttribute('aria-expanded', 'false');
+    });
+}
+
+function getExcludedAitCircleDisplayName(normCircle) {
+    const nk = normalizeEngKey(normCircle);
+    let found = '';
+    for (const m of (masterMouzas || [])) {
+        if (m && m.revenueCircle && normalizeEngKey(m.revenueCircle) === nk) {
+            found = m.revenueCircle;
+            break;
+        }
+    }
+    if (!found) {
+        for (const map of (patwarMappings || [])) {
+            if (map && map.revenueCircle && normalizeEngKey(map.revenueCircle) === nk) {
+                found = map.revenueCircle;
+                break;
+            }
+        }
+    }
+    if (!found) {
+        for (const pc of (patwarCircles || [])) {
+            if (pc && pc.revenueCircle && normalizeEngKey(pc.revenueCircle) === nk) {
+                found = pc.revenueCircle;
+                break;
+            }
+        }
+    }
+    if (!found) {
+        for (const p of (aitTaxpayers || [])) {
+            const c = (p && (p.matchedCircle || p.circle)) || '';
+            if (c && normalizeEngKey(c) === nk) {
+                found = c;
+                break;
+            }
+        }
+    }
+    const rawName = found || normCircle;
+    const urduName = toUrduName(rawName);
+    const label = (urduName && urduName.toLowerCase() !== rawName.toLowerCase())
+        ? `${urduName} (${rawName})`
+        : (urduName || rawName);
+    return {
+        normKey: nk,
+        rawName,
+        urduName,
+        label,
+        searchText: `${rawName} ${urduName} ${normalizeUrduMatchKey(urduName)} ${nk}`.toLowerCase()
+    };
+}
+
+function syncReportCirclePickerButtonText() {
+    const rSelect = document.getElementById('reportCircleSelect');
+    const labelEl = document.getElementById('reportCirclePickerLabel');
+    if (!rSelect || !labelEl) return;
+    const val = (rSelect.value || '').trim();
+    if (!val) {
+        labelEl.innerText = '-- ریونیو سرکل منتخب کریں --';
+        labelEl.classList.add('text-muted');
+    } else if (val === '__ALL_CIRCLES__') {
+        labelEl.innerText = '📚 تمام قانونگوئیاں + تحصیل رپورٹ (All Qanungoi + Tehsil)';
+        labelEl.classList.remove('text-muted');
+    } else {
+        const u = toUrduName(val);
+        labelEl.innerText = (u && u.toLowerCase() !== val.toLowerCase()) ? `${u} (${val})` : (u || val);
+        labelEl.classList.remove('text-muted');
+    }
+}
+
+function renderReportCirclePickerMenu() {
+    const listEl = document.getElementById('reportCirclePickerList');
+    const rSelect = document.getElementById('reportCircleSelect');
+    if (!listEl) return;
+
+    const aitActive = isAitMode();
+    const reportCircles = aitActive ? getAitReportCircles() : getUniqueCircles();
+    const curVal = (rSelect?.value || '').trim();
+    const rawQuery = (document.getElementById('reportCirclePickerSearch')?.value || '').trim().toLowerCase();
+    const urduQuery = normalizeUrduMatchKey(rawQuery);
+    const matchesQuery = (text) => {
+        if (!rawQuery) return true;
+        const t = String(text || '').toLowerCase();
+        return t.includes(rawQuery) || (urduQuery && normalizeUrduMatchKey(t).includes(urduQuery));
+    };
+
+    const parts = [];
+    if (reportCircles.length > 0 && (!rawQuery || matchesQuery('تمام قانونگوئیاں تحصیل رپورٹ all qanungoi tehsil'))) {
+        const allSelected = curVal === '__ALL_CIRCLES__' ? ' is-selected' : '';
+        parts.push(`
+            <div class="list-group-item wb-searchable-picker-item d-flex align-items-center justify-content-between gap-2${allSelected}" data-select-report-circle="__ALL_CIRCLES__">
+                <span class="fw-bold text-primary text-truncate">📚 تمام قانونگوئیاں + تحصیل رپورٹ (All Qanungoi + Tehsil)</span>
+            </div>
+        `);
+    }
+
+    const filteredActive = reportCircles.filter(c => {
+        const u = toUrduName(c);
+        return matchesQuery(`${c} ${u}`);
+    });
+
+    if (filteredActive.length > 0) {
+        filteredActive.forEach(c => {
+            const u = toUrduName(c);
+            const disp = (u && u.toLowerCase() !== c.toLowerCase()) ? `${u} (${c})` : (u || c);
+            const isSel = curVal === c ? ' is-selected' : '';
+            const delBtnHtml = aitActive
+                ? `<button type="button" class="btn btn-outline-danger btn-sm fw-bold px-2 py-0 flex-shrink-0" data-delete-report-circle="${escHtml(c)}" title="صرف AIT رپورٹ فہرست سے حذف کریں">🗑️ حذف</button>`
+                : '';
+            parts.push(`
+                <div class="list-group-item wb-searchable-picker-item d-flex align-items-center justify-content-between gap-2${isSel}" data-select-report-circle="${escHtml(c)}">
+                    <span class="fw-bold text-truncate">${escHtml(disp)}</span>
+                    ${delBtnHtml}
+                </div>
+            `);
+        });
+    } else if (!rawQuery) {
+        parts.push('<div class="p-3 text-center text-muted small fw-bold">کوئی ریونیو سرکل موجود نہیں۔ اوپر "➕ Add" بٹن سے شامل کریں۔</div>');
+    }
+
+    if (aitActive && Array.isArray(aitExcludedCircles) && aitExcludedCircles.length > 0) {
+        const excludedItems = aitExcludedCircles
+            .map(nk => getExcludedAitCircleDisplayName(nk))
+            .filter(ex => matchesQuery(`${ex.label} ${ex.searchText}`));
+        if (excludedItems.length > 0) {
+            const restoreAllBtn = excludedItems.length > 1
+                ? `<button type="button" class="btn btn-link btn-sm p-0 fw-bold text-primary text-decoration-none" data-restore-all-report-circles="1">♻️ سب بحال کریں</button>`
+                : '';
+            parts.push(`
+                <div class="px-2 py-1 bg-body-secondary border-top border-bottom d-flex align-items-center justify-content-between small fw-bold text-secondary">
+                    <span>حذف شدہ سرکلز (دوبارہ شامل کریں):</span>
+                    ${restoreAllBtn}
+                </div>
+            `);
+            excludedItems.forEach(ex => {
+                parts.push(`
+                    <div class="list-group-item d-flex align-items-center justify-content-between gap-2 py-1 px-2 bg-body-tertiary">
+                        <span class="small text-muted text-decoration-line-through fw-semibold text-truncate">${escHtml(ex.label)}</span>
+                        <button type="button" class="btn btn-outline-success btn-sm fw-bold px-2 py-0 flex-shrink-0" data-restore-report-circle="${escHtml(ex.normKey)}" title="اس سرکل کو دوبارہ AIT فہرست میں شامل کریں">➕ Add</button>
+                    </div>
+                `);
+            });
+        }
+    }
+
+    if (parts.length === 0) {
+        parts.push('<div class="p-3 text-center text-muted small fw-bold">تلاش کے مطابق کوئی سرکل نہیں ملا۔</div>');
+    }
+
+    listEl.innerHTML = parts.join('');
+    syncReportCirclePickerButtonText();
+}
+
+function setupWbSearchablePickerListeners() {
+    if (document.body && document.body.dataset.wbPickersBound === '1') return;
+    if (document.body) document.body.dataset.wbPickersBound = '1';
+
+    const repBtn = document.getElementById('reportCirclePickerBtn');
+    const repMenu = document.getElementById('reportCirclePickerMenu');
+    const repSearch = document.getElementById('reportCirclePickerSearch');
+    const repList = document.getElementById('reportCirclePickerList');
+    const repAddBtn = document.getElementById('btnAddInsideReportCircleMenu');
+
+    repBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!repMenu) return;
+        const willOpen = repMenu.classList.contains('d-none');
+        closeAllWbSearchablePickers(willOpen ? 'reportCirclePickerMenu' : '');
+        if (willOpen) {
+            if (repSearch) repSearch.value = '';
+            renderReportCirclePickerMenu();
+            repMenu.classList.remove('d-none');
+            repBtn.setAttribute('aria-expanded', 'true');
+            setTimeout(() => repSearch?.focus(), 15);
+        } else {
+            repMenu.classList.add('d-none');
+            repBtn.setAttribute('aria-expanded', 'false');
+        }
+    });
+
+    repSearch?.addEventListener('input', () => renderReportCirclePickerMenu());
+    repSearch?.addEventListener('click', (e) => e.stopPropagation());
+
+    repAddBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeAllWbSearchablePickers();
+        openManualAddMouzaModal();
+    });
+
+    repList?.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-delete-report-circle]');
+        if (delBtn) {
+            e.stopPropagation();
+            const targetCircle = delBtn.getAttribute('data-delete-report-circle') || '';
+            if (targetCircle) handleDeleteReportCircleByName(targetCircle);
+            return;
+        }
+        const restoreBtn = e.target.closest('[data-restore-report-circle]');
+        if (restoreBtn) {
+            e.stopPropagation();
+            const normKey = restoreBtn.getAttribute('data-restore-report-circle') || '';
+            if (normKey) handleRestoreSingleExcludedAitCircle(normKey);
+            return;
+        }
+        const restoreAllBtn = e.target.closest('[data-restore-all-report-circles]');
+        if (restoreAllBtn) {
+            e.stopPropagation();
+            handleRestoreExcludedAitCircles();
+            return;
+        }
+        const item = e.target.closest('[data-select-report-circle]');
+        if (item) {
+            e.stopPropagation();
+            const circleVal = item.getAttribute('data-select-report-circle') || '';
+            const rSelect = document.getElementById('reportCircleSelect');
+            if (rSelect) {
+                rSelect.value = circleVal;
+                syncReportCirclePickerButtonText();
+                closeAllWbSearchablePickers();
+                rSelect.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    });
+
+    const pCircBtn = document.getElementById('aitPersonCirclePickerBtn');
+    const pCircMenu = document.getElementById('aitPersonCirclePickerMenu');
+    const pCircSearch = document.getElementById('aitPersonCircleSearchInput');
+    const pCircList = document.getElementById('aitPersonCirclePickerList');
+
+    pCircBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!pCircMenu) return;
+        const willOpen = pCircMenu.classList.contains('d-none');
+        closeAllWbSearchablePickers(willOpen ? 'aitPersonCirclePickerMenu' : '');
+        if (willOpen) {
+            if (pCircSearch) pCircSearch.value = '';
+            renderAitPersonCirclePickerList();
+            pCircMenu.classList.remove('d-none');
+            pCircBtn.setAttribute('aria-expanded', 'true');
+            setTimeout(() => pCircSearch?.focus(), 15);
+        } else {
+            pCircMenu.classList.add('d-none');
+            pCircBtn.setAttribute('aria-expanded', 'false');
+        }
+    });
+
+    pCircSearch?.addEventListener('input', () => renderAitPersonCirclePickerList());
+    pCircSearch?.addEventListener('click', (e) => e.stopPropagation());
+
+    pCircList?.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-select-ait-circle]');
+        if (!item) return;
+        e.stopPropagation();
+        const val = item.getAttribute('data-select-ait-circle') || '';
+        setAitPersonCircleSelection(val);
+        closeAllWbSearchablePickers();
+    });
+
+    const pMouzaBtn = document.getElementById('aitPersonMouzaPickerBtn');
+    const pMouzaMenu = document.getElementById('aitPersonMouzaPickerMenu');
+    const pMouzaSearch = document.getElementById('aitPersonMouzaSearchInput');
+    const pMouzaList = document.getElementById('aitPersonMouzaPickerList');
+
+    pMouzaBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!pMouzaMenu) return;
+        const willOpen = pMouzaMenu.classList.contains('d-none');
+        closeAllWbSearchablePickers(willOpen ? 'aitPersonMouzaPickerMenu' : '');
+        if (willOpen) {
+            if (pMouzaSearch) pMouzaSearch.value = '';
+            renderAitPersonMouzaPickerList();
+            pMouzaMenu.classList.remove('d-none');
+            pMouzaBtn.setAttribute('aria-expanded', 'true');
+            setTimeout(() => pMouzaSearch?.focus(), 15);
+        } else {
+            pMouzaMenu.classList.add('d-none');
+            pMouzaBtn.setAttribute('aria-expanded', 'false');
+        }
+    });
+
+    pMouzaSearch?.addEventListener('input', () => renderAitPersonMouzaPickerList());
+    pMouzaSearch?.addEventListener('click', (e) => e.stopPropagation());
+
+    pMouzaList?.addEventListener('click', (e) => {
+        const item = e.target.closest('[data-select-ait-mouza]');
+        if (!item) return;
+        e.stopPropagation();
+        const val = item.getAttribute('data-select-ait-mouza') || '';
+        setAitPersonMouzaSelection(val);
+        closeAllWbSearchablePickers();
+    });
+
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.wb-searchable-picker')) {
+            closeAllWbSearchablePickers();
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            const anyOpen = ['reportCirclePickerMenu', 'aitPersonCirclePickerMenu', 'aitPersonMouzaPickerMenu']
+                .some(id => {
+                    const el = document.getElementById(id);
+                    return el && !el.classList.contains('d-none');
+                });
+            if (anyOpen) {
+                closeAllWbSearchablePickers();
+                e.stopPropagation();
+            }
+        }
+    });
+}
+
+async function handleDeleteReportCircleByName(circleName) {
     if (!isAitMode()) {
         return alert("یہ حذف بٹن صرف AIT Recovery سسٹم کے لیے ہے۔ e-Abiana یا ماسٹر فائل سے سرکل حذف نہیں کیا جا سکتا۔");
     }
-    const circle = (document.getElementById('reportCircleSelect')?.value || '').trim();
+    const circle = String(circleName || '').trim();
     if (!circle || circle === '__ALL_CIRCLES__') {
         return alert("براہ کرم حذف کرنے کے لیے کوئی ایک قانونگوئی / ریونیو سرکل منتخب کریں!");
     }
@@ -2780,6 +3114,43 @@ async function handleDeleteSelectedReportCircle() {
             const tfoot = document.getElementById('reportTableFoot');
             if (tbody) tbody.innerHTML = '<tr><td colspan="9" class="text-center py-4 text-muted">رپورٹ دیکھنے کے لیے اوپر سے قانونگوئی / ریونیو سرکل منتخب کریں۔</td></tr>';
             if (tfoot) tfoot.innerHTML = '';
+        }
+    }
+
+    if (currentUser) {
+        setCloudStatus("Saving... 🟡");
+        await syncUserBackupToCloud('ait');
+        setCloudStatus("Cloud Synced 🟢");
+    }
+}
+
+async function handleDeleteSelectedReportCircle() {
+    const circle = (document.getElementById('reportCircleSelect')?.value || '').trim();
+    return handleDeleteReportCircleByName(circle);
+}
+
+async function handleRestoreSingleExcludedAitCircle(normCircle) {
+    if (!isAitMode()) return;
+    const nk = normalizeEngKey(normCircle);
+    if (!nk || !Array.isArray(aitExcludedCircles) || !aitExcludedCircles.includes(nk)) return;
+
+    aitExcludedCircles = aitExcludedCircles.filter(c => normalizeEngKey(c) !== nk);
+    if (activeUid) {
+        saveUserCache(activeUid, 'ait_excluded_circles', aitExcludedCircles, 'ait');
+    }
+    refreshAllUI();
+
+    const repCircleEl = document.getElementById('reportCircleSelect');
+    if (repCircleEl) {
+        const restoredOpt = Array.from(repCircleEl.options).find(opt => opt.value && opt.value !== '__ALL_CIRCLES__' && normalizeEngKey(opt.value) === nk);
+        if (restoredOpt) {
+            repCircleEl.value = restoredOpt.value;
+            try { localStorage.setItem(`abiana_wb_last_circle_${activeWbMode}`, restoredOpt.value); } catch (err) {}
+            syncReportCirclePickerButtonText();
+            renderReportCirclePickerMenu();
+            if ((document.getElementById('wbReportScope')?.value || 'circle') === 'circle') {
+                handleGenerateReport({ silent: true });
+            }
         }
     }
 
@@ -3318,6 +3689,7 @@ function populateAllCircleDropdowns() {
         else if (savedCircle && reportCircles.includes(savedCircle)) rSelect.value = savedCircle;
         else if (reportCircles.length > 0) rSelect.value = reportCircles[0];
         else rSelect.value = '';
+        renderReportCirclePickerMenu();
     }
 }
 
@@ -7159,6 +7531,7 @@ function refreshActiveReportOrStatementIfVisible(options = {}) {
         if ((!repCircleSel.value || (options.matchedCircles && options.matchedCircles.size > 0 && !options.matchedCircles.has(repCircleSel.value))) && options.matchedCircles && options.matchedCircles.size > 0) {
             repCircleSel.value = Array.from(options.matchedCircles)[0];
             try { localStorage.setItem('abiana_wb_last_circle_ait', repCircleSel.value); } catch (e) {}
+            syncReportCirclePickerButtonText();
         }
         if (repCircleSel.value) {
             handleGenerateReport({ silent: true });
@@ -10099,51 +10472,319 @@ window.deleteAitPerson = async (encodedId) => {
     refreshAitReportAndPersonsModalIfActive();
 };
 
-function populateAitPersonMouzaDatalistForCircle() {
-    const dlMouzas = document.getElementById('dlAitMouzas');
-    if (!dlMouzas) return;
-    const rawCircle = (document.getElementById('aitPersonCircle')?.value || '').trim();
-    const resolvedCircle = rawCircle ? (findMatchingMasterCircleForName(rawCircle) || rawCircle) : '';
-    const normCircle = normalizeEngKey(resolvedCircle);
-    const mouzaSet = new Set();
-
-    const addForCircle = (circleVal, mouzaVal) => {
-        if (!mouzaVal) return;
-        if (!normCircle || normalizeEngKey(circleVal) === normCircle || scoreUrduMouzaSimilarity(circleVal, rawCircle) <= 2) {
-            mouzaSet.add(mouzaVal);
+function getAitDbCircleOptions() {
+    const byKey = new Map();
+    const registerCircle = (preferredVal, rawEngOrUrdu) => {
+        const val = String(preferredVal || '').trim();
+        const alt = String(rawEngOrUrdu || '').trim();
+        if (!val || isAitUnassignedText(val)) return;
+        const resolvedMaster = findMatchingMasterCircleForName(val) || findMatchingMasterCircleForName(alt) || '';
+        const urduName = toUrduName(resolvedMaster || val) || val;
+        const engCandidate = (resolvedMaster && /^[a-z0-9\s\-_./]+$/i.test(resolvedMaster))
+            ? resolvedMaster
+            : (/^[a-z0-9\s\-_./]+$/i.test(alt) ? alt : (/^[a-z0-9\s\-_./]+$/i.test(val) ? val : ''));
+        const key = normalizeEngKey(resolvedMaster || alt || val) || normalizeUrduMatchKey(urduName);
+        if (!key) return;
+        if (!byKey.has(key)) {
+            byKey.set(key, {
+                key,
+                value: val,
+                urduName,
+                engName: engCandidate
+            });
+        } else {
+            const existing = byKey.get(key);
+            if (!existing.engName && engCandidate) existing.engName = engCandidate;
+            if (/^[a-z0-9\s\-_./]+$/i.test(existing.value) && !/^[a-z0-9\s\-_./]+$/i.test(val)) {
+                existing.value = val;
+            }
         }
     };
 
-    aitTaxpayers.forEach(p => addForCircle(p.matchedCircle || p.circle, p.mouza));
-    masterMouzas.forEach(m => addForCircle(toUrduName(m.revenueCircle) || m.revenueCircle, getMouzaUrduName(m)));
+    aitTaxpayers.forEach(p => {
+        if (p && p.circle && !isAitUnassignedText(p.circle)) {
+            registerCircle(p.circle, p.matchedCircle || p.circle);
+        }
+    });
+    masterMouzas.forEach(m => {
+        if (m && m.revenueCircle) {
+            registerCircle(toUrduName(m.revenueCircle) || m.revenueCircle, m.revenueCircle);
+        }
+    });
     patwarMappings.forEach(map => {
-        (map.mouzas || []).forEach(v => addForCircle(toUrduName(map.revenueCircle) || map.revenueCircle, toUrduName(v) || v));
+        if (map && map.revenueCircle) {
+            registerCircle(toUrduName(map.revenueCircle) || map.revenueCircle, map.revenueCircle);
+        }
+    });
+    patwarCircles.forEach(pc => {
+        if (pc && pc.revenueCircle) {
+            registerCircle(toUrduName(pc.revenueCircle) || pc.revenueCircle, pc.revenueCircle);
+        }
     });
 
-    if (mouzaSet.size === 0 && normCircle) {
-        aitTaxpayers.forEach(p => { if (p.mouza) mouzaSet.add(p.mouza); });
-        masterMouzas.forEach(m => { if (m.village) mouzaSet.add(getMouzaUrduName(m)); });
+    return Array.from(byKey.values()).map(item => {
+        const label = (item.engName && item.engName.toLowerCase() !== item.urduName.toLowerCase())
+            ? `${item.urduName} (${item.engName})`
+            : (item.urduName || item.value);
+        return {
+            ...item,
+            label,
+            searchText: `${item.value} ${item.urduName} ${item.engName} ${normalizeUrduMatchKey(item.urduName)} ${normalizeEngKey(item.engName || item.value)}`.toLowerCase()
+        };
+    }).sort((a, b) => a.label.localeCompare(b.label, 'ur'));
+}
+
+function getAitDbMouzaOptionsForCircle(circleVal = '') {
+    const rawCircle = String(circleVal !== undefined && circleVal !== null ? circleVal : (document.getElementById('aitPersonCircle')?.value || '')).trim();
+    const resolvedCircle = rawCircle ? (findMatchingMasterCircleForName(rawCircle) || rawCircle) : '';
+    const normCircle = normalizeEngKey(resolvedCircle);
+    const urduCircle = normalizeUrduMatchKey(toUrduName(resolvedCircle) || rawCircle);
+
+    const circleMatches = (candCircle) => {
+        if (!rawCircle) return true;
+        const cStr = String(candCircle || '').trim();
+        if (!cStr) return false;
+        const cNorm = normalizeEngKey(findMatchingMasterCircleForName(cStr) || cStr);
+        if (normCircle && cNorm && cNorm === normCircle) return true;
+        const cUrdu = normalizeUrduMatchKey(toUrduName(cStr) || cStr);
+        if (urduCircle && cUrdu && cUrdu === urduCircle) return true;
+        return scoreUrduMouzaSimilarity(cStr, rawCircle) <= 2;
+    };
+
+    const collectMouzas = (ignoreCircleFilter = false) => {
+        const byKey = new Map();
+        const addMouza = (circleCandidate, preferredVal, rawEngOrUrdu) => {
+            if (!ignoreCircleFilter && !circleMatches(circleCandidate)) return;
+            const val = String(preferredVal || '').trim();
+            const alt = String(rawEngOrUrdu || '').trim();
+            if (!val || isAitUnassignedText(val)) return;
+            const urduName = toUrduName(val) || toUrduName(alt) || val;
+            const engCandidate = /^[a-z0-9\s\-_./]+$/i.test(alt) ? alt : (/^[a-z0-9\s\-_./]+$/i.test(val) ? val : '');
+            const key = normalizeUrduMatchKey(urduName) || normalizeEngKey(alt || val);
+            if (!key) return;
+            if (!byKey.has(key)) {
+                byKey.set(key, {
+                    key,
+                    value: val,
+                    urduName,
+                    engName: engCandidate
+                });
+            } else {
+                const existing = byKey.get(key);
+                if (!existing.engName && engCandidate) existing.engName = engCandidate;
+                if (/^[a-z0-9\s\-_./]+$/i.test(existing.value) && !/^[a-z0-9\s\-_./]+$/i.test(val)) {
+                    existing.value = val;
+                }
+            }
+        };
+
+        aitTaxpayers.forEach(p => {
+            if (p && p.mouza && !isAitUnassignedText(p.mouza)) {
+                addMouza(p.matchedCircle || p.circle, p.mouza, p.mouza);
+            }
+        });
+        masterMouzas.forEach(m => {
+            if (m && m.village) {
+                addMouza(toUrduName(m.revenueCircle) || m.revenueCircle, getMouzaUrduName(m), m.village);
+            }
+        });
+        patwarMappings.forEach(map => {
+            (map.mouzas || []).forEach(v => {
+                addMouza(toUrduName(map.revenueCircle) || map.revenueCircle, toUrduName(v) || v, v);
+            });
+        });
+        patwarCircles.forEach(pc => {
+            if (pc.centralMouza) {
+                addMouza(toUrduName(pc.revenueCircle) || pc.revenueCircle, toUrduName(pc.centralMouza) || pc.centralMouza, pc.centralMouza);
+            }
+            (pc.mouzas || []).forEach(v => {
+                addMouza(toUrduName(pc.revenueCircle) || pc.revenueCircle, toUrduName(v) || v, v);
+            });
+        });
+        return byKey;
+    };
+
+    let map = collectMouzas(false);
+    if (map.size === 0 && rawCircle) {
+        map = collectMouzas(true);
     }
-    dlMouzas.innerHTML = Array.from(mouzaSet).sort().map(m => `<option value="${escHtml(m)}">`).join('');
+
+    return Array.from(map.values()).map(item => {
+        const label = (item.engName && item.engName.toLowerCase() !== item.urduName.toLowerCase())
+            ? `${item.urduName} (${item.engName})`
+            : (item.urduName || item.value);
+        return {
+            ...item,
+            label,
+            searchText: `${item.value} ${item.urduName} ${item.engName} ${normalizeUrduMatchKey(item.urduName)} ${normalizeEngKey(item.engName || item.value)}`.toLowerCase()
+        };
+    }).sort((a, b) => a.label.localeCompare(b.label, 'ur'));
+}
+
+function findMatchingDbCircleOption(rawCircle) {
+    const raw = String(rawCircle || '').trim();
+    if (!raw || isAitUnassignedText(raw)) return '';
+    const opts = getAitDbCircleOptions();
+    const resolved = findMatchingMasterCircleForName(raw) || raw;
+    const nk = normalizeEngKey(resolved) || normalizeEngKey(raw);
+    const uk = normalizeUrduMatchKey(toUrduName(resolved) || raw);
+    const found = opts.find(o =>
+        o.value === raw ||
+        normalizeUrduMatchKey(o.value) === uk ||
+        normalizeUrduMatchKey(o.urduName) === uk ||
+        (nk && (o.key === nk || normalizeEngKey(o.engName || o.value) === nk))
+    );
+    return found ? found.value : '';
+}
+
+function findMatchingDbMouzaOption(rawMouza, circleVal = '') {
+    const raw = String(rawMouza || '').trim();
+    if (!raw || isAitUnassignedText(raw)) return '';
+    const opts = getAitDbMouzaOptionsForCircle(circleVal);
+    const nk = normalizeEngKey(raw);
+    const uk = normalizeUrduMatchKey(toUrduName(raw) || raw);
+    const found = opts.find(o =>
+        o.value === raw ||
+        normalizeUrduMatchKey(o.value) === uk ||
+        normalizeUrduMatchKey(o.urduName) === uk ||
+        (nk && normalizeEngKey(o.engName || o.value) === nk)
+    );
+    return found ? found.value : '';
+}
+
+function syncAitPersonCirclePickerUi() {
+    const hiddenEl = document.getElementById('aitPersonCircle');
+    const labelEl = document.getElementById('aitPersonCirclePickerLabel');
+    if (!hiddenEl || !labelEl) return;
+    const val = (hiddenEl.value || '').trim();
+    if (!val) {
+        labelEl.innerText = '-- سرکل منتخب کریں --';
+        labelEl.classList.add('text-muted');
+        return;
+    }
+    const opts = getAitDbCircleOptions();
+    const matched = opts.find(o => o.value === val || normalizeUrduMatchKey(o.value) === normalizeUrduMatchKey(val));
+    labelEl.innerText = matched ? matched.label : (toUrduName(val) || val);
+    labelEl.classList.remove('text-muted');
+}
+
+function syncAitPersonMouzaPickerUi() {
+    const hiddenEl = document.getElementById('aitPersonMouza');
+    const labelEl = document.getElementById('aitPersonMouzaPickerLabel');
+    if (!hiddenEl || !labelEl) return;
+    const val = (hiddenEl.value || '').trim();
+    if (!val) {
+        labelEl.innerText = '-- موضع منتخب کریں --';
+        labelEl.classList.add('text-muted');
+        return;
+    }
+    const circleVal = (document.getElementById('aitPersonCircle')?.value || '').trim();
+    const opts = getAitDbMouzaOptionsForCircle(circleVal);
+    const matched = opts.find(o => o.value === val || normalizeUrduMatchKey(o.value) === normalizeUrduMatchKey(val));
+    labelEl.innerText = matched ? matched.label : (toUrduName(val) || val);
+    labelEl.classList.remove('text-muted');
+}
+
+function renderAitPersonCirclePickerList() {
+    const listEl = document.getElementById('aitPersonCirclePickerList');
+    if (!listEl) return;
+    const curVal = (document.getElementById('aitPersonCircle')?.value || '').trim();
+    const rawQuery = (document.getElementById('aitPersonCircleSearchInput')?.value || '').trim().toLowerCase();
+    const urduQuery = normalizeUrduMatchKey(rawQuery);
+    const opts = getAitDbCircleOptions().filter(o => {
+        if (!rawQuery) return true;
+        return o.searchText.includes(rawQuery) || (urduQuery && normalizeUrduMatchKey(o.label).includes(urduQuery));
+    });
+
+    if (opts.length === 0) {
+        listEl.innerHTML = '<div class="p-3 text-center text-muted small fw-bold">ڈیٹا بیس میں کوئی سرکل نہیں ملا۔</div>';
+        return;
+    }
+
+    listEl.innerHTML = opts.map(o => {
+        const isSel = curVal && (o.value === curVal || normalizeUrduMatchKey(o.value) === normalizeUrduMatchKey(curVal));
+        return `
+            <div class="list-group-item wb-searchable-picker-item d-flex align-items-center justify-content-between gap-2${isSel ? ' is-selected' : ''}" data-select-ait-circle="${escHtml(o.value)}">
+                <span class="fw-bold text-truncate">${escHtml(o.label)}</span>
+                ${isSel ? '<span class="badge bg-success-subtle text-success border">✓</span>' : ''}
+            </div>
+        `;
+    }).join('');
+}
+
+function renderAitPersonMouzaPickerList() {
+    const listEl = document.getElementById('aitPersonMouzaPickerList');
+    if (!listEl) return;
+    const circleVal = (document.getElementById('aitPersonCircle')?.value || '').trim();
+    const curVal = (document.getElementById('aitPersonMouza')?.value || '').trim();
+    const rawQuery = (document.getElementById('aitPersonMouzaSearchInput')?.value || '').trim().toLowerCase();
+    const urduQuery = normalizeUrduMatchKey(rawQuery);
+
+    const opts = getAitDbMouzaOptionsForCircle(circleVal).filter(o => {
+        if (!rawQuery) return true;
+        return o.searchText.includes(rawQuery) || (urduQuery && normalizeUrduMatchKey(o.label).includes(urduQuery));
+    });
+
+    if (opts.length === 0) {
+        listEl.innerHTML = '<div class="p-3 text-center text-muted small fw-bold">ڈیٹا بیس میں کوئی موضع نہیں ملا۔</div>';
+        return;
+    }
+
+    listEl.innerHTML = opts.map(o => {
+        const isSel = curVal && (o.value === curVal || normalizeUrduMatchKey(o.value) === normalizeUrduMatchKey(curVal));
+        return `
+            <div class="list-group-item wb-searchable-picker-item d-flex align-items-center justify-content-between gap-2${isSel ? ' is-selected' : ''}" data-select-ait-mouza="${escHtml(o.value)}">
+                <span class="fw-bold text-truncate">${escHtml(o.label)}</span>
+                ${isSel ? '<span class="badge bg-success-subtle text-success border">✓</span>' : ''}
+            </div>
+        `;
+    }).join('');
+}
+
+function setAitPersonCircleSelection(val, options = {}) {
+    const hiddenEl = document.getElementById('aitPersonCircle');
+    const mouzaHiddenEl = document.getElementById('aitPersonMouza');
+    const cleanVal = String(val || '').trim();
+    if (hiddenEl) hiddenEl.value = cleanVal;
+    syncAitPersonCirclePickerUi();
+
+    if (mouzaHiddenEl && !options.preserveMouza) {
+        const curMouza = (mouzaHiddenEl.value || '').trim();
+        if (curMouza) {
+            const validMouza = findMatchingDbMouzaOption(curMouza, cleanVal);
+            mouzaHiddenEl.value = validMouza || '';
+        }
+        syncAitPersonMouzaPickerUi();
+    }
+    renderAitPersonCirclePickerList();
+    renderAitPersonMouzaPickerList();
+}
+
+function setAitPersonMouzaSelection(val) {
+    const hiddenEl = document.getElementById('aitPersonMouza');
+    if (hiddenEl) hiddenEl.value = String(val || '').trim();
+    syncAitPersonMouzaPickerUi();
+    renderAitPersonMouzaPickerList();
+}
+
+function populateAitPersonMouzaDatalistForCircle() {
+    const dlMouzas = document.getElementById('dlAitMouzas');
+    if (dlMouzas) {
+        const rawCircle = (document.getElementById('aitPersonCircle')?.value || '').trim();
+        const mouzaOpts = getAitDbMouzaOptionsForCircle(rawCircle);
+        dlMouzas.innerHTML = mouzaOpts.map(m => `<option value="${escHtml(m.value)}">`).join('');
+    }
+    renderAitPersonMouzaPickerList();
+    syncAitPersonMouzaPickerUi();
 }
 
 function populateAitPersonDatalists() {
     const dlCircles = document.getElementById('dlAitCircles');
-
-    const circleSet = new Set();
-    aitTaxpayers.forEach(p => {
-        if (p.circle && !isAitUnassignedText(p.circle)) circleSet.add(p.circle);
-    });
-    masterMouzas.forEach(m => {
-        if (m.revenueCircle) circleSet.add(toUrduName(m.revenueCircle));
-    });
-    patwarMappings.forEach(map => {
-        if (map.revenueCircle) circleSet.add(toUrduName(map.revenueCircle));
-    });
-
     if (dlCircles) {
-        dlCircles.innerHTML = Array.from(circleSet).sort().map(c => `<option value="${escHtml(c)}">`).join('');
+        dlCircles.innerHTML = getAitDbCircleOptions().map(c => `<option value="${escHtml(c.value)}">`).join('');
     }
+    renderAitPersonCirclePickerList();
+    syncAitPersonCirclePickerUi();
     populateAitPersonMouzaDatalistForCircle();
 }
 
@@ -10283,16 +10924,25 @@ function openAddAitPersonModal(options = {}) {
     const activeCircleFilter = document.getElementById('aitListCircleFilter')?.value || 'all';
     const activeMouzaFilter = document.getElementById('aitListMouzaFilter')?.value || 'all';
 
-    let initCircle = activeCircleFilter !== 'all' ? activeCircleFilter : '';
+    let rawInitCircle = activeCircleFilter !== 'all' ? activeCircleFilter : '';
     if (prefill && prefill.circleHint) {
-        initCircle = findMatchingMasterCircleForName(prefill.circleHint) || prefill.circleHint;
+        rawInitCircle = findMatchingMasterCircleForName(prefill.circleHint) || prefill.circleHint;
     }
-
-    document.getElementById('aitPersonCircle').value = initCircle;
-    populateAitPersonDatalists();
-    document.getElementById('aitPersonMouza').value = prefill
+    const matchedInitCircle = findMatchingDbCircleOption(rawInitCircle);
+    const rawInitMouza = prefill
         ? (prefill.mouzaHint || '')
         : (activeMouzaFilter !== 'all' ? activeMouzaFilter : '');
+    const matchedInitMouza = findMatchingDbMouzaOption(rawInitMouza, matchedInitCircle);
+
+    closeAllWbSearchablePickers();
+    const circSearchInp = document.getElementById('aitPersonCircleSearchInput');
+    const mouzaSearchInp = document.getElementById('aitPersonMouzaSearchInput');
+    if (circSearchInp) circSearchInp.value = '';
+    if (mouzaSearchInp) mouzaSearchInp.value = '';
+
+    setAitPersonCircleSelection(matchedInitCircle, { preserveMouza: true });
+    populateAitPersonDatalists();
+    setAitPersonMouzaSelection(matchedInitMouza);
     document.getElementById('aitPersonTehsil').value = 'KOT ADDU';
     document.getElementById('aitPersonName').value = prefill ? (prefill.name || '') : '';
     document.getElementById('aitPersonFatherName').value = prefill ? (prefill.fatherName || '') : '';
@@ -10368,9 +11018,17 @@ window.openEditAitPersonModal = (encodedId) => {
     const addNextBtn = document.getElementById('btnSaveAndAddNextAitPerson');
     if (addNextBtn) addNextBtn.classList.add('d-none');
 
-    document.getElementById('aitPersonCircle').value = person.circle || '';
+    closeAllWbSearchablePickers();
+    const circSearchInp = document.getElementById('aitPersonCircleSearchInput');
+    const mouzaSearchInp = document.getElementById('aitPersonMouzaSearchInput');
+    if (circSearchInp) circSearchInp.value = '';
+    if (mouzaSearchInp) mouzaSearchInp.value = '';
+
+    const matchedEditCircle = findMatchingDbCircleOption(person.circle || '') || (person.circle || '');
+    const matchedEditMouza = findMatchingDbMouzaOption(person.mouza || '', matchedEditCircle) || (person.mouza || '');
+    setAitPersonCircleSelection(matchedEditCircle, { preserveMouza: true });
     populateAitPersonDatalists();
-    document.getElementById('aitPersonMouza').value = person.mouza || '';
+    setAitPersonMouzaSelection(matchedEditMouza);
     document.getElementById('aitPersonTehsil').value = person.tehsil || 'KOT ADDU';
     document.getElementById('aitPersonName').value = person.name || '';
     document.getElementById('aitPersonFatherName').value = person.fatherName || '';
@@ -10411,8 +11069,10 @@ window.openEditAitPersonModal = (encodedId) => {
 async function handleSaveAitPerson(keepOpen = false) {
     const editId = (document.getElementById('aitPersonEditId')?.value || '').trim();
     const missingIdx = parseInt(document.getElementById('aitPersonMissingSourceIdx')?.value || '-1', 10);
-    const circle = (document.getElementById('aitPersonCircle')?.value || '').trim();
-    const mouza = (document.getElementById('aitPersonMouza')?.value || '').trim();
+    const rawCircleInput = (document.getElementById('aitPersonCircle')?.value || '').trim();
+    const rawMouzaInput = (document.getElementById('aitPersonMouza')?.value || '').trim();
+    const circle = findMatchingDbCircleOption(rawCircleInput);
+    const mouza = circle ? findMatchingDbMouzaOption(rawMouzaInput, circle) : '';
     const tehsil = (document.getElementById('aitPersonTehsil')?.value || '').trim();
     const name = (document.getElementById('aitPersonName')?.value || '').trim();
     const fatherName = (document.getElementById('aitPersonFatherName')?.value || '').trim();
@@ -10431,7 +11091,7 @@ async function handleSaveAitPerson(keepOpen = false) {
     const inputIsoDate = normalizeAitGovDateToIso(document.getElementById('aitPersonPaymentDate')?.value || '');
 
     if (!circle || !mouza || !name) {
-        return alert("قانون گوئی، موضع اور نام درج کرنا ضروری ہے!");
+        return alert("براہ کرم ڈیٹا بیس فہرست سے قانون گوئی/سرکل اور موضع منتخب کریں، اور نام درج کریں!");
     }
 
     const resolveCache = new Map();
