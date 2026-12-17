@@ -4202,7 +4202,7 @@ function cleanVal(val) {
 // ==========================================================================
 // GOV PORTAL CHROME EXTENSION BRIDGE (management.html)
 // ==========================================================================
-const EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/dpedliaadhoanbieochfjjpcfnfikea';
+const EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/abiana-pro-gov-sync-helpe/dpedliaaadhoanbieochfjjpcfnfikea?authuser=0&hl=en';
 let isExtensionInstalled = false;
 let govExtensionBridgeBound = false;
 let govFetchInFlight = false;

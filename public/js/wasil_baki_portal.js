@@ -15128,7 +15128,7 @@ async function handleApplyBulkHierarchyEdit() {
 // ==========================================================================
 // GOV PORTAL CHROME EXTENSION BRIDGE (wasil_baki.html - e-Abiana & AIT)
 // ==========================================================================
-const WB_EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/dpedliaadhoanbieochfjjpcfnfikea';
+const WB_EXTENSION_STORE_URL = 'https://chromewebstore.google.com/detail/abiana-pro-gov-sync-helpe/dpedliaaadhoanbieochfjjpcfnfikea?authuser=0&hl=en';
 let wbIsExtensionInstalled = false;
 let wbExtensionBridgeBound = false;
 let wbGovFetchInFlight = false;
