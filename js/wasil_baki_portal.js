@@ -5774,24 +5774,61 @@ async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
     const excelExplicitSeasons = new Set();
     const parseErrors = Array.isArray(options.parseErrors) ? options.parseErrors.slice() : [];
     let sampleRowKeys = [];
+    let sampleRowObj = null;
+    let rawRowsCountSeen = 0;
+
+    const resolveFallbackCircleForVillage = (villageName) => {
+        const optCircle = String(options.fallbackCircle || '').trim();
+        if (optCircle && !/^all$/i.test(optCircle)) return optCircle;
+        const vNorm = normalizeEngKey(villageName);
+        const vStrip = stripMouzaPrefix(villageName);
+        if (vNorm && Array.isArray(masterMouzas) && masterMouzas.length > 0) {
+            const matchedCircles = new Set();
+            masterMouzas.forEach(m => {
+                if (!m || !m.revenueCircle || !m.village) return;
+                const mvNorm = normalizeEngKey(m.village);
+                const mvStrip = stripMouzaPrefix(m.village);
+                if (mvNorm === vNorm || (vStrip && mvStrip === vStrip)) {
+                    matchedCircles.add(m.revenueCircle);
+                }
+            });
+            if (matchedCircles.size === 1) {
+                return Array.from(matchedCircles)[0];
+            }
+        }
+        const selCircle = String(document.getElementById('reportCircleSelect')?.value || '').trim();
+        if (selCircle && !/^all$/i.test(selCircle)) return selCircle;
+        return '';
+    };
 
     (rowGroups || []).forEach(grp => {
         const rows = (grp && Array.isArray(grp.rows)) ? grp.rows : [];
         if (rows.length === 0) return;
+        rawRowsCountSeen += rows.length;
 
         if (sampleRowKeys.length === 0 && rows[0]) {
             sampleRowKeys = Object.keys(rows[0]).filter(k => !k.startsWith('__COL_'));
+            sampleRowObj = rows[0];
         }
 
         let prevVillage = '';
+        let prevCircle = '';
         rows.forEach(row => {
-            const circle = String(getExcelField(row, ['revenueCircle', 'RevenueCircle Name', 'RevenueCircleName', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'CircleName', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
+            if (!row || typeof row !== 'object') return;
             let village = String(getExcelField(row, ['village', 'Village', 'Village Name', 'VillageName', 'Mouza', 'Mouza Name', 'MouzaName', 'Mauza', 'موضع', 'گاؤں'])).trim();
             if (/^-+do-+$/i.test(village) || village === '"' || village === '〃') {
                 village = prevVillage;
             }
+            let circle = String(getExcelField(row, ['revenueCircle', 'RevenueCircle Name', 'RevenueCircleName', 'RevenueCircle', 'Revenue Circle', 'Circle Name', 'CircleName', 'Circle', 'Qanungoi', 'Kanongoi', 'ریونیو سرکل', 'قانونگوئی'])).trim();
+            if (/^-+do-+$/i.test(circle) || circle === '"' || circle === '〃') {
+                circle = prevCircle;
+            }
+            if (!circle && village) {
+                circle = prevCircle || resolveFallbackCircleForVillage(village);
+            }
             if (!village || !circle) return;
             prevVillage = village;
+            prevCircle = circle;
 
             const rawPsidVal = getExcelField(row, ['psid', 'PSID', 'PSID No', 'Challan No', 'Challan', 'challanNo', 'Bill No', 'BillNo', 'چالان نمبر']);
             const rowPsidNorm = normalizePsidKey(rawPsidVal);
@@ -5924,11 +5961,21 @@ async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
     });
 
     if (aggMap.size === 0) {
+        let samplePreview = '';
+        if (sampleRowObj && sampleRowKeys.length > 0) {
+            const pairs = sampleRowKeys.slice(0, 14).map(k => {
+                const v = sampleRowObj[k];
+                const vs = (v === undefined || v === null) ? '' : String(v).replace(/\s+/g, ' ').trim();
+                return `${k}=${vs ? `"${vs.slice(0, 28)}"` : '""'}`;
+            });
+            samplePreview = `\nقطاریں: ${rawRowsCountSeen} | پہلی قطار: ${pairs.join(', ')}`;
+            console.warn('processWasilAbianaUpdateRowGroups aggMap empty (v10.7):', { rawRowsCountSeen, sampleRowKeys, sampleRowObj });
+        }
         const extraInfo = parseErrors.length > 0
             ? `\nخرابی: ${parseErrors.join(' | ')}`
-            : (sampleRowKeys.length > 0 ? `\nفائل میں موجود کالمز: ${sampleRowKeys.join(', ')}` : '');
+            : (sampleRowKeys.length > 0 ? `\nفائل میں موجود کالمز: ${sampleRowKeys.join(', ')}${samplePreview}` : '');
         const expectedAmtCol = isAitMode() ? 'Total AIT' : 'Total Abiana';
-        const errMsg = `درست کالمز (RevenueCircle Name, Village, ${expectedAmtCol}, Status) نہیں ملے!${extraInfo}`;
+        const errMsg = `درست کالمز (RevenueCircle Name, Village, ${expectedAmtCol}, Status) نہیں ملے! (v10.7)${extraInfo}`;
         if (!options.suppressAlert) alert(errMsg);
         return { success: false, message: errMsg };
     }
@@ -16468,48 +16515,64 @@ async function handleWbGovExtensionMessage(event) {
             } else {
                 // e-Abiana Wasil Baqi Mode (LumberdarRecovery.aspx)
                 advanceWbGovProgress(78, '🔄 گورنمنٹ e-Abiana پورٹل سے ڈیٹا موصول ہو گیا — کلاؤڈ پر محفوظ ہو رہا ہے...');
-                let rowGroups = [];
+                const candidateGroups = [];
                 if (Array.isArray(msg.rows) && msg.rows.length > 0) {
                     if (Array.isArray(msg.rows[0])) {
                         const aoaRes = aoaToRowObjectsWithMeta(msg.rows);
                         if (aoaRes && Array.isArray(aoaRes.rows) && aoaRes.rows.length > 0) {
-                            rowGroups = [{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: aoaRes.rows }];
+                            candidateGroups.push([{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: aoaRes.rows }]);
                         }
                     } else {
                         const objRows = msg.rows.filter(r => r && typeof r === 'object');
                         if (objRows.length > 0) {
-                            rowGroups = [{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: objRows }];
+                            candidateGroups.push([{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: objRows }]);
                         }
                     }
                 }
-                if (rowGroups.length === 0 && msg.csvText) {
+                if (msg.csvText) {
                     const abianaCsvFile = new File([String(msg.csvText)], msg.fileName || 'lumberdar_recovery.csv', { type: 'text/csv' });
                     const parsed = await parseUploadedSpreadsheetFile(abianaCsvFile);
                     if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
-                        rowGroups = [{ name: abianaCsvFile.name, rows: parsed.rows }];
+                        candidateGroups.push([{ name: abianaCsvFile.name, rows: parsed.rows }]);
                     }
                 }
-                if (rowGroups.length === 0 && msg.fileBase64) {
+                if (msg.fileBase64) {
                     const abianaFile = wbBase64ToFile(msg.fileBase64, msg.fileName || 'lumberdar_recovery.xlsx');
                     const parsed = await parseUploadedSpreadsheetFile(abianaFile);
                     if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
-                        rowGroups = [{ name: abianaFile.name, rows: parsed.rows }];
+                        candidateGroups.push([{ name: abianaFile.name, rows: parsed.rows }]);
+                    }
+                }
+                const rawHtmlPayload = msg.html || msg.tableHtml || '';
+                if (rawHtmlPayload && typeof parseHtmlTablesToRows === 'function') {
+                    const htmlParsed = parseHtmlTablesToRows(String(rawHtmlPayload));
+                    if (htmlParsed && Array.isArray(htmlParsed.rows) && htmlParsed.rows.length > 0) {
+                        candidateGroups.push([{ name: 'Gov_HTML_Table', rows: htmlParsed.rows }]);
                     }
                 }
 
-                if (rowGroups.length === 0) {
+                if (candidateGroups.length === 0) {
                     throw new Error("گورنمنٹ e-Abiana پورٹل سے کوئی ریکارڈ موصول نہیں ہوا۔");
                 }
 
-                const receivedRowCount = rowGroups.reduce((sum, g) => sum + ((g && Array.isArray(g.rows)) ? g.rows.length : 0), 0);
-                advanceWbGovProgress(82, `☁️ ${(msg.totalExpected || receivedRowCount).toLocaleString()} e-Abiana ریکارڈز کلاؤڈ پر محفوظ ہو رہے ہیں...`);
-                const res = await processWasilAbianaUpdateRowGroups(rowGroups, {
-                    fromGovExtension: true,
-                    suppressAlert: true,
-                    awaitCloudBackup: true,
-                    totalExpected: msg.totalExpected || receivedRowCount,
-                    onProgress: (pct, txt) => advanceWbGovProgress(pct, txt)
-                });
+                const fallbackCircle = String(msg.revenueCircle || msg.circle || msg.filterCircle || '').trim();
+                let res = null;
+                for (let gIdx = 0; gIdx < candidateGroups.length; gIdx++) {
+                    const rowGroups = candidateGroups[gIdx];
+                    const receivedRowCount = rowGroups.reduce((sum, g) => sum + ((g && Array.isArray(g.rows)) ? g.rows.length : 0), 0);
+                    advanceWbGovProgress(82, `☁️ ${(msg.totalExpected || receivedRowCount).toLocaleString()} e-Abiana ریکارڈز کلاؤڈ پر محفوظ ہو رہے ہیں...`);
+                    const attempt = await processWasilAbianaUpdateRowGroups(rowGroups, {
+                        fromGovExtension: true,
+                        suppressAlert: true,
+                        awaitCloudBackup: true,
+                        fallbackCircle,
+                        totalExpected: msg.totalExpected || receivedRowCount,
+                        onProgress: (pct, txt) => advanceWbGovProgress(pct, txt)
+                    });
+                    res = attempt;
+                    if (attempt && attempt.success) break;
+                }
+
                 if (res && res.success) {
                     const expectedCnt = Number(msg.totalExpected) > 0 ? Number(msg.totalExpected) : res.totalRowsRead;
                     const isPartial = expectedCnt > res.totalRowsRead && res.totalRowsRead > 0;
