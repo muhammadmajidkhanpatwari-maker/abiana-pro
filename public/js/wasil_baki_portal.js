@@ -5189,10 +5189,20 @@ function getExcelField(row, candidates) {
         }
     }
     const normalizedCandSet = new Set(candidates.map(c => cleanHeaderToken(c)));
+    const compactCandSet = new Set(candidates.map(c => cleanHeaderToken(c).replace(/[\s.]+/g, '')).filter(Boolean));
     const keys = Object.keys(row);
     for (let k = 0; k < keys.length; k++) {
         const nk = cleanHeaderToken(keys[k]);
         if (normalizedCandSet.has(nk)) {
+            const val = row[keys[k]];
+            if (val !== undefined && val !== null && String(val).trim() !== '') {
+                return val;
+            }
+        }
+    }
+    for (let k = 0; k < keys.length; k++) {
+        const ck = cleanHeaderToken(keys[k]).replace(/[\s.]+/g, '');
+        if (ck && compactCandSet.has(ck)) {
             const val = row[keys[k]];
             if (val !== undefined && val !== null && String(val).trim() !== '') {
                 return val;
@@ -16460,8 +16470,26 @@ async function handleWbGovExtensionMessage(event) {
                 advanceWbGovProgress(78, '🔄 گورنمنٹ e-Abiana پورٹل سے ڈیٹا موصول ہو گیا — کلاؤڈ پر محفوظ ہو رہا ہے...');
                 let rowGroups = [];
                 if (Array.isArray(msg.rows) && msg.rows.length > 0) {
-                    rowGroups = [{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: msg.rows }];
-                } else if (msg.fileBase64) {
+                    if (Array.isArray(msg.rows[0])) {
+                        const aoaRes = aoaToRowObjectsWithMeta(msg.rows);
+                        if (aoaRes && Array.isArray(aoaRes.rows) && aoaRes.rows.length > 0) {
+                            rowGroups = [{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: aoaRes.rows }];
+                        }
+                    } else {
+                        const objRows = msg.rows.filter(r => r && typeof r === 'object');
+                        if (objRows.length > 0) {
+                            rowGroups = [{ name: msg.fileName || 'Gov_LumberdarRecovery', rows: objRows }];
+                        }
+                    }
+                }
+                if (rowGroups.length === 0 && msg.csvText) {
+                    const abianaCsvFile = new File([String(msg.csvText)], msg.fileName || 'lumberdar_recovery.csv', { type: 'text/csv' });
+                    const parsed = await parseUploadedSpreadsheetFile(abianaCsvFile);
+                    if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
+                        rowGroups = [{ name: abianaCsvFile.name, rows: parsed.rows }];
+                    }
+                }
+                if (rowGroups.length === 0 && msg.fileBase64) {
                     const abianaFile = wbBase64ToFile(msg.fileBase64, msg.fileName || 'lumberdar_recovery.xlsx');
                     const parsed = await parseUploadedSpreadsheetFile(abianaFile);
                     if (parsed && Array.isArray(parsed.rows) && parsed.rows.length > 0) {
@@ -16473,17 +16501,22 @@ async function handleWbGovExtensionMessage(event) {
                     throw new Error("گورنمنٹ e-Abiana پورٹل سے کوئی ریکارڈ موصول نہیں ہوا۔");
                 }
 
-                advanceWbGovProgress(82, `☁️ ${(msg.totalExpected || rowGroups[0].rows.length).toLocaleString()} e-Abiana ریکارڈز کلاؤڈ پر محفوظ ہو رہے ہیں...`);
+                const receivedRowCount = rowGroups.reduce((sum, g) => sum + ((g && Array.isArray(g.rows)) ? g.rows.length : 0), 0);
+                advanceWbGovProgress(82, `☁️ ${(msg.totalExpected || receivedRowCount).toLocaleString()} e-Abiana ریکارڈز کلاؤڈ پر محفوظ ہو رہے ہیں...`);
                 const res = await processWasilAbianaUpdateRowGroups(rowGroups, {
                     fromGovExtension: true,
                     suppressAlert: true,
                     awaitCloudBackup: true,
-                    totalExpected: msg.totalExpected || rowGroups[0].rows.length,
+                    totalExpected: msg.totalExpected || receivedRowCount,
                     onProgress: (pct, txt) => advanceWbGovProgress(pct, txt)
                 });
                 if (res && res.success) {
-                    finalAlertVariant = 'success';
-                    finalAlertText = `✅ گورنمنٹ e-Abiana سنک مکمل! موضع جات اپڈیٹ: ${res.updatedVillagesCount.toLocaleString()} | ڈیمانڈ: ${res.totalFilteredDemand.toLocaleString()} | وصول: ${res.totalFilteredPaid.toLocaleString()}`;
+                    const expectedCnt = Number(msg.totalExpected) > 0 ? Number(msg.totalExpected) : res.totalRowsRead;
+                    const isPartial = expectedCnt > res.totalRowsRead && res.totalRowsRead > 0;
+                    finalAlertVariant = isPartial ? 'warning' : 'success';
+                    finalAlertText = isPartial
+                        ? `⚠️ گورنمنٹ e-Abiana پورٹل پر کل ${expectedCnt.toLocaleString()} ریکارڈز تھے لیکن ${res.totalRowsRead.toLocaleString()} موصول ہوئے — موضع جات اپڈیٹ: ${res.updatedVillagesCount.toLocaleString()} | ڈیمانڈ: ${res.totalFilteredDemand.toLocaleString()} | وصول: ${res.totalFilteredPaid.toLocaleString()}`
+                        : `✅ گورنمنٹ e-Abiana سنک مکمل! ریکارڈز: ${res.totalRowsRead.toLocaleString()} | موضع جات اپڈیٹ: ${res.updatedVillagesCount.toLocaleString()} | ڈیمانڈ: ${res.totalFilteredDemand.toLocaleString()} | وصول: ${res.totalFilteredPaid.toLocaleString()}`;
                 } else {
                     finalAlertVariant = 'danger';
                     finalAlertText = (res && res.message) || "ڈیٹا اپڈیٹ نہیں ہو سکا۔";
