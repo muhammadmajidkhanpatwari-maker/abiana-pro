@@ -11,7 +11,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link href="css/style.css?v=7.4" rel="stylesheet">
+    <link href="css/style.css?v=7.5" rel="stylesheet">
 
     <!-- Fast Local Session Hydration -->
     <script>
@@ -724,6 +724,13 @@
                             </div>
                         </div>
                     </div>
+                    <div class="col-md-4 d-none" id="reportPatwariCol">
+                        <label class="form-label small fw-bold">1. پٹواری منتخب کریں (Patwari Selection):</label>
+                        <button type="button" class="btn btn-outline-primary fw-bold w-100 d-flex align-items-center justify-content-between" id="btnOpenPatwariSelectModal">
+                            <span class="text-truncate">👥 پٹواری منتخب کریں (Select Patwaris)</span>
+                            <span class="badge bg-primary" id="pwSelectedCountBadge">0</span>
+                        </button>
+                    </div>
                     <div class="col-md-2" id="reportYearCol">
                         <label class="form-label small fw-bold">2. سال (Year):</label>
                         <select class="form-select fw-bold" id="reportYearSelect">
@@ -764,6 +771,7 @@
                             <label class="form-label small fw-bold mb-1">📊 رپورٹ کی قسم (Report Type):</label>
                             <select class="form-select form-select-sm fw-bold border-primary" id="wbReportScope">
                                 <option value="circle" selected>قانونگوئی / پٹوار سرکل رپورٹ (Urdu)</option>
+                                <option value="patwari">پٹواری وائز موضع رپورٹ (Patwari Wise)</option>
                                 <option value="tehsil">تحصیل اسٹیٹمنٹ (Tehsil Statement)</option>
                                 <option value="district">ضلعی اسٹیٹمنٹ (District Statement)</option>
                             </select>
@@ -974,6 +982,34 @@
                     <button class="btn btn-primary fw-bold px-4 py-2 shadow-sm" id="btnExportStatementExcel">
                         📊 ایکسل ڈاؤنلوڈ (BOR Styled Excel)
                     </button>
+                </div>
+            </div>
+
+            <!-- Patwari Wise -> Per Mouza Separate Official Reports Container -->
+            <div id="patwariWiseReportContainer" class="mb-4 d-none">
+                <div class="card p-3 shadow-sm border-primary mb-3 no-print" id="patwariWiseToolbarCard">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div>
+                            <h6 class="fw-bold text-primary mb-0">👤 پٹواری وائز موضع رپورٹ (Patwari Wise Mouza Reports)</h6>
+                            <small class="text-muted fw-semibold" id="pwReportsSummaryText">پٹواری منتخب کر کے "رپورٹ تیار کریں" دبائیں تاکہ ہر موضع کی الگ الگ رپورٹ تیار ہو۔</small>
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-outline-primary btn-sm fw-bold px-3" id="btnPwChangePatwaris">
+                                👥 پٹواری منتخب / تبدیل کریں
+                            </button>
+                            <button type="button" class="btn btn-success btn-sm fw-bold px-3 shadow-sm" id="btnPrintAllPatwariReports">
+                                🖨️ تمام موضع رپورٹس پرنٹ کریں
+                            </button>
+                            <button type="button" class="btn btn-info text-white btn-sm fw-bold px-3 shadow-sm" id="btnOpenFullPagePatwariReports">
+                                🖥️ بڑا پیج کھولیں (Open Full Page)
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div id="patwariWiseReportsList">
+                    <div class="official-report-card p-4 text-center text-muted shadow-sm">
+                        پٹواری وائز موضع رپورٹس تیار کرنے کے لیے اوپر سے <strong>"پٹواری منتخب کریں"</strong> پر کلک کریں۔
+                    </div>
                 </div>
             </div>
 
@@ -1919,13 +1955,68 @@
     </div>
 </div>
 
+<!-- ================================================================= -->
+<!-- PATWARI WISE REPORT SELECTION MODAL                               -->
+<!-- ================================================================= -->
+<div class="modal fade" id="patwariSelectReportModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <h5 class="modal-title fw-bold mb-0">👥 پٹواری وائز موضع رپورٹ — پٹواری منتخب کریں</h5>
+                    <span class="badge bg-light text-primary fw-bold" id="pwModalSelectedBadge">0 منتخب</span>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 p-2 bg-light rounded border">
+                    <div class="flex-grow-1" style="min-width: 240px;">
+                        <input type="search" class="form-control form-control-sm fw-bold" id="pwReportSearchInput" autocomplete="off" placeholder="🔍 پٹواری، قانونگوئی، پٹوار سرکل یا موضع تلاش کریں...">
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <button type="button" class="btn btn-outline-primary btn-sm fw-bold" id="btnPwSelectAll">✅ سب منتخب کریں (Select All)</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm fw-bold" id="btnPwClearAll">✖ صاف کریں (Clear)</button>
+                    </div>
+                </div>
+                <div class="small text-muted fw-semibold mb-2">
+                    ماڈیول <strong>"2. پٹوار سرکلز و پٹواری تقرری"</strong> سے لوڈ شدہ پٹواری صاحبان۔ ایک یا ایک سے زیادہ پٹواری منتخب کریں — ہر پٹواری کے ہر موضع کی الگ الگ فارم 43 رپورٹ تیار ہو گی۔
+                </div>
+                <div class="table-responsive" style="max-height: 55vh; overflow-y: auto;">
+                    <table class="table table-bordered table-hover table-sm align-middle text-center small mb-0">
+                        <thead class="table-primary sticky-top">
+                            <tr>
+                                <th style="width: 48px;">چنیں</th>
+                                <th style="width: 46px;">#</th>
+                                <th style="min-width: 150px;">نام پٹواری</th>
+                                <th style="min-width: 130px;">قانونگوئی / ریونیو سرکل</th>
+                                <th style="min-width: 140px;">پٹوار سرکل</th>
+                                <th style="width: 90px;">موضع جات</th>
+                                <th class="text-start">تفویض شدہ موضع جات</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pwSelectModalTableBody">
+                            <tr><td colspan="7" class="text-center py-4 text-muted">کوئی پٹواری موجود نہیں ہے۔ پہلے ماڈیول 2 میں پٹواری تعینات کریں۔</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="modal-footer d-flex flex-wrap justify-content-between gap-2">
+                <button type="button" class="btn btn-secondary fw-bold" data-bs-dismiss="modal">بند کریں</button>
+                <button type="button" class="btn btn-primary fw-bold px-4 shadow-sm" id="btnPwGenerateSelectedReports">
+                    🚀 منتخب پٹواری رپورٹس تیار کریں (Generate Selected Patwari Reports)
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Essential External Libraries (CDN) -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 
 <!-- Wasil Baki Portal Unified Script -->
-<script type="module" src="js/wasil_baki_portal.js?v=10.7"></script>
+<script type="module" src="js/wasil_baki_portal.js?v=10.8"></script>
 
 </body>
 </html>

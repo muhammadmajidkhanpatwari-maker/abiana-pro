@@ -650,18 +650,64 @@ html.auth-logged-out #wbAuthSection {
     .official-report-card.d-none,
     #reportContainer.d-none,
     #statementContainer.d-none,
+    #patwariWiseReportContainer.d-none,
     body.printing-statement #reportContainer,
-    body.printing-circle-report #statementContainer {
+    body.printing-statement #patwariWiseReportContainer,
+    body.printing-circle-report #statementContainer,
+    body.printing-circle-report #patwariWiseReportContainer,
+    body.printing-patwari-report #reportContainer,
+    body.printing-patwari-report #statementContainer {
         display: none !important;
     }
     .official-report-card,
     #reportContainer,
-    #statementContainer {
+    #statementContainer,
+    #patwariWiseReportContainer {
         border: none !important;
         box-shadow: none !important;
         padding: 0 !important;
         margin: 0 !important;
         width: 100% !important;
+    }
+    .pw-mouza-page {
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+    }
+    .pw-mouza-page:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
+    }
+    body.printing-patwari-single .pw-mouza-page {
+        display: none !important;
+    }
+    body.printing-patwari-single .pw-mouza-page.pw-print-single-target {
+        display: block !important;
+        page-break-after: auto !important;
+        break-after: auto !important;
+    }
+    .pw-mouza-table {
+        width: 100% !important;
+        table-layout: fixed !important;
+        margin-bottom: 6px !important;
+    }
+    .pw-mouza-table th,
+    .pw-mouza-table td {
+        padding: 4px 4px !important;
+        font-size: 8.5pt !important;
+        border: 1px solid #333 !important;
+        color: #000 !important;
+        word-wrap: break-word;
+    }
+    .pw-mouza-table tfoot td {
+        background: #e9ecef !important;
+        color: #000 !important;
+        font-weight: 700 !important;
     }
     .gov-report-header {
         background: #f5f5f5 !important;
@@ -1555,6 +1601,53 @@ body.patwari-lang-urdu #mLangFilter,
 [data-bs-theme="dark"] .wb-report-circle-menu .wb-searchable-picker-item.is-selected {
     background-color: rgba(13, 202, 240, 0.25);
     color: #9eeaf9;
+}
+
+/* Patwari Wise Per-Mouza Report Pages */
+.pw-mouza-page {
+    page-break-after: always;
+    break-after: page;
+}
+
+.pw-mouza-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+}
+
+.pw-mouza-strip {
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+}
+
+[data-bs-theme="dark"] .pw-mouza-strip {
+    background: #1e293b;
+    border-color: #334155;
+    color: #e2e8f0;
+}
+
+.pw-row-clickable {
+    cursor: pointer;
+}
+
+.pw-row-clickable.pw-row-selected {
+    background-color: rgba(13, 110, 253, 0.08);
+}
+
+[data-bs-theme="dark"] .pw-row-clickable.pw-row-selected {
+    background-color: rgba(13, 110, 253, 0.22);
+}
+
+.pw-date-period-bar {
+    font-size: 0.78rem;
+    background: #f8fafc;
+    border: 1px dashed #cbd5e1;
+    border-radius: 6px;
+}
+
+[data-bs-theme="dark"] .pw-date-period-bar {
+    background: #1e242b;
+    border-color: #475569;
 }
 
 
