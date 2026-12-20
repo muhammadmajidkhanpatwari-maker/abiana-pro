@@ -3118,6 +3118,121 @@ function formatBillPeriodMetaLine(meta, isUrdu) {
     return parts.join(' | ');
 }
 
+const MANUAL_PERIOD_KEYS = {
+    season: 'abiana_manual_report_season',
+    year: 'abiana_manual_report_year',
+    dueDate: 'abiana_manual_report_due_date'
+};
+
+function formatManualDateToDisplay(rawVal) {
+    const s = String(rawVal || '').trim();
+    if (!s) return '';
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+    if (dmy) return `${dmy[1].padStart(2, '0')}/${dmy[2].padStart(2, '0')}/${dmy[3]}`;
+    return s;
+}
+
+function readManualPeriodMeta() {
+    try {
+        return {
+            season: String(localStorage.getItem(MANUAL_PERIOD_KEYS.season) || '').trim(),
+            year: String(localStorage.getItem(MANUAL_PERIOD_KEYS.year) || '').trim(),
+            dueDateRaw: String(localStorage.getItem(MANUAL_PERIOD_KEYS.dueDate) || '').trim()
+        };
+    } catch (e) {
+        return { season: '', year: '', dueDateRaw: '' };
+    }
+}
+
+function writeManualPeriodMeta(patch) {
+    try {
+        if ('season' in patch) {
+            const v = String(patch.season || '').trim();
+            if (v) localStorage.setItem(MANUAL_PERIOD_KEYS.season, v);
+            else localStorage.removeItem(MANUAL_PERIOD_KEYS.season);
+        }
+        if ('year' in patch) {
+            const v = String(patch.year || '').trim();
+            if (v) localStorage.setItem(MANUAL_PERIOD_KEYS.year, v);
+            else localStorage.removeItem(MANUAL_PERIOD_KEYS.year);
+        }
+        if ('dueDateRaw' in patch) {
+            const v = String(patch.dueDateRaw || '').trim();
+            if (v) localStorage.setItem(MANUAL_PERIOD_KEYS.dueDate, v);
+            else localStorage.removeItem(MANUAL_PERIOD_KEYS.dueDate);
+        }
+    } catch (e) {}
+}
+
+function getEffectiveBillPeriodMeta(bills) {
+    const autoMeta = getDominantBillPeriodMeta(bills);
+    const manual = readManualPeriodMeta();
+    const manualDue = formatManualDateToDisplay(manual.dueDateRaw);
+    return {
+        season: manual.season || autoMeta.season || '',
+        year: manual.year || autoMeta.year || '',
+        dueDate: manualDue || autoMeta.dueDate || ''
+    };
+}
+
+function setupManualPeriodMetaControls() {
+    const seasonSel = document.getElementById('manualReportSeason');
+    const yearInp = document.getElementById('manualReportYear');
+    const dueInp = document.getElementById('manualReportDueDate');
+    const clearBtn = document.getElementById('btnClearManualReportMeta');
+    if (!seasonSel && !yearInp && !dueInp) return;
+
+    const stored = readManualPeriodMeta();
+    if (seasonSel) {
+        seasonSel.value = stored.season;
+        if (!seasonSel.dataset.bound) {
+            seasonSel.dataset.bound = '1';
+            seasonSel.addEventListener('change', () => {
+                writeManualPeriodMeta({ season: seasonSel.value });
+                updateReportMouzaHeaders();
+            });
+        }
+    }
+    if (yearInp) {
+        yearInp.value = stored.year;
+        if (!yearInp.dataset.bound) {
+            yearInp.dataset.bound = '1';
+            yearInp.addEventListener('input', () => {
+                const cleaned = yearInp.value.replace(/\D/g, '').slice(0, 4);
+                if (yearInp.value !== cleaned) yearInp.value = cleaned;
+                writeManualPeriodMeta({ year: cleaned });
+                updateReportMouzaHeaders();
+            });
+        }
+    }
+    if (dueInp) {
+        dueInp.value = stored.dueDateRaw;
+        if (!dueInp.dataset.bound) {
+            dueInp.dataset.bound = '1';
+            dueInp.addEventListener('change', () => {
+                writeManualPeriodMeta({ dueDateRaw: dueInp.value });
+                updateReportMouzaHeaders();
+            });
+            dueInp.addEventListener('input', () => {
+                writeManualPeriodMeta({ dueDateRaw: dueInp.value });
+                updateReportMouzaHeaders();
+            });
+        }
+    }
+    if (clearBtn && !clearBtn.dataset.bound) {
+        clearBtn.dataset.bound = '1';
+        clearBtn.addEventListener('click', () => {
+            writeManualPeriodMeta({ season: '', year: '', dueDateRaw: '' });
+            if (seasonSel) seasonSel.value = '';
+            if (yearInp) yearInp.value = '';
+            if (dueInp) dueInp.value = '';
+            updateReportMouzaHeaders();
+        });
+    }
+}
+
 function updateReportMouzaHeaders() {
     const isUrdu = (selectedPatwariLang === 'urdu');
 
@@ -3155,7 +3270,7 @@ function updateReportMouzaHeaders() {
     const reportPeriodMeta = document.getElementById('reportPeriodMeta');
     if (reportPeriodMeta) {
         const extBills = getFilteredExtractorBills();
-        const extMeta = getDominantBillPeriodMeta(extBills);
+        const extMeta = getEffectiveBillPeriodMeta(extBills);
         const extLine = formatBillPeriodMetaLine(extMeta, isUrdu);
         reportPeriodMeta.innerText = extLine;
         reportPeriodMeta.classList.toggle('d-none', !extLine);
@@ -3195,7 +3310,7 @@ function updateReportMouzaHeaders() {
     const mReportPeriodMeta = document.getElementById('mReportPeriodMeta');
     if (mReportPeriodMeta) {
         const mgmtBills = (typeof getFilteredManagementBills === 'function') ? getFilteredManagementBills() : billData;
-        const mgmtMeta = getDominantBillPeriodMeta(mgmtBills);
+        const mgmtMeta = getEffectiveBillPeriodMeta(mgmtBills);
         const mgmtLine = formatBillPeriodMetaLine(mgmtMeta, isUrdu);
         mReportPeriodMeta.innerText = mgmtLine;
         mReportPeriodMeta.classList.toggle('d-none', !mgmtLine);
@@ -3579,7 +3694,7 @@ function setupExtractorPage() {
             if (isVis('late')) headerRow.push(isUrdu ? 'بعد از تاریخ' : 'After Due');
             if (isVis('area')) headerRow.push(isUrdu ? 'رقبہ' : 'Area');
 
-            const periodMeta = getDominantBillPeriodMeta(list);
+            const periodMeta = getEffectiveBillPeriodMeta(list);
             const periodText = formatBillPeriodMetaLine(periodMeta, isUrdu);
             const dateStr = new Date().toLocaleDateString('en-GB');
             let mouzaHeading = '';
@@ -3690,6 +3805,7 @@ function setupExtractorPage() {
             }
         };
     }
+    setupManualPeriodMetaControls();
 }
 
 function renderExtractorTable(data, forceShowAll = false) {
@@ -4143,6 +4259,7 @@ function setupManagementPage() {
     applyPatwariLanguageUI();
     populateMouzaDropdowns();
     setupGovExtensionBridge();
+    setupManualPeriodMetaControls();
 
     if (btnProcessExcel) btnProcessExcel.onclick = () => processExcelFile(null);
     if (mSearchInput) {
@@ -6574,7 +6691,7 @@ function openReceivingParchiModal() {
     const sppSel = document.getElementById('parchiSlipsPerPageSelect');
 
     const currentBills = getFilteredExtractorBills();
-    const billPeriodMeta = getDominantBillPeriodMeta(currentBills);
+    const billPeriodMeta = getEffectiveBillPeriodMeta(currentBills);
     const hasSavedSeason = (() => { try { return !!localStorage.getItem(PARCHI_STORAGE_KEYS.season); } catch (e) { return false; } })();
     const hasSavedYear = (() => { try { return !!localStorage.getItem(PARCHI_STORAGE_KEYS.year); } catch (e) { return false; } })();
 

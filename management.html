@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=7.4">
+    <link rel="stylesheet" href="css/style.css?v=7.5">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -378,6 +378,30 @@
                         <button class="btn btn-dark fw-bold px-4 shadow-sm" id="mBtnPrint" onclick="window.mPrintReport()">🖨️ PRINT</button>
                     </div>
 
+                    <!-- Optional Manual Report Heading Fields (Season / Year / Last Date) -->
+                    <div id="manualPeriodMetaBar" class="manual-period-meta-bar rounded border px-3 py-2 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2 no-print">
+                        <span class="small fw-bold text-secondary" dir="rtl">📅 پرنٹ ہیڈنگ (اختیاری / Optional):</span>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <div class="input-group input-group-sm" style="width: auto;">
+                                <span class="input-group-text fw-bold bg-white">فصل</span>
+                                <select id="manualReportSeason" class="form-select form-select-sm fw-bold" style="min-width: 125px;" title="فصل منتخب کریں یا خودکار PDF سے رہنے دیں">
+                                    <option value="">Auto (PDF)</option>
+                                    <option value="Kharif">خریف (Kharif)</option>
+                                    <option value="Rabi">ربیع (Rabi)</option>
+                                </select>
+                            </div>
+                            <div class="input-group input-group-sm" style="width: 130px;">
+                                <span class="input-group-text fw-bold bg-white">سال</span>
+                                <input type="text" id="manualReportYear" class="form-control form-control-sm fw-bold text-center" maxlength="4" inputmode="numeric" placeholder="2026" title="سال درج کریں (اختیاری)">
+                            </div>
+                            <div class="input-group input-group-sm" style="width: auto;">
+                                <span class="input-group-text fw-bold bg-white">آخری تاریخ</span>
+                                <input type="date" id="manualReportDueDate" class="form-control form-control-sm fw-bold" title="بل جمع کروانے کی آخری تاریخ (اختیاری)">
+                            </div>
+                            <button type="button" id="btnClearManualReportMeta" class="btn btn-outline-secondary btn-sm fw-bold" title="مینوئل ہیڈنگ صاف کریں اور PDF سے خودکار لیں">↺ Auto</button>
+                        </div>
+                    </div>
+
                     <div id="addedKhatasFilterBanner" class="alert alert-info py-2 px-3 mb-2 d-none no-print align-items-center justify-content-between gap-2 shadow-sm">
                         <span class="small fw-bold" id="addedKhatasFilterText">✨ نئے ایڈ کیے گئے کھاتے دکھائے جا رہے ہیں — ہر کھاتے کے آگے ✏️ بٹن سے نام، ولدیت، قوم یا رقم تبدیل کریں۔</span>
                         <button type="button" class="btn btn-sm btn-outline-dark fw-bold" id="btnClearAddedKhatasFilter" onclick="window.clearRecentlyAddedKhatasFilter()">تمام ریکارڈز دکھائیں (Show All Records)</button>
@@ -689,34 +713,29 @@
         <p class="mb-0 text-body text-center support-urdu-text mx-auto" dir="rtl" style="max-width: 820px;">
             السلام علیکم! اس ویب سائٹ کی تمام سروسز اور فیچرز آپ کو بالکل مفت (Free) فراہم کیے جا رہے ہیں۔ ویب سائٹ، ڈومین اور سرور کے ماہانہ اخراجات پورے کرنے کے لیے اگر یہ سسٹم آپ کے کام آ رہا ہے، تو آپ اپنی خوشی سے 100 روپے یا جتنا آپ مناسب سمجھیں تعاون (Donate) کر سکتے ہیں۔ آپ کا تھوڑا سا تعاون اس سروس کو ہمیشہ مفت اور بہتر رکھنے میں مددگار ثابت ہوگا۔ جزاک اللہ!
         </p>
-        <div class="row g-2 justify-content-center align-items-stretch mt-3">
+        <div class="row g-3 justify-content-center align-items-stretch mt-3">
+            <div class="col-12">
+                <div class="support-account-box d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
+                    <div class="text-start" dir="ltr">
+                        <div class="small text-success fw-bold" style="font-size: 0.78rem;">JazzCash / Easypaisa</div>
+                        <div class="fw-bold text-body support-acc-val fs-5" id="supportValJazzEasy">03415611687</div>
+                        <div class="small text-muted fw-semibold">Muhammad Majid Khan</div>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-success fw-bold btn-copy-support flex-shrink-0 px-3" data-copy-target="supportValJazzEasy">📋 Copy Number</button>
+                </div>
+            </div>
             <div class="col-12 col-md-7">
-                <div class="support-account-box h-100 d-flex flex-column justify-content-center gap-2 p-2 px-3 rounded border">
-                    <div class="d-flex align-items-center justify-content-between gap-2">
-                        <div class="text-start" dir="ltr">
-                            <div class="small text-success fw-bold" style="font-size: 0.75rem;">JazzCash / Easypaisa</div>
-                            <div class="fw-bold text-body support-acc-val fs-6" id="supportValJazzEasy">03415611687</div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-success fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValJazzEasy">📋 Copy</button>
-                    </div>
-                    <div class="border-top pt-2 d-flex align-items-center justify-content-between gap-2">
-                        <div class="text-start" dir="ltr">
-                            <div class="small text-primary fw-bold" style="font-size: 0.72rem;">Easypaisa / Raast IBAN</div>
-                            <div class="fw-bold text-body support-acc-val" id="supportValIban" style="font-size: 0.85rem;">PK23TMFB0000000018543995</div>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-primary fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValIban">📋 Copy</button>
-                    </div>
+                <div class="support-account-box h-100 d-flex flex-column align-items-center justify-content-between gap-2 p-2 px-3 rounded border text-center">
+                    <div class="small text-success fw-bold">Easypaisa / Raast QR (Almadina mobiles)</div>
+                    <img src="assets/aistudio/WhatsApp_Image_2026-12-20_at_6.36.12_PM_2b6f80ed.jpeg" alt="Easypaisa Raast QR Code - Almadina mobiles - Till 994138867" class="support-qr-img support-qr-img-wide">
+                    <div class="small text-muted fw-semibold" dir="ltr">Till No: 994138867</div>
                 </div>
             </div>
             <div class="col-12 col-md-5">
-                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
-                    <div class="text-start" dir="ltr">
-                        <div class="small text-success fw-bold" style="font-size: 0.74rem;">Raast / Easypaisa QR</div>
-                        <div class="fw-bold text-body support-acc-val" style="font-size: 0.85rem;">Scan &amp; Pay</div>
-                        <div class="small text-muted" style="font-size: 0.72rem;">03415611687</div>
-                        <div class="small text-muted" style="font-size: 0.65rem; word-break: break-all;">PK23TMFB0000000018543995</div>
-                    </div>
-                    <img src="assets/easypaisa_qr.svg?v=2" alt="Raast IBAN QR Code PK23TMFB0000000018543995" class="support-qr-img flex-shrink-0">
+                <div class="support-account-box h-100 d-flex flex-column align-items-center justify-content-between gap-2 p-2 px-3 rounded border text-center">
+                    <div class="small text-danger fw-bold">JazzCash QR (Muhammad Majid Khan)</div>
+                    <img src="assets/aistudio/WhatsApp_Image_2026-12-20_at_6.37.23_PM_1d934b32.jpeg" alt="JazzCash QR Code - Muhammad Majid Khan" class="support-qr-img support-qr-img-portrait">
+                    <div class="small text-muted fw-semibold" dir="ltr">03415611687</div>
                 </div>
             </div>
         </div>
@@ -874,7 +893,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Management Controller Module (Unified Static App Script) -->
-<script type="module" src="js/app.js?v=7.5"></script>
+<script type="module" src="js/app.js?v=7.6"></script>
 
 </body>
 </html>

@@ -1419,15 +1419,41 @@ body.patwari-lang-urdu #mLangFilter,
 }
 
 .support-qr-img {
-    width: 124px;
-    height: 124px;
+    width: auto;
+    max-width: 100%;
+    height: 170px;
     background: #ffffff;
     border: 1px solid #cce3dc;
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 4px;
     object-fit: contain;
-    image-rendering: pixelated;
-    image-rendering: crisp-edges;
+    display: block;
+}
+
+.support-qr-img-wide {
+    height: 170px;
+    width: 100%;
+    max-width: 310px;
+    object-fit: contain;
+    background: #00b050;
+}
+
+.support-qr-img-portrait {
+    height: 170px;
+    width: auto;
+    max-width: 190px;
+    object-fit: contain;
+    background: #ffffff;
+}
+
+.manual-period-meta-bar {
+    background: linear-gradient(135deg, #f8fbff 0%, #f1f7f4 100%);
+    border-bottom: 1px solid #d7e3ea;
+}
+
+[data-bs-theme="dark"] .manual-period-meta-bar {
+    background: rgba(30, 38, 48, 0.92);
+    border-bottom-color: #3a4654;
 }
 
 .support-card-highlight {
