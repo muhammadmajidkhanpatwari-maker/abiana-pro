@@ -2025,8 +2025,10 @@ async function handleMasterExcelUpload() {
 
     const uploadMode = activeWbMode;
     let newOrUpdatedCount = 0;
+    let skippedZeroOverwrites = 0;
     let prevMasterVillage = '';
-    const resetMasterKeysForBatch = new Set();
+    const batchTotalsMap = new Map();
+    const dirtyMasterKeys = new Set();
     let abianaMasterChallansChanged = false;
     aggregatedRows.forEach(row => {
         const division = String(getExcelField(row, ['Division', 'ڈویژن']) || "Kotadu").trim();
@@ -2053,9 +2055,8 @@ async function handleMasterExcelUpload() {
         const rowPaymentDate = normalizeAitStoredPaymentDate(rowPayDateRaw);
 
         const key = makeMasterCanonicalKey(circle, village, year, season);
-
-        if (!masterMap.has(key)) {
-            masterMap.set(key, {
+        if (!batchTotalsMap.has(key)) {
+            batchTotalsMap.set(key, {
                 division,
                 district,
                 tehsil,
@@ -2065,33 +2066,28 @@ async function handleMasterExcelUpload() {
                 totalDemand: 0,
                 paidAmount: 0,
                 unpaidAmount: 0,
+                hasPaidRow: false,
+                hasUnpaidRow: false,
                 year,
                 season,
                 recoveryMode: uploadMode
             });
-            resetMasterKeysForBatch.add(key);
-            newOrUpdatedCount++;
-        } else if (!resetMasterKeysForBatch.has(key)) {
-            // Re-uploading a master sheet for an existing village/year/season replaces its totals instead of doubling them!
-            const existingM = masterMap.get(key);
-            existingM.totalDemand = 0;
-            existingM.paidAmount = 0;
-            existingM.unpaidAmount = 0;
-            resetMasterKeysForBatch.add(key);
         }
 
-        const m = masterMap.get(key);
-        m.totalDemand += rawDemand;
+        const bm = batchTotalsMap.get(key);
+        bm.totalDemand += rawDemand;
         const rowIsPaid = status.includes("PAID") && !status.includes("UNPAID");
         if (rowIsPaid) {
-            m.paidAmount += rawDemand;
+            bm.paidAmount += rawDemand;
+            bm.hasPaidRow = true;
         } else {
-            m.unpaidAmount += rawDemand;
+            bm.unpaidAmount += rawDemand;
+            bm.hasUnpaidRow = true;
         }
 
         if (!isAitMode(uploadMode) && rowPsid) {
             if (!abianaChallanDates || typeof abianaChallanDates !== 'object') abianaChallanDates = {};
-            const lKey = makeLedgerKey(m.revenueCircle || circle, year, season, uploadMode);
+            const lKey = makeLedgerKey(circle, year, season, uploadMode);
             const prevChallan = abianaChallanDates[rowPsid];
             if (rowIsPaid) {
                 const preservedDate = prevChallan && prevChallan.status === 'PAID'
@@ -2115,6 +2111,61 @@ async function handleMasterExcelUpload() {
         }
     });
 
+    // Merge batchTotalsMap into masterMap without ever wiping existing positive data with 0s
+    batchTotalsMap.forEach((bm, key) => {
+        const incomingHasAmount = (bm.totalDemand > 0) || (bm.paidAmount > 0) || (bm.unpaidAmount > 0);
+        if (!masterMap.has(key)) {
+            masterMap.set(key, {
+                division: bm.division,
+                district: bm.district,
+                tehsil: bm.tehsil,
+                wasilBaki: bm.wasilBaki,
+                revenueCircle: bm.revenueCircle,
+                village: bm.village,
+                totalDemand: bm.totalDemand,
+                paidAmount: bm.paidAmount,
+                unpaidAmount: bm.unpaidAmount,
+                year: bm.year,
+                season: bm.season,
+                recoveryMode: uploadMode
+            });
+            dirtyMasterKeys.add(key);
+            newOrUpdatedCount++;
+            return;
+        }
+
+        const existingM = masterMap.get(key);
+        const prevDemand = Number(existingM.totalDemand) || 0;
+        const prevPaid = Number(existingM.paidAmount) || 0;
+        const prevUnpaid = Number(existingM.unpaidAmount) || 0;
+        const existingHasAmount = (prevDemand > 0) || (prevPaid > 0) || (prevUnpaid > 0);
+
+        if (!incomingHasAmount && existingHasAmount) {
+            // Never overwrite existing saved amounts with an empty/zero batch!
+            skippedZeroOverwrites++;
+            return;
+        }
+
+        if (bm.hasPaidRow && !bm.hasUnpaidRow) {
+            // Paid-only partial upload: preserve existing demand and never lower existing paidAmount
+            existingM.totalDemand = Math.max(prevDemand, bm.totalDemand, bm.paidAmount);
+            existingM.paidAmount = Math.max(prevPaid, bm.paidAmount);
+            existingM.unpaidAmount = Math.max(0, existingM.totalDemand - existingM.paidAmount);
+        } else if (bm.hasUnpaidRow && !bm.hasPaidRow && prevPaid > 0) {
+            // Unpaid/Demand-only re-upload: preserve existing paid recovery
+            existingM.totalDemand = Math.max(prevDemand, bm.totalDemand, bm.unpaidAmount);
+            existingM.paidAmount = Math.max(prevPaid, existingM.totalDemand - bm.unpaidAmount);
+            existingM.unpaidAmount = Math.max(0, existingM.totalDemand - existingM.paidAmount);
+        } else {
+            existingM.totalDemand = bm.totalDemand > 0 ? bm.totalDemand : prevDemand;
+            existingM.paidAmount = bm.paidAmount;
+            existingM.unpaidAmount = bm.unpaidAmount > 0 ? bm.unpaidAmount : Math.max(0, existingM.totalDemand - existingM.paidAmount);
+        }
+        existingM.recoveryMode = uploadMode;
+        dirtyMasterKeys.add(key);
+        newOrUpdatedCount++;
+    });
+
     masterMouzas = Array.from(masterMap.values());
     if (currentUser) {
         saveUserCache(currentUser.uid, 'master_mouzas', masterMouzas, uploadMode);
@@ -2126,13 +2177,14 @@ async function handleMasterExcelUpload() {
 
     if (progressBar) progressBar.style.width = '85%';
 
-    // Sync cumulative records strictly under users/{uid}/master_mouzas (scoped by uploadMode)
+    // Sync ONLY new/updated records under users/{uid}/master_mouzas (existing untouched circles stay intact)
     if (currentUser) {
         const uid = currentUser.uid;
         try {
+            const dirtyList = masterMouzas.filter(m => dirtyMasterKeys.has(makeMasterCanonicalKey(m.revenueCircle, m.village, m.year, m.season)));
             const chunkSize = 300;
-            for (let i = 0; i < masterMouzas.length; i += chunkSize) {
-                const chunk = masterMouzas.slice(i, i + chunkSize);
+            for (let i = 0; i < dirtyList.length; i += chunkSize) {
+                const chunk = dirtyList.slice(i, i + chunkSize);
                 const batch = writeBatch(db);
                 chunk.forEach(m => {
                     const docId = getMasterDocId(m, uploadMode);
@@ -2160,7 +2212,8 @@ async function handleMasterExcelUpload() {
 
     refreshAllUI();
     const modeLabel = isAitMode(uploadMode) ? 'AIT Recovery' : 'e-Abiana';
-    alert(`✅ ${modeLabel} ڈیٹا کامیابی سے امپورٹ ہو گیا! پرانے سرکلز محفوظ ہیں اور نئے سرکلز شامل کر دیے گئے ہیں۔\nکل محفوظ شدہ سرکلز: ${getUniqueCircles().length}\nکل موضع جات: ${masterMouzas.length}`);
+    const protectedLine = skippedZeroOverwrites > 0 ? `\nمحفوظ پرانے ریکارڈز (زیرو اوور رائٹ روکا گیا): ${skippedZeroOverwrites}` : '';
+    alert(`✅ ${modeLabel} ڈیٹا کامیابی سے امپورٹ ہو گیا! پرانے سرکلز محفوظ ہیں اور نئے سرکلز شامل کر دیے گئے ہیں۔${protectedLine}\nکل محفوظ شدہ سرکلز: ${getUniqueCircles().length}\nکل موضع جات: ${masterMouzas.length}`);
 }
 
 async function handleClearMasterData() {
@@ -5666,9 +5719,18 @@ function populateReportYearDropdown() {
     let migrated = false;
     try { migrated = localStorage.getItem(migKey) === '1'; } catch (e) {}
 
+    const yearsWithData = new Set();
+    masterMouzas.forEach(m => {
+        if (!m || !m.year || !String(m.year).trim()) return;
+        const y = String(m.year).trim();
+        if ((Number(m.totalDemand) || 0) > 0 || (Number(m.paidAmount) || 0) > 0 || (Number(m.unpaidAmount) || 0) > 0) {
+            yearsWithData.add(y);
+        }
+    });
+
     let nextYear = '';
-    if (savedYear && years.has(savedYear)) {
-        if (!migrated && savedYear === '2025' && years.has('2026')) {
+    if (savedYear && years.has(savedYear) && (yearsWithData.size === 0 || yearsWithData.has(savedYear))) {
+        if (!migrated && savedYear === '2025' && yearsWithData.has('2026')) {
             nextYear = '2026';
             try {
                 localStorage.setItem(migKey, '1');
@@ -5677,6 +5739,13 @@ function populateReportYearDropdown() {
         } else {
             nextYear = savedYear;
             try { localStorage.setItem(migKey, '1'); } catch (e) {}
+        }
+    } else if (yearsWithData.size > 0) {
+        if (yearsWithData.has('2026')) {
+            nextYear = '2026';
+        } else {
+            const sortedDataYears = Array.from(yearsWithData).sort();
+            nextYear = sortedDataYears[sortedDataYears.length - 1];
         }
     } else if (years.has('2026')) {
         nextYear = '2026';
@@ -5761,17 +5830,28 @@ async function cleanDuplicateAbianaMasterRecords(options = {}) {
                 const docs = snap.docs.filter(d => isDocForMode(d.id, d.data(), mode));
                 const seenCanonical = new Map();
                 const extraRefs = [];
+                const scoreMasterDoc = (docSnap) => {
+                    const dd = docSnap.data() || {};
+                    const eId = getMasterDocId(dd, mode);
+                    return ((Number(dd.totalDemand) || 0) > 0 ? 100 : 0)
+                        + ((Number(dd.paidAmount) || 0) > 0 ? 50 : 0)
+                        + ((Number(dd.unpaidAmount) || 0) > 0 ? 25 : 0)
+                        + (docSnap.id === eId ? 5 : 0)
+                        + (dd.urduName ? 2 : 0);
+                };
                 docs.forEach(d => {
                     const data = d.data() || {};
                     const key = `${normalizeEngKey(data.revenueCircle)}___${normalizeEngKey(data.village)}___${String(data.year || '2025').trim()}___${normalizeEngKey(normalizeSeasonValue(data.season, 'Kharif'))}`;
-                    const expectedId = getMasterDocId(data, mode);
                     if (!seenCanonical.has(key)) {
                         seenCanonical.set(key, d);
-                    } else if (d.id === expectedId && seenCanonical.get(key).id !== expectedId) {
-                        extraRefs.push(seenCanonical.get(key).ref);
-                        seenCanonical.set(key, d);
                     } else {
-                        extraRefs.push(d.ref);
+                        const prevDoc = seenCanonical.get(key);
+                        if (scoreMasterDoc(d) > scoreMasterDoc(prevDoc)) {
+                            extraRefs.push(prevDoc.ref);
+                            seenCanonical.set(key, d);
+                        } else {
+                            extraRefs.push(d.ref);
+                        }
                     }
                 });
                 for (let i = 0; i < extraRefs.length; i += 300) {
@@ -6103,32 +6183,46 @@ async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
     const updatedMouzasForFirestore = [];
 
     resolvedUpdates.forEach((acc, match) => {
-        if ((acc.hasPaid && acc.hasUnpaid) || (batchHasPaid && batchHasUnpaid)) {
+        const prevDemand = Number(match.totalDemand) || 0;
+        const prevPaid = Number(match.paidAmount) || 0;
+        const prevUnpaid = Number(match.unpaidAmount) || 0;
+        const existingHasData = (prevDemand > 0) || (prevPaid > 0) || (prevUnpaid > 0);
+        const incomingHasData = (acc.demandSum > 0) || (acc.paidSum > 0) || (acc.unpaidSum > 0);
+
+        if (!incomingHasData && existingHasData) {
+            // Protect existing saved data from being wiped to 0/0 by an empty or zero-amount update batch
+            totalFilteredDemand += prevDemand;
+            totalFilteredPaid += prevPaid;
+            totalFilteredUnpaid += prevUnpaid;
+            matchedCirclesSet.add(match.revenueCircle);
+            return;
+        }
+
+        if (acc.hasPaid && acc.hasUnpaid) {
+            // Complete village snapshot (both Paid & Unpaid rows present for this village)
             match.paidAmount = acc.paidSum;
             match.unpaidAmount = acc.unpaidSum;
             match.totalDemand = acc.demandSum > 0 ? acc.demandSum : (acc.paidSum + acc.unpaidSum);
-        } else if (acc.hasPaid && !batchHasUnpaid) {
-            match.paidAmount = acc.paidSum;
-            if (acc.demandSum > acc.paidSum) {
-                match.totalDemand = acc.demandSum;
-            } else if (!match.totalDemand || match.totalDemand < acc.paidSum) {
-                match.totalDemand = acc.paidSum;
-            }
-            match.unpaidAmount = Math.max(0, (match.totalDemand || 0) - acc.paidSum);
-        } else if (acc.hasUnpaid && !batchHasPaid) {
-            match.unpaidAmount = acc.unpaidSum;
-            if (acc.demandSum > acc.unpaidSum) {
-                match.totalDemand = acc.demandSum;
-            } else if (!match.totalDemand || match.totalDemand < acc.unpaidSum) {
-                match.totalDemand = acc.unpaidSum;
-            }
-            match.paidAmount = Math.max(0, (match.totalDemand || 0) - acc.unpaidSum);
+        } else if (acc.hasPaid && !acc.hasUnpaid) {
+            // Village only has Paid rows in this batch -> never lower existing demand or wipe existing paid history
+            const nextDemand = Math.max(prevDemand, acc.demandSum, acc.paidSum);
+            const nextPaid = Math.max(prevPaid, acc.paidSum);
+            match.totalDemand = nextDemand;
+            match.paidAmount = nextPaid;
+            match.unpaidAmount = Math.max(0, nextDemand - nextPaid);
+        } else if (acc.hasUnpaid && !acc.hasPaid) {
+            // Village only has Unpaid rows in this batch -> preserve existing paid amount instead of wiping it to 0
+            const nextDemand = Math.max(prevDemand, acc.demandSum, acc.unpaidSum);
+            const nextPaid = Math.max(prevPaid, Math.max(0, nextDemand - acc.unpaidSum));
+            match.totalDemand = nextDemand;
+            match.paidAmount = nextPaid;
+            match.unpaidAmount = Math.max(0, nextDemand - nextPaid);
         }
 
         updatedVillagesCount++;
-        totalFilteredDemand += (match.totalDemand || 0);
-        totalFilteredPaid += (match.paidAmount || 0);
-        totalFilteredUnpaid += (match.unpaidAmount || 0);
+        totalFilteredDemand += (Number(match.totalDemand) || 0);
+        totalFilteredPaid += (Number(match.paidAmount) || 0);
+        totalFilteredUnpaid += (Number(match.unpaidAmount) || 0);
         matchedCirclesSet.add(match.revenueCircle);
         updatedMouzasForFirestore.push(match);
     });
@@ -6332,7 +6426,7 @@ async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
     refreshAllUI();
 
     const repYearSel = document.getElementById('reportYearSelect');
-    if (repYearSel && excelExplicitYears.size === 1) {
+    if (repYearSel && totalFilteredDemand > 0 && excelExplicitYears.size === 1) {
         const uploadedYear = Array.from(excelExplicitYears)[0];
         if (!Array.from(repYearSel.options).some(o => o.value === uploadedYear)) {
             const opt = document.createElement('option');
@@ -6345,7 +6439,7 @@ async function processWasilAbianaUpdateRowGroups(rowGroups, options = {}) {
     }
 
     const repSeasonSel = document.getElementById('reportSeasonSelect');
-    if (repSeasonSel && excelExplicitSeasons.size === 1) {
+    if (repSeasonSel && totalFilteredDemand > 0 && excelExplicitSeasons.size === 1) {
         const uploadedSeason = Array.from(excelExplicitSeasons)[0];
         if (uploadedSeason === 'Kharif' || uploadedSeason === 'Rabi') {
             repSeasonSel.value = uploadedSeason;
@@ -6625,9 +6719,9 @@ function buildSingleCircleReportModel(circle, year, season, showRemission, optio
                     ) || null;
                 }
                 if (m && !aitActive) {
-                    mDemand += (m.totalDemand || 0);
-                    mPaid += (m.paidAmount || 0);
-                    mUnpaid += (m.unpaidAmount || 0);
+                    mDemand += (Number(m.totalDemand) || 0);
+                    mPaid += (Number(m.paidAmount) || 0);
+                    mUnpaid += (Number(m.unpaidAmount) || 0);
                 }
             });
 
@@ -6880,6 +6974,34 @@ function handleGenerateReport(options = {}) {
     }
 
     tbody.innerHTML = model.reportRowsHtml.join('');
+    // If active selection shows 0 demand but saved data exists under another year/season for this circle, show a clear hint without altering official totals
+    if (!aitActive && (Number(model.grandDemand) || 0) <= 0) {
+        const normSelC = normalizeEngKey(circle);
+        const normSelSeason = normalizeEngKey(season);
+        const otherPeriods = new Map();
+        masterMouzas.forEach(x => {
+            if (!x || normalizeEngKey(x.revenueCircle) !== normSelC) return;
+            const dVal = Number(x.totalDemand) || 0;
+            const pVal = Number(x.paidAmount) || 0;
+            if (dVal <= 0 && pVal <= 0) return;
+            const xy = String(x.year || '2026').trim();
+            const xs = normalizeSeasonValue(x.season, 'Kharif');
+            if (xy === year && normalizeEngKey(xs) === normSelSeason) return;
+            const pk = `${xy}___${xs}`;
+            if (!otherPeriods.has(pk)) otherPeriods.set(pk, { year: xy, season: xs, demand: 0, paid: 0 });
+            const info = otherPeriods.get(pk);
+            info.demand += dVal;
+            info.paid += pVal;
+        });
+        if (otherPeriods.size > 0) {
+            const itemsHtml = Array.from(otherPeriods.values()).map(info => {
+                const sUrdu = info.season === 'Rabi' ? 'ربیع' : 'خریف';
+                return `<button type="button" class="btn btn-sm btn-warning fw-bold mx-1 my-1 py-0 px-2" onclick="const y=document.getElementById('reportYearSelect');const s=document.getElementById('reportSeasonSelect');if(y){if(!Array.from(y.options).some(o=>o.value==='${escHtml(info.year)}')){const op=document.createElement('option');op.value='${escHtml(info.year)}';op.text='${escHtml(info.year)}';y.appendChild(op);}y.value='${escHtml(info.year)}';}if(s)s.value='${escHtml(info.season)}';try{localStorage.setItem('abiana_wb_last_year_${activeWbMode}','${escHtml(info.year)}');localStorage.setItem('abiana_wb_last_season_${activeWbMode}','${escHtml(info.season)}');}catch(e){}document.getElementById('btnGenerateReport')?.click();">${escHtml(info.year)} ${sUrdu} (ڈیمانڈ: ${info.demand.toLocaleString()})</button>`;
+            }).join('');
+            const colSpan = showRemission ? 8 : 7;
+            tbody.innerHTML = `<tr class="table-warning no-print"><td colspan="${colSpan}" class="py-2 small fw-bold text-dark">ℹ️ ${escHtml(year)} (${escHtml(model.seasonUrdu)}) میں اس سرکل کا ڈیٹا 0 ہے۔ آپ کا محفوظ شدہ پرانا ڈیٹا یہاں موجود ہے — کلک کر کے کھولیں: ${itemsHtml}</td></tr>` + tbody.innerHTML;
+        }
+    }
 
     lastGeneratedReportData = {
         mode: model.mode,
