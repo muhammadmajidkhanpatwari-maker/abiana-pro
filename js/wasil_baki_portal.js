@@ -18491,6 +18491,144 @@ function buildPatwariMouzaReportModel(patwariGrp, mouzaEntry, year, season, from
     };
 }
 
+function buildPatwariCombinedReportModel(patwariGrp, year, season, fromDate, toDate, todayDate, showRemission) {
+    const aitActive = isAitMode();
+    const seasonUrdu = (season === 'Kharif') ? 'خریف' : 'ربیع';
+    const mouzaEntries = Array.isArray(patwariGrp?.mouzaEntries) ? patwariGrp.mouzaEntries : [];
+
+    const rows = mouzaEntries.map(me =>
+        buildPatwariMouzaReportModel(patwariGrp, me, year, season, fromDate, toDate, todayDate, showRemission)
+    );
+
+    const firstRow = rows[0] || null;
+    const allMasters = Array.isArray(masterMouzas) ? masterMouzas : [];
+    const fallbackCircle = patwariGrp.revenueCircles?.[0] || '';
+    const fallbackSample = allMasters.find(x => x && fallbackCircle && pwIsSameRevenueCircle(x.revenueCircle, fallbackCircle, x.revenueCircleUrdu, toUrduName(fallbackCircle)))
+        || allMasters[0]
+        || {};
+
+    const uniqueUrduCircles = [];
+    const seenCircleKeys = new Set();
+    const addCircleLabel = (rawCircle, customUrdu = '') => {
+        const label = toUrduName(rawCircle, customUrdu);
+        if (!label) return;
+        const ck = pwNormalizePatwariKey(label);
+        if (ck && !seenCircleKeys.has(ck)) {
+            seenCircleKeys.add(ck);
+            uniqueUrduCircles.push(label);
+        }
+    };
+    rows.forEach(r => addCircleLabel(r.revenueCircle, r.urduCircle));
+    if (uniqueUrduCircles.length === 0) {
+        (patwariGrp.revenueCircles || []).forEach(rc => addCircleLabel(rc));
+    }
+    const urduCirclesLabel = uniqueUrduCircles.join('، ') || '-';
+
+    const uniqueTehsils = [];
+    const seenTehsils = new Set();
+    const uniqueDistricts = [];
+    const seenDistricts = new Set();
+    const uniqueWasilBakis = [];
+    const seenWasilBakis = new Set();
+    const pushUniq = (arr, set, val) => {
+        const v = String(val || '').trim();
+        if (!v) return;
+        const k = pwNormalizePatwariKey(v);
+        if (!set.has(k)) {
+            set.add(k);
+            arr.push(v);
+        }
+    };
+    rows.forEach(r => {
+        pushUniq(uniqueTehsils, seenTehsils, r.tehsil);
+        pushUniq(uniqueDistricts, seenDistricts, r.district);
+        pushUniq(uniqueWasilBakis, seenWasilBakis, r.wasilBaki);
+    });
+
+    const tehsil = uniqueTehsils.join('، ') || toUrduName(fallbackSample.tehsil || 'Kot Adu', fallbackSample.tehsilUrdu);
+    const district = uniqueDistricts.join('، ') || toUrduName(fallbackSample.district || 'Muzaffargarh', fallbackSample.districtUrdu);
+    const wasilBaki = uniqueWasilBakis.join('، ') || toUrduName(fallbackSample.wasilBaki || 'wbnkotaddu');
+
+    const deptTitle = firstRow?.deptTitle || (aitActive
+        ? 'حکومت پنجاب - اے آئی ٹی ریکوری (AIT Recovery)'
+        : 'حکومت پنجاب - محکمہ انہار و آبپاشی');
+    const headingTitle = firstRow?.headingTitle || (aitActive
+        ? `AIT Recovery پٹواری وائز موضع رپورٹ برائے سال ${year}`
+        : `ای-آبیانہ پٹواری وائز موضع رپورٹ برائے سال ${year} فصل ${seasonUrdu}`);
+    const formNoLabel = firstRow?.formNoLabel || (aitActive
+        ? 'فارم نمبر 43 (AIT Recovery)'
+        : 'فارم نمبر 43 (محکمہ انہار - e-Abiana)');
+    const dateStr = firstRow?.dateStr || new Date().toLocaleDateString('ur-PK');
+
+    let demand = 0;
+    let paid = 0;
+    let remission = 0;
+    let unpaid = 0;
+    const uniquePersons = [];
+    const seenPersonIds = new Set();
+    let prevPaid = 0;
+    let rangePaid = 0;
+    let todayPaid = 0;
+
+    rows.forEach(r => {
+        demand += Number(r.demand) || 0;
+        paid += Number(r.paid) || 0;
+        remission += Number(r.remission) || 0;
+        unpaid += Math.max(0, (Number(r.demand) || 0) - (Number(r.paid) || 0) - (Number(r.remission) || 0));
+        if (aitActive && Array.isArray(r.persons)) {
+            r.persons.forEach(p => {
+                if (!p || seenPersonIds.has(p.id)) return;
+                seenPersonIds.add(p.id);
+                uniquePersons.push(p);
+            });
+        }
+        if (aitActive && r.periodBreakdown) {
+            prevPaid += Number(r.periodBreakdown.prevPaid) || 0;
+            rangePaid += Number(r.periodBreakdown.rangePaid) || 0;
+            todayPaid += Number(r.periodBreakdown.todayPaid) || 0;
+        }
+    });
+
+    const pct = demand > 0 ? Math.round((paid / demand) * 100) : 0;
+    const periodBreakdown = aitActive
+        ? { prevPaid: Math.round(prevPaid), rangePaid: Math.round(rangePaid), todayPaid: Math.round(todayPaid) }
+        : null;
+
+    return {
+        aitActive,
+        patwariKey: patwariGrp.key,
+        patwariName: patwariGrp.patwariName,
+        mouzaCount: rows.length,
+        urduCircle: urduCirclesLabel,
+        tehsil,
+        district,
+        wasilBaki,
+        year,
+        season,
+        seasonUrdu,
+        fromDate,
+        toDate,
+        todayDate,
+        fromDisplay: formatUrduDateDisplay(fromDate),
+        toDisplay: formatUrduDateDisplay(toDate),
+        todayDisplay: formatUrduDateDisplay(todayDate),
+        dateStr,
+        deptTitle,
+        headingTitle,
+        formNoLabel,
+        showRemission,
+        rows,
+        demand,
+        paid,
+        remission,
+        unpaid,
+        pct,
+        personsCount: uniquePersons.length,
+        totalUniquePersons: uniquePersons,
+        periodBreakdown
+    };
+}
+
 function handleGeneratePatwariWiseReports(options = {}) {
     initializeReportDateDefaults();
     const allGrouped = getGroupedPatwarisForReportPicker();
@@ -18519,27 +18657,24 @@ function handleGeneratePatwariWiseReports(options = {}) {
         }
     }
 
-    const models = [];
-    selectedGroups.forEach(pGrp => {
-        pGrp.mouzaEntries.forEach(me => {
-            models.push(buildPatwariMouzaReportModel(pGrp, me, year, season, fromDate, toDate, todayDate, showRemission));
-        });
-    });
+    const models = selectedGroups.map(pGrp =>
+        buildPatwariCombinedReportModel(pGrp, year, season, fromDate, toDate, todayDate, showRemission)
+    );
 
     lastGeneratedPatwariReports = models;
-    patwariWiseAitMouzaDetails = models.map(m => ({
-        patwariName: m.patwariName,
-        revenueCircle: m.revenueCircle,
-        revenueCircleUrdu: m.urduCircle,
-        patwarCirclesLabel: m.patwarCircle,
-        mouzas: [{
-            mouzaKey: normalizeEngKey(m.village),
-            mouzaEng: m.village,
-            mouzaUrdu: m.urduMouza,
-            patwarCircle: m.patwarCircle,
-            persons: m.persons
-        }],
-        totalUniquePersons: m.persons
+    patwariWiseAitMouzaDetails = models.map(pm => ({
+        patwariName: pm.patwariName,
+        revenueCircle: pm.rows[0]?.revenueCircle || '',
+        revenueCircleUrdu: pm.urduCircle,
+        patwarCirclesLabel: Array.from(new Set(pm.rows.map(r => r.patwarCircle).filter(Boolean))).join('، ') || '-',
+        mouzas: pm.rows.map(r => ({
+            mouzaKey: normalizeEngKey(r.village),
+            mouzaEng: r.village,
+            mouzaUrdu: r.urduMouza,
+            patwarCircle: r.patwarCircle,
+            persons: r.persons
+        })),
+        totalUniquePersons: pm.totalUniquePersons
     }));
 
     document.getElementById('reportContainer')?.classList.add('d-none');
@@ -18555,74 +18690,97 @@ function renderPatwariWiseReports(models, selectedPatwariCount) {
     if (!listEl) return;
 
     const totalPages = models.length;
+    const totalMouzas = models.reduce((sum, pm) => sum + (pm.mouzaCount || 0), 0);
     if (summaryEl) {
-        summaryEl.innerText = `منتخب پٹواری: ${selectedPatwariCount.toLocaleString()} | کل موضع رپورٹس (الگ الگ صفحات): ${totalPages.toLocaleString()}`;
+        summaryEl.innerText = `منتخب پٹواری: ${selectedPatwariCount.toLocaleString()} (کل صفحات: ${totalPages.toLocaleString()}) | کل موضع جات: ${totalMouzas.toLocaleString()}`;
     }
 
     if (totalPages === 0) {
-        listEl.innerHTML = '<div class="official-report-card p-4 text-center text-muted shadow-sm">منتخب کردہ پٹواریوں کے لیے کوئی فعال موضع تفویض نہیں ہے۔ براہ کرم ماڈیول 2 میں موضع جات چیک کریں۔</div>';
+        listEl.innerHTML = '<div class="official-report-card p-4 text-center text-muted shadow-sm">منتخب کردہ پٹواریوں کے لیے کوئی ڈیٹا دستیاب نہیں ہے۔ براہ کرم ماڈیول 2 میں موضع جات چیک کریں۔</div>';
         return;
     }
 
-    listEl.innerHTML = models.map((m, idx) => {
-        const showRem = m.showRemission;
-        const aitCol = m.aitActive
+    listEl.innerHTML = models.map((pm, pIdx) => {
+        const showRem = pm.showRemission;
+        const aitCol = pm.aitActive
             ? `<th class="no-print" style="width:82px;">کل افراد</th>`
             : '';
-        const aitTd = m.aitActive
-            ? `<td class="no-print">
-                    <button type="button" class="btn ${m.personsCount > 0 ? 'btn-outline-success' : 'btn-outline-secondary'} btn-sm py-0 px-2 fw-bold" onclick="window.openAitPatwariMouzaPersons(${idx})">
-                        👥 ${m.personsCount.toLocaleString()}
-                    </button>
-               </td>`
-            : '';
-        const periodHtml = m.periodBreakdown
+        const periodHtml = pm.periodBreakdown
             ? `<div class="pw-date-period-bar d-flex flex-wrap justify-content-center gap-3 px-2 py-1 mb-3 small fw-semibold">
-                    <span><strong>سابقہ وصولی (Previous):</strong> ${m.periodBreakdown.prevPaid.toLocaleString()}</span>
-                    <span><strong>تاریخ ${escHtml(m.fromDisplay)} تا ${escHtml(m.toDisplay)}:</strong> ${m.periodBreakdown.rangePaid.toLocaleString()}</span>
-                    <span><strong>آج (${escHtml(m.todayDisplay)}):</strong> <span class="text-success fw-bold">${m.periodBreakdown.todayPaid.toLocaleString()}</span></span>
+                    <span><strong>سابقہ وصولی (Previous):</strong> ${pm.periodBreakdown.prevPaid.toLocaleString()}</span>
+                    <span><strong>تاریخ ${escHtml(pm.fromDisplay)} تا ${escHtml(pm.toDisplay)}:</strong> ${pm.periodBreakdown.rangePaid.toLocaleString()}</span>
+                    <span><strong>آج (${escHtml(pm.todayDisplay)}):</strong> <span class="text-success fw-bold">${pm.periodBreakdown.todayPaid.toLocaleString()}</span></span>
                </div>`
             : '';
-        const seasonMeta = m.aitActive
-            ? `<span><strong>سال:</strong> ${escHtml(m.year)}</span>`
-            : `<span><strong>سال / فصل:</strong> ${escHtml(m.year)} (${escHtml(m.seasonUrdu)})</span>`;
+        const seasonMeta = pm.aitActive
+            ? `<span><strong>سال:</strong> ${escHtml(pm.year)}</span>`
+            : `<span><strong>سال / فصل:</strong> ${escHtml(pm.year)} (${escHtml(pm.seasonUrdu)})</span>`;
+
+        const totalCols = 4 + (pm.aitActive ? 1 : 0) + 4 + (showRem ? 1 : 0);
+        const rowsHtml = pm.rows.length > 0
+            ? pm.rows.map((r, rIdx) => {
+                const aitTd = pm.aitActive
+                    ? `<td class="no-print">
+                            <button type="button" class="btn ${r.personsCount > 0 ? 'btn-outline-success' : 'btn-outline-secondary'} btn-sm py-0 px-2 fw-bold" onclick="window.openAitPatwariMouzaPersons(${pIdx}, ${rIdx})">
+                                👥 ${r.personsCount.toLocaleString()}
+                            </button>
+                       </td>`
+                    : '';
+                return `
+                    <tr>
+                        <td class="fw-bold">${rIdx + 1}</td>
+                        <td class="fw-bold text-dark">${escHtml(r.patwariName)}</td>
+                        <td class="fw-semibold text-primary">${escHtml(r.patwarCircle)}</td>
+                        <td class="fw-bold">${escHtml(r.urduMouza)} <small class="text-muted d-block">${escHtml(r.village)}</small></td>
+                        ${aitTd}
+                        <td class="fw-bold">${r.demand.toLocaleString()}</td>
+                        <td class="text-success fw-bold">${r.paid.toLocaleString()}</td>
+                        ${showRem ? `
+                        <td class="text-warning fw-bold">
+                            <input type="number" min="0" step="1" class="form-control form-control-sm text-center fw-bold text-warning-emphasis pw-remission-input d-print-none" data-pw-pidx="${pIdx}" data-pw-ridx="${rIdx}" value="${r.remission}" placeholder="0">
+                            <span class="d-none d-print-inline" id="pw_rem_print_${pIdx}_${rIdx}">${r.remission.toLocaleString()}</span>
+                        </td>` : ''}
+                        <td class="text-danger fw-bold" id="pw_unpaid_cell_${pIdx}_${rIdx}">${r.unpaid.toLocaleString()}</td>
+                        <td class="fw-bold"><span class="badge ${r.pct >= 50 ? 'bg-success' : 'bg-warning text-dark'}">${r.pct}%</span></td>
+                    </tr>`;
+            }).join('')
+            : `<tr><td colspan="${totalCols}" class="text-muted py-3">اس پٹواری کے لیے کوئی فعال موضع تفویض نہیں ہے۔</td></tr>`;
 
         return `
-        <section class="official-report-card pw-mouza-page p-4 shadow-sm mb-4" id="pw_mouza_page_${idx}" data-pw-report-idx="${idx}">
+        <section class="official-report-card pw-mouza-page p-4 shadow-sm mb-4" id="pw_mouza_page_${pIdx}" data-pw-report-idx="${pIdx}">
             <div class="pw-mouza-strip d-flex flex-wrap justify-content-between align-items-center gap-2 px-3 py-2 mb-3 no-print">
                 <span class="small fw-bold">
-                    📄 صفحہ ${idx + 1} از ${totalPages} — پٹواری: <span class="text-primary">${escHtml(m.patwariName)}</span> | موضع: <span class="text-success">${escHtml(m.urduMouza)}</span> (${escHtml(m.village)})
+                    📄 صفحہ ${pIdx + 1} از ${totalPages} — پٹواری: <span class="text-primary">${escHtml(pm.patwariName)}</span> | کل موضع جات: <span class="text-success">${pm.mouzaCount.toLocaleString()}</span>
                 </span>
-                <button type="button" class="btn btn-outline-success btn-sm fw-bold py-0 px-3" onclick="window.printSinglePatwariMouzaReport(${idx})">
-                    🖨️ صرف یہ موضع پرنٹ کریں
+                <button type="button" class="btn btn-outline-success btn-sm fw-bold py-0 px-3" onclick="window.printSinglePatwariMouzaReport(${pIdx})">
+                    🖨️ صرف یہ پٹواری پرنٹ کریں
                 </button>
             </div>
 
             <div class="gov-report-header text-center pb-2 mb-3 border-bottom border-2 border-dark">
                 <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-2">
                     <div class="text-start">
-                        <small class="fw-bold text-muted">${escHtml(m.formNoLabel)}</small>
+                        <small class="fw-bold text-muted">${escHtml(pm.formNoLabel)}</small>
                     </div>
                     <div>
-                        <h4 class="fw-bold text-dark mb-0">${escHtml(m.deptTitle)}</h4>
-                        <h5 class="fw-bold text-primary mb-0">${escHtml(m.headingTitle)}</h5>
+                        <h4 class="fw-bold text-dark mb-0">${escHtml(pm.deptTitle)}</h4>
+                        <h5 class="fw-bold text-primary mb-0">${escHtml(pm.headingTitle)}</h5>
                     </div>
                     <div class="text-end">
-                        <small class="fw-bold text-muted">تاریخ اجرا: ${escHtml(m.dateStr)}</small>
+                        <small class="fw-bold text-muted">تاریخ اجرا: ${escHtml(pm.dateStr)}</small>
                     </div>
                 </div>
 
                 <div class="d-flex flex-wrap justify-content-center gap-3 mt-2 report-meta-box p-2 bg-light rounded border small">
-                    <span><strong>نام پٹواری:</strong> <span class="text-primary fw-bold">${escHtml(m.patwariName)}</span></span>
-                    <span><strong>پٹوار سرکل:</strong> <span class="fw-bold">${escHtml(m.patwarCircle)}</span></span>
-                    <span><strong>موضع:</strong> <span class="text-success fw-bold">${escHtml(m.urduMouza)} (${escHtml(m.village)})</span></span>
-                    <span><strong>قانونگوئی / سرکل:</strong> ${escHtml(m.urduCircle)}</span>
+                    <span><strong>نام پٹواری:</strong> <span class="text-primary fw-bold">${escHtml(pm.patwariName)}</span></span>
+                    <span><strong>کل موزہ جات:</strong> <span class="text-success fw-bold">${pm.mouzaCount.toLocaleString()}</span></span>
+                    <span><strong>قانونگوئی / سرکل:</strong> ${escHtml(pm.urduCircle)}</span>
                     ${seasonMeta}
-                    <span><strong>تاریخ از:</strong> ${escHtml(m.fromDisplay)}</span>
-                    <span><strong>تاریخ تا:</strong> ${escHtml(m.toDisplay)}</span>
-                    <span><strong>تحصیل:</strong> ${escHtml(m.tehsil)}</span>
-                    <span><strong>ضلع:</strong> ${escHtml(m.district)}</span>
-                    <span><strong>واصل باقی:</strong> ${escHtml(m.wasilBaki)}</span>
+                    <span><strong>تاریخ از:</strong> ${escHtml(pm.fromDisplay)}</span>
+                    <span><strong>تاریخ تا:</strong> ${escHtml(pm.toDisplay)}</span>
+                    <span><strong>تحصیل:</strong> ${escHtml(pm.tehsil)}</span>
+                    <span><strong>ضلع:</strong> ${escHtml(pm.district)}</span>
+                    <span><strong>واصل باقی:</strong> ${escHtml(pm.wasilBaki)}</span>
                 </div>
             </div>
 
@@ -18630,32 +18788,32 @@ function renderPatwariWiseReports(models, selectedPatwariCount) {
                 <div class="col">
                     <div class="p-2 border rounded bg-white">
                         <small class="text-muted d-block">کل ڈیمانڈ</small>
-                        <span class="fw-bold text-dark fs-6">${m.demand.toLocaleString()}</span>
+                        <span class="fw-bold text-dark fs-6">${pm.demand.toLocaleString()}</span>
                     </div>
                 </div>
                 <div class="col">
                     <div class="p-2 border rounded bg-white">
                         <small class="text-muted d-block">وصول شدہ رقم</small>
-                        <span class="fw-bold text-success fs-6">${m.paid.toLocaleString()}</span>
+                        <span class="fw-bold text-success fs-6">${pm.paid.toLocaleString()}</span>
                     </div>
                 </div>
                 ${showRem ? `
                 <div class="col">
                     <div class="p-2 border rounded bg-white">
                         <small class="text-muted d-block">چھوٹ / ری مشن</small>
-                        <span class="fw-bold text-warning fs-6" id="pw_rem_summary_${idx}">${m.remission.toLocaleString()}</span>
+                        <span class="fw-bold text-warning fs-6" id="pw_rem_summary_${pIdx}">${pm.remission.toLocaleString()}</span>
                     </div>
                 </div>` : ''}
                 <div class="col">
                     <div class="p-2 border rounded bg-white">
                         <small class="text-muted d-block">بقایا رقم</small>
-                        <span class="fw-bold text-danger fs-6" id="pw_unpaid_summary_${idx}">${m.unpaid.toLocaleString()}</span>
+                        <span class="fw-bold text-danger fs-6" id="pw_unpaid_summary_${pIdx}">${pm.unpaid.toLocaleString()}</span>
                     </div>
                 </div>
                 <div class="col">
                     <div class="p-2 border rounded bg-white">
                         <small class="text-muted d-block">ریکوری فیصد</small>
-                        <span class="fw-bold text-primary fs-6">${m.pct}%</span>
+                        <span class="fw-bold text-primary fs-6">${pm.pct}%</span>
                     </div>
                 </div>
             </div>
@@ -18679,32 +18837,17 @@ function renderPatwariWiseReports(models, selectedPatwariCount) {
                         </tr>
                     </thead>
                     <tbody>
-                        <tr>
-                            <td class="fw-bold">1</td>
-                            <td class="fw-bold text-dark">${escHtml(m.patwariName)}</td>
-                            <td class="fw-semibold text-primary">${escHtml(m.patwarCircle)}</td>
-                            <td class="fw-bold">${escHtml(m.urduMouza)} <small class="text-muted d-block">${escHtml(m.village)}</small></td>
-                            ${aitTd}
-                            <td class="fw-bold">${m.demand.toLocaleString()}</td>
-                            <td class="text-success fw-bold">${m.paid.toLocaleString()}</td>
-                            ${showRem ? `
-                            <td class="text-warning fw-bold">
-                                <input type="number" min="0" step="1" class="form-control form-control-sm text-center fw-bold text-warning-emphasis pw-remission-input d-print-none" data-pw-idx="${idx}" value="${m.remission}" placeholder="0">
-                                <span class="d-none d-print-inline" id="pw_rem_print_${idx}">${m.remission.toLocaleString()}</span>
-                            </td>` : ''}
-                            <td class="text-danger fw-bold" id="pw_unpaid_cell_${idx}">${m.unpaid.toLocaleString()}</td>
-                            <td class="fw-bold"><span class="badge ${m.pct >= 50 ? 'bg-success' : 'bg-warning text-dark'}">${m.pct}%</span></td>
-                        </tr>
+                        ${rowsHtml}
                     </tbody>
                     <tfoot class="table-secondary fw-bold border-dark">
                         <tr>
                             <td colspan="4" class="text-start pe-3">میزان کل</td>
-                            ${m.aitActive ? `<td class="no-print">${m.personsCount.toLocaleString()}</td>` : ''}
-                            <td>${m.demand.toLocaleString()}</td>
-                            <td class="text-success">${m.paid.toLocaleString()}</td>
-                            ${showRem ? `<td class="text-warning" id="pw_rem_foot_${idx}">${m.remission.toLocaleString()}</td>` : ''}
-                            <td class="text-danger" id="pw_unpaid_foot_${idx}">${m.unpaid.toLocaleString()}</td>
-                            <td>${m.pct}%</td>
+                            ${pm.aitActive ? `<td class="no-print"><button type="button" class="btn btn-sm btn-link p-0 fw-bold text-dark text-decoration-none" onclick="window.openAitPatwariMouzaPersons(${pIdx})">${pm.personsCount.toLocaleString()}</button></td>` : ''}
+                            <td>${pm.demand.toLocaleString()}</td>
+                            <td class="text-success">${pm.paid.toLocaleString()}</td>
+                            ${showRem ? `<td class="text-warning" id="pw_rem_foot_${pIdx}">${pm.remission.toLocaleString()}</td>` : ''}
+                            <td class="text-danger" id="pw_unpaid_foot_${pIdx}">${pm.unpaid.toLocaleString()}</td>
+                            <td>${pm.pct}%</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -18720,29 +18863,35 @@ function renderPatwariWiseReports(models, selectedPatwariCount) {
 
     listEl.querySelectorAll('.pw-remission-input').forEach(inp => {
         inp.addEventListener('input', () => {
-            const idx = Number(inp.dataset.pwIdx);
-            if (!Number.isFinite(idx) || !lastGeneratedPatwariReports[idx]) return;
-            const m = lastGeneratedPatwariReports[idx];
-            const remVal = Math.max(0, parseFloat(inp.value) || 0);
-            m.remission = remVal;
-            m.unpaid = Math.max(0, m.demand - m.paid - remVal);
+            const pIdx = Number(inp.dataset.pwPidx);
+            const rIdx = Number(inp.dataset.pwRidx);
+            const pm = Number.isFinite(pIdx) ? lastGeneratedPatwariReports[pIdx] : null;
+            const row = pm && Number.isFinite(rIdx) ? pm.rows?.[rIdx] : null;
+            if (!pm || !row) return;
 
-            reportRemissions[m.remKey] = remVal;
+            const remVal = Math.max(0, parseFloat(inp.value) || 0);
+            row.remission = remVal;
+            row.unpaid = Math.max(0, row.demand - row.paid - remVal);
+
+            reportRemissions[row.remKey] = remVal;
             if (activeUid) saveUserCache(activeUid, 'report_remissions', reportRemissions);
             schedulePortalStateSync();
 
-            const remSum = document.getElementById(`pw_rem_summary_${idx}`);
-            const remPrint = document.getElementById(`pw_rem_print_${idx}`);
-            const remFoot = document.getElementById(`pw_rem_foot_${idx}`);
-            const unpSum = document.getElementById(`pw_unpaid_summary_${idx}`);
-            const unpCell = document.getElementById(`pw_unpaid_cell_${idx}`);
-            const unpFoot = document.getElementById(`pw_unpaid_foot_${idx}`);
-            if (remSum) remSum.innerText = remVal.toLocaleString();
+            pm.remission = pm.rows.reduce((s, r) => s + (Number(r.remission) || 0), 0);
+            pm.unpaid = pm.rows.reduce((s, r) => s + Math.max(0, (Number(r.demand) || 0) - (Number(r.paid) || 0) - (Number(r.remission) || 0)), 0);
+
+            const remPrint = document.getElementById(`pw_rem_print_${pIdx}_${rIdx}`);
+            const unpCell = document.getElementById(`pw_unpaid_cell_${pIdx}_${rIdx}`);
+            const remSum = document.getElementById(`pw_rem_summary_${pIdx}`);
+            const remFoot = document.getElementById(`pw_rem_foot_${pIdx}`);
+            const unpSum = document.getElementById(`pw_unpaid_summary_${pIdx}`);
+            const unpFoot = document.getElementById(`pw_unpaid_foot_${pIdx}`);
             if (remPrint) remPrint.innerText = remVal.toLocaleString();
-            if (remFoot) remFoot.innerText = remVal.toLocaleString();
-            if (unpSum) unpSum.innerText = m.unpaid.toLocaleString();
-            if (unpCell) unpCell.innerText = m.unpaid.toLocaleString();
-            if (unpFoot) unpFoot.innerText = m.unpaid.toLocaleString();
+            if (unpCell) unpCell.innerText = row.unpaid.toLocaleString();
+            if (remSum) remSum.innerText = pm.remission.toLocaleString();
+            if (remFoot) remFoot.innerText = pm.remission.toLocaleString();
+            if (unpSum) unpSum.innerText = pm.unpaid.toLocaleString();
+            if (unpFoot) unpFoot.innerText = pm.unpaid.toLocaleString();
         });
     });
 }
@@ -18781,9 +18930,19 @@ window.printSinglePatwariMouzaReport = function(idx) {
     setTimeout(cleanup, 1200);
 };
 
-window.openAitPatwariMouzaPersons = function(idx) {
-    const detail = patwariWiseAitMouzaDetails[idx];
-    if (!detail) return;
+window.openAitPatwariMouzaPersons = function(pIdx, rIdx = null) {
+    const patDetail = patwariWiseAitMouzaDetails[pIdx];
+    if (!patDetail) return;
+    let detail = patDetail;
+    if (rIdx !== null && Number.isFinite(Number(rIdx)) && patDetail.mouzas?.[rIdx]) {
+        const mItem = patDetail.mouzas[rIdx];
+        detail = {
+            ...patDetail,
+            patwarCirclesLabel: mItem.patwarCircle || patDetail.patwarCirclesLabel,
+            mouzas: [mItem],
+            totalUniquePersons: mItem.persons || []
+        };
+    }
     const origDetails = currentAitReportRowDetails;
     currentAitReportRowDetails = [detail];
     if (typeof window.openAitReportRowPersons === 'function') {
@@ -18799,55 +18958,70 @@ function handleOpenFullPagePatwariReports() {
     }
 
     const totalPages = lastGeneratedPatwariReports.length;
-    const navHtml = lastGeneratedPatwariReports.map((m, i) =>
-        `<a class="nav-pill" href="#pw_page_${i}">${i + 1}. ${escHtml(m.patwariName)} — ${escHtml(m.urduMouza)}</a>`
+    const navHtml = lastGeneratedPatwariReports.map((pm, i) =>
+        `<a class="nav-pill" href="#pw_page_${i}">${i + 1}. ${escHtml(pm.patwariName)} (${pm.mouzaCount} موضع)</a>`
     ).join('');
 
-    const pagesHtml = lastGeneratedPatwariReports.map((m, i) => {
+    const pagesHtml = lastGeneratedPatwariReports.map((pm, i) => {
         const isLast = i === totalPages - 1;
-        const seasonMeta = m.aitActive
-            ? `<span><strong>سال:</strong> ${escHtml(m.year)}</span>`
-            : `<span><strong>سال / فصل:</strong> ${escHtml(m.year)} (${escHtml(m.seasonUrdu)})</span>`;
-        const periodHtml = m.periodBreakdown
+        const seasonMeta = pm.aitActive
+            ? `<span><strong>سال:</strong> ${escHtml(pm.year)}</span>`
+            : `<span><strong>سال / فصل:</strong> ${escHtml(pm.year)} (${escHtml(pm.seasonUrdu)})</span>`;
+        const periodHtml = pm.periodBreakdown
             ? `<div class="period-bar">
-                    <span><strong>سابقہ وصولی:</strong> ${m.periodBreakdown.prevPaid.toLocaleString()}</span>
-                    <span><strong>تاریخ ${escHtml(m.fromDisplay)} تا ${escHtml(m.toDisplay)}:</strong> ${m.periodBreakdown.rangePaid.toLocaleString()}</span>
-                    <span><strong>آج (${escHtml(m.todayDisplay)}):</strong> <strong style="color:#15803d;">${m.periodBreakdown.todayPaid.toLocaleString()}</strong></span>
+                    <span><strong>سابقہ وصولی:</strong> ${pm.periodBreakdown.prevPaid.toLocaleString()}</span>
+                    <span><strong>تاریخ ${escHtml(pm.fromDisplay)} تا ${escHtml(pm.toDisplay)}:</strong> ${pm.periodBreakdown.rangePaid.toLocaleString()}</span>
+                    <span><strong>آج (${escHtml(pm.todayDisplay)}):</strong> <strong style="color:#15803d;">${pm.periodBreakdown.todayPaid.toLocaleString()}</strong></span>
                </div>`
             : '';
+        const colCount = 8 + (pm.showRemission ? 1 : 0);
+        const rowsHtml = pm.rows.length > 0
+            ? pm.rows.map((r, rIdx) => `
+                <tr>
+                  <td><strong>${rIdx + 1}</strong></td>
+                  <td><strong>${escHtml(r.patwariName)}</strong></td>
+                  <td>${escHtml(r.patwarCircle)}</td>
+                  <td><strong>${escHtml(r.urduMouza)}</strong><div style="font-size:11px;color:#475569;">${escHtml(r.village)}</div></td>
+                  <td><strong>${r.demand.toLocaleString()}</strong></td>
+                  <td style="color:#15803d;"><strong>${r.paid.toLocaleString()}</strong></td>
+                  ${pm.showRemission ? `<td style="color:#b45309;"><strong>${r.remission.toLocaleString()}</strong></td>` : ''}
+                  <td style="color:#b91c1c;"><strong>${r.unpaid.toLocaleString()}</strong></td>
+                  <td><span class="badge">${r.pct}%</span></td>
+                </tr>`).join('')
+            : `<tr><td colspan="${colCount}" style="color:#64748b;padding:12px;">اس پٹواری کے لیے کوئی فعال موضع تفویض نہیں ہے۔</td></tr>`;
+
         return `
         <section id="pw_page_${i}" class="report-page ${isLast ? 'last-page' : ''}">
           <div class="page-strip no-print">
-            <span>📄 صفحہ ${i + 1} از ${totalPages} — <strong>${escHtml(m.patwariName)}</strong> | موضع: <strong>${escHtml(m.urduMouza)} (${escHtml(m.village)})</strong></span>
-            <button type="button" class="btn-single-print" onclick="printSinglePage('pw_page_${i}')">🖨️ صرف یہ صفحہ پرنٹ کریں</button>
+            <span>📄 صفحہ ${i + 1} از ${totalPages} — <strong>${escHtml(pm.patwariName)}</strong> | کل موضع جات: <strong>${pm.mouzaCount.toLocaleString()}</strong></span>
+            <button type="button" class="btn-single-print" onclick="printSinglePage('pw_page_${i}')">🖨️ صرف یہ پٹواری پرنٹ کریں</button>
           </div>
           <div class="sheet">
             <div class="header-row">
-              <div style="font-size:12px;font-weight:bold;">${escHtml(m.formNoLabel)}</div>
+              <div style="font-size:12px;font-weight:bold;">${escHtml(pm.formNoLabel)}</div>
               <div class="header-center">
-                <h2>${escHtml(m.deptTitle)}</h2>
-                <h3>${escHtml(m.headingTitle)}</h3>
+                <h2>${escHtml(pm.deptTitle)}</h2>
+                <h3>${escHtml(pm.headingTitle)}</h3>
               </div>
-              <div style="font-size:12px;font-weight:bold;">تاریخ اجرا: ${escHtml(m.dateStr)}</div>
+              <div style="font-size:12px;font-weight:bold;">تاریخ اجرا: ${escHtml(pm.dateStr)}</div>
             </div>
             <div class="meta-bar">
-              <span><strong>نام پٹواری:</strong> ${escHtml(m.patwariName)}</span>
-              <span><strong>پٹوار سرکل:</strong> ${escHtml(m.patwarCircle)}</span>
-              <span><strong>موضع:</strong> ${escHtml(m.urduMouza)} (${escHtml(m.village)})</span>
-              <span><strong>قانونگوئی / سرکل:</strong> ${escHtml(m.urduCircle)}</span>
+              <span><strong>نام پٹواری:</strong> ${escHtml(pm.patwariName)}</span>
+              <span><strong>کل موزہ جات:</strong> ${pm.mouzaCount.toLocaleString()}</span>
+              <span><strong>قانونگوئی / سرکل:</strong> ${escHtml(pm.urduCircle)}</span>
               ${seasonMeta}
-              <span><strong>تاریخ از:</strong> ${escHtml(m.fromDisplay)}</span>
-              <span><strong>تاریخ تا:</strong> ${escHtml(m.toDisplay)}</span>
-              <span><strong>تحصیل:</strong> ${escHtml(m.tehsil)}</span>
-              <span><strong>ضلع:</strong> ${escHtml(m.district)}</span>
-              <span><strong>واصل باقی:</strong> ${escHtml(m.wasilBaki)}</span>
+              <span><strong>تاریخ از:</strong> ${escHtml(pm.fromDisplay)}</span>
+              <span><strong>تاریخ تا:</strong> ${escHtml(pm.toDisplay)}</span>
+              <span><strong>تحصیل:</strong> ${escHtml(pm.tehsil)}</span>
+              <span><strong>ضلع:</strong> ${escHtml(pm.district)}</span>
+              <span><strong>واصل باقی:</strong> ${escHtml(pm.wasilBaki)}</span>
             </div>
             <div class="summary-grid">
-              <div class="summary-box"><small>کل ڈیمانڈ</small><strong>${m.demand.toLocaleString()}</strong></div>
-              <div class="summary-box"><small>وصول شدہ رقم</small><strong style="color:#15803d;">${m.paid.toLocaleString()}</strong></div>
-              ${m.showRemission ? `<div class="summary-box"><small>چھوٹ / ری مشن</small><strong style="color:#b45309;">${m.remission.toLocaleString()}</strong></div>` : ''}
-              <div class="summary-box"><small>بقایا رقم</small><strong style="color:#b91c1c;">${m.unpaid.toLocaleString()}</strong></div>
-              <div class="summary-box"><small>ریکوری فیصد</small><strong style="color:#1d4ed8;">${m.pct}%</strong></div>
+              <div class="summary-box"><small>کل ڈیمانڈ</small><strong>${pm.demand.toLocaleString()}</strong></div>
+              <div class="summary-box"><small>وصول شدہ رقم</small><strong style="color:#15803d;">${pm.paid.toLocaleString()}</strong></div>
+              ${pm.showRemission ? `<div class="summary-box"><small>چھوٹ / ری مشن</small><strong style="color:#b45309;">${pm.remission.toLocaleString()}</strong></div>` : ''}
+              <div class="summary-box"><small>بقایا رقم</small><strong style="color:#b91c1c;">${pm.unpaid.toLocaleString()}</strong></div>
+              <div class="summary-box"><small>ریکوری فیصد</small><strong style="color:#1d4ed8;">${pm.pct}%</strong></div>
             </div>
             ${periodHtml}
             <table class="urdu-table">
@@ -18859,32 +19033,22 @@ function handleOpenFullPagePatwariReports() {
                   <th>نام موضع</th>
                   <th style="width:100px;">کل رقم / ڈیمانڈ</th>
                   <th style="width:100px;">وصول شدہ رقم</th>
-                  ${m.showRemission ? '<th style="width:90px;">چھوٹ / ری مشن</th>' : ''}
+                  ${pm.showRemission ? '<th style="width:90px;">چھوٹ / ری مشن</th>' : ''}
                   <th style="width:100px;">بقایا رقم</th>
                   <th style="width:72px;">فیصد وصولی</th>
                 </tr>
               </thead>
               <tbody>
-                <tr>
-                  <td><strong>1</strong></td>
-                  <td><strong>${escHtml(m.patwariName)}</strong></td>
-                  <td>${escHtml(m.patwarCircle)}</td>
-                  <td><strong>${escHtml(m.urduMouza)}</strong><div style="font-size:11px;color:#475569;">${escHtml(m.village)}</div></td>
-                  <td><strong>${m.demand.toLocaleString()}</strong></td>
-                  <td style="color:#15803d;"><strong>${m.paid.toLocaleString()}</strong></td>
-                  ${m.showRemission ? `<td style="color:#b45309;"><strong>${m.remission.toLocaleString()}</strong></td>` : ''}
-                  <td style="color:#b91c1c;"><strong>${m.unpaid.toLocaleString()}</strong></td>
-                  <td><span class="badge">${m.pct}%</span></td>
-                </tr>
+                ${rowsHtml}
               </tbody>
               <tfoot>
                 <tr>
                   <td colspan="4" style="text-align:right;padding-right:10px;">میزان کل</td>
-                  <td>${m.demand.toLocaleString()}</td>
-                  <td style="color:#15803d;">${m.paid.toLocaleString()}</td>
-                  ${m.showRemission ? `<td style="color:#b45309;">${m.remission.toLocaleString()}</td>` : ''}
-                  <td style="color:#b91c1c;">${m.unpaid.toLocaleString()}</td>
-                  <td>${m.pct}%</td>
+                  <td>${pm.demand.toLocaleString()}</td>
+                  <td style="color:#15803d;">${pm.paid.toLocaleString()}</td>
+                  ${pm.showRemission ? `<td style="color:#b45309;">${pm.remission.toLocaleString()}</td>` : ''}
+                  <td style="color:#b91c1c;">${pm.unpaid.toLocaleString()}</td>
+                  <td>${pm.pct}%</td>
                 </tr>
               </tfoot>
             </table>
@@ -18901,7 +19065,7 @@ function handleOpenFullPagePatwariReports() {
 <html lang="ur" dir="rtl">
 <head>
 <meta charset="utf-8">
-<title>پٹواری وائز موضع رپورٹس (${totalPages} صفحات)</title>
+<title>پٹواری وائز رپورٹس (${totalPages} صفحات)</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
   @page { size: A4 portrait; margin: 10mm; }
@@ -18943,7 +19107,7 @@ function handleOpenFullPagePatwariReports() {
 <body>
   <div class="toolbar no-print">
     <div class="toolbar-top">
-      <button type="button" class="btn-print" onclick="printAllPages()">🖨️ تمام ${totalPages} موضع رپورٹس پرنٹ کریں</button>
+      <button type="button" class="btn-print" onclick="printAllPages()">🖨️ تمام ${totalPages} پٹواری رپورٹس پرنٹ کریں</button>
     </div>
     <div class="nav-pills">${navHtml}</div>
   </div>
