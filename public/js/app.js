@@ -3165,6 +3165,7 @@ function setupExtractorPage() {
     const langFilter = document.getElementById('langFilter');
     const exportExcel = document.getElementById('exportExcel');
     const makeReport = document.getElementById('makeReport');
+    const btnPrintReceivingParchi = document.getElementById('btnPrintReceivingParchi');
     const btnClear = document.getElementById('btnClear');
     const btnUndo = document.getElementById('btnUndo');
     const btnRedo = document.getElementById('btnRedo');
@@ -3563,6 +3564,10 @@ function setupExtractorPage() {
             }
             window.print();
         };
+    }
+
+    if (btnPrintReceivingParchi) {
+        btnPrintReceivingParchi.onclick = () => openReceivingParchiModal();
     }
 
     if (btnClear) btnClear.onclick = () => clearAllBills(selectedExtractorMouza);
@@ -6031,7 +6036,481 @@ function setupSupportDonateSection() {
         };
     });
 }
+// =================================================================
+// RECEIVING PARCHI PRINT FEATURE (Traditional Urdu Slip A4 Grid)
+// =================================================================
+const PARCHI_STORAGE_KEYS = {
+    season: 'abiana_parchi_season',
+    year: 'abiana_parchi_year',
+    tehsilDistrict: 'abiana_parchi_tehsil_district',
+    slipsPerPage: 'abiana_parchi_slips_per_page'
+};
+const VALID_PARCHI_PER_PAGE = [10, 12, 15, 16, 18, 20];
+
+function readReceivingParchiStoredSettings() {
+    const defaultYear = String(new Date().getFullYear());
+    let season = 'ربیع';
+    let year = defaultYear;
+    let tehsilDistrict = '';
+    let slipsPerPage = 12;
+    try {
+        const s = localStorage.getItem(PARCHI_STORAGE_KEYS.season);
+        if (s === 'ربیع' || s === 'خریف') season = s;
+        const y = localStorage.getItem(PARCHI_STORAGE_KEYS.year);
+        if (y && y.trim()) year = y.trim();
+        const td = localStorage.getItem(PARCHI_STORAGE_KEYS.tehsilDistrict);
+        if (td !== null) tehsilDistrict = td.trim();
+        const spp = parseInt(localStorage.getItem(PARCHI_STORAGE_KEYS.slipsPerPage) || '12', 10);
+        if (VALID_PARCHI_PER_PAGE.includes(spp)) slipsPerPage = spp;
+    } catch (e) {}
+    return { season, year, tehsilDistrict, slipsPerPage };
+}
+
+function saveReceivingParchiSettingsFromModal() {
+    const season = (document.getElementById('parchiSeasonSelect')?.value === 'خریف') ? 'خریف' : 'ربیع';
+    const year = (document.getElementById('parchiYearInput')?.value || String(new Date().getFullYear())).trim();
+    const tehsilDistrict = (document.getElementById('parchiTehsilDistrictInput')?.value || '').trim();
+    const mouzaOverride = (document.getElementById('parchiMouzaOverrideInput')?.value || '').trim();
+    const rawSpp = parseInt(document.getElementById('parchiSlipsPerPageSelect')?.value || '12', 10);
+    const slipsPerPage = VALID_PARCHI_PER_PAGE.includes(rawSpp) ? rawSpp : 12;
+    const checkedFilter = document.querySelector('input[name="parchiRecordFilter"]:checked');
+    const recordFilter = checkedFilter ? checkedFilter.value : 'current';
+
+    try {
+        localStorage.setItem(PARCHI_STORAGE_KEYS.season, season);
+        localStorage.setItem(PARCHI_STORAGE_KEYS.year, year);
+        localStorage.setItem(PARCHI_STORAGE_KEYS.tehsilDistrict, tehsilDistrict);
+        localStorage.setItem(PARCHI_STORAGE_KEYS.slipsPerPage, String(slipsPerPage));
+    } catch (e) {}
+
+    return { season, year, tehsilDistrict, mouzaOverride, slipsPerPage, recordFilter };
+}
+
+function getOrderedReceivingParchiBills(recordFilter = 'current') {
+    const base = getFilteredExtractorBills();
+    if (!Array.isArray(base)) return [];
+    if (recordFilter === 'unpaid') {
+        return base.filter(b => ((b.status || 'UNPAID').toUpperCase() !== 'PAID'));
+    }
+    if (recordFilter === 'paid') {
+        return base.filter(b => ((b.status || 'UNPAID').toUpperCase() === 'PAID'));
+    }
+    return base.slice();
+}
+
+function formatParchiHeaderText(settings, mouzaText) {
+    const season = settings.season || 'ربیع';
+    const year = settings.year || String(new Date().getFullYear());
+    const mouzaClean = (mouzaText || '').trim();
+    const tdClean = (settings.tehsilDistrict || '').trim();
+    const parts = [`ای بل فصل ${season} ${year}`];
+    if (mouzaClean) parts.push(`واقع ${mouzaClean}`);
+    if (tdClean) parts.push(tdClean);
+    return `${parts.join(' ')}۔`;
+}
+
+function updateReceivingParchiModalSummary() {
+    const settings = saveReceivingParchiSettingsFromModal();
+    const bills = getOrderedReceivingParchiBills(settings.recordFilter);
+    const totalSlips = bills.length;
+    const totalPages = totalSlips > 0 ? Math.ceil(totalSlips / settings.slipsPerPage) : 0;
+
+    const badge = document.getElementById('parchiSummaryBadge');
+    if (badge) {
+        badge.innerText = `کل پرچیاں: ${totalSlips.toLocaleString()} | A4 صفحات: ${totalPages.toLocaleString()}`;
+    }
+
+    let sampleMouza = settings.mouzaOverride;
+    if (!sampleMouza) {
+        if (selectedExtractorMouza && selectedExtractorMouza !== 'all') {
+            sampleMouza = getDisplayUrdu(selectedExtractorMouza);
+        } else if (bills.length > 0) {
+            const firstM = getBillMouza(bills[0]);
+            sampleMouza = firstM ? getDisplayUrdu(firstM) : '';
+        }
+    }
+    const headerPreview = document.getElementById('parchiHeaderPreviewBox');
+    if (headerPreview) {
+        headerPreview.innerText = formatParchiHeaderText(settings, sampleMouza || 'نام موضع');
+    }
+
+    const notice = document.getElementById('parchiStatusNotice');
+    if (notice) {
+        if (totalSlips === 0) {
+            notice.innerText = 'منتخب فلٹر کے تحت کوئی بل موجود نہیں ہے۔';
+            notice.classList.remove('d-none');
+        } else {
+            notice.classList.add('d-none');
+        }
+    }
+}
+
+function setParchiModalBusy(isBusy, labelText = '') {
+    const btnPrint = document.getElementById('btnExecutePrintReceivingParchi');
+    const btnPrev = document.getElementById('btnPreviewReceivingParchiFullPage');
+    const notice = document.getElementById('parchiStatusNotice');
+    if (btnPrint) {
+        if (!btnPrint.dataset.origHtml) btnPrint.dataset.origHtml = btnPrint.innerHTML;
+        btnPrint.disabled = isBusy;
+        btnPrint.innerHTML = isBusy ? (labelText || '⏳ اردو ترجمہ ہو رہا ہے...') : btnPrint.dataset.origHtml;
+    }
+    if (btnPrev) btnPrev.disabled = isBusy;
+    if (notice) {
+        if (isBusy && labelText) {
+            notice.innerText = labelText;
+            notice.classList.remove('d-none');
+        } else if (!isBusy) {
+            notice.classList.add('d-none');
+        }
+    }
+}
+
+async function ensureParchiBillsTranslatedToUrdu(bills, settings) {
+    const candidates = [];
+    const seen = new Set();
+    const pushIfNeedsUrdu = (rawVal) => {
+        const key = normalizeTranslationKey(rawVal);
+        if (!key || key === 'N/A' || key === '-' || seen.has(key)) return;
+        if (isUrduScriptText(key) || !/[A-Za-z]/.test(key)) return;
+        if (tryExactDictionaryUrdu(key) || urduTranslationCache[key]) return;
+        seen.add(key);
+        candidates.push(key);
+    };
+
+    bills.forEach(b => {
+        pushIfNeedsUrdu(b.name);
+        pushIfNeedsUrdu(b.father);
+        if (!settings.mouzaOverride) {
+            pushIfNeedsUrdu(getBillMouza(b));
+        }
+    });
+    if (settings.mouzaOverride) {
+        pushIfNeedsUrdu(settings.mouzaOverride);
+    }
+
+    if (candidates.length > 0 && typeof translatePhrasesToPureUrdu === 'function') {
+        await translatePhrasesToPureUrdu(candidates);
+    }
+}
+
+function getParchiAmountInt(rawVal) {
+    const num = parseInt(normalizePatwariAmountValue(rawVal || '0'), 10);
+    return isFinite(num) && num > 0 ? num : 0;
+}
+
+function buildReceivingParchiCardHtml(bill, settings) {
+    const rawMouza = settings.mouzaOverride || getBillMouza(bill) || '';
+    const urduMouza = rawMouza ? getDisplayUrdu(rawMouza) : '';
+    const urduName = bill.name ? getDisplayUrdu(bill.name) : '—';
+    const urduFather = bill.father ? getDisplayUrdu(bill.father) : '—';
+    const khataText = String(bill.khata || '—').trim() || '—';
+
+    const withinNum = getParchiAmountInt(bill.amount);
+    const lateRawNum = getParchiAmountInt(bill.late);
+    const afterNum = lateRawNum > 0 ? lateRawNum : withinNum;
+    const surchargeNum = Math.max(0, afterNum - withinNum);
+
+    const headerText = formatParchiHeaderText(settings, urduMouza);
+
+    return `
+        <div class="parchi-card" dir="rtl">
+            <div class="parchi-header">${escapeBillHtml(headerText)}</div>
+            <div class="parchi-rows">
+                <div class="parchi-row">
+                    <span class="parchi-label">نام:</span>
+                    <span class="parchi-val">${escapeBillHtml(urduName)}</span>
+                </div>
+                <div class="parchi-row">
+                    <span class="parchi-label">ولدیت:</span>
+                    <span class="parchi-val">${escapeBillHtml(urduFather)}</span>
+                </div>
+                <div class="parchi-row">
+                    <span class="parchi-label">کھاتہ نمبر:</span>
+                    <span class="parchi-val"><span class="parchi-num">${escapeBillHtml(khataText)}</span></span>
+                </div>
+                <div class="parchi-row">
+                    <span class="parchi-label">موجودہ آبیانہ:</span>
+                    <span class="parchi-val"><span class="parchi-num">${withinNum.toLocaleString('en-US')}/-</span> <span class="parchi-unit">روپے</span></span>
+                </div>
+                <div class="parchi-row">
+                    <span class="parchi-label">جرمانہ:</span>
+                    <span class="parchi-val"><span class="parchi-num">${surchargeNum.toLocaleString('en-US')}/-</span> <span class="parchi-unit">روپے</span></span>
+                </div>
+                <div class="parchi-row">
+                    <span class="parchi-label">بعد از تاریخ:</span>
+                    <span class="parchi-val"><span class="parchi-num">${afterNum.toLocaleString('en-US')}/-</span> <span class="parchi-unit">روپے</span></span>
+                </div>
+            </div>
+            <div class="parchi-footer">
+                <span>دستخط: ................</span>
+                <span>تاریخ وصولی: ................</span>
+            </div>
+        </div>
+    `;
+}
+
+function buildReceivingParchiPagesHtml(bills, settings, addPreviewShadow = false) {
+    const perPage = VALID_PARCHI_PER_PAGE.includes(settings.slipsPerPage) ? settings.slipsPerPage : 12;
+    const pages = [];
+    for (let i = 0; i < bills.length; i += perPage) {
+        const chunk = bills.slice(i, i + perPage);
+        const cardsHtml = chunk.map(b => buildReceivingParchiCardHtml(b, settings));
+        // Pad last page grid cells invisibly so every card keeps uniform exact cell height
+        while (cardsHtml.length < perPage) {
+            cardsHtml.push('<div class="parchi-card parchi-card-empty" aria-hidden="true"></div>');
+        }
+        pages.push(`
+            <div class="parchi-a4-page parchi-grid-${perPage}${addPreviewShadow ? ' parchi-preview-page-shadow' : ''}">
+                ${cardsHtml.join('')}
+            </div>
+        `);
+    }
+    return pages.join('');
+}
+
+async function prepareReceivingParchisForOutput() {
+    const settings = saveReceivingParchiSettingsFromModal();
+    const bills = getOrderedReceivingParchiBills(settings.recordFilter);
+    if (!bills || bills.length === 0) {
+        alert('پرنٹ کرنے کے لیے کوئی بل موجود نہیں ہے!');
+        return null;
+    }
+    setParchiModalBusy(true, '⏳ نام، ولدیت اور موضع خالص اردو میں تبدیل ہو رہے ہیں...');
+    try {
+        await ensureParchiBillsTranslatedToUrdu(bills, settings);
+    } finally {
+        setParchiModalBusy(false);
+    }
+    return { settings, bills };
+}
+
+function triggerReceivingParchiPrint(pagesHtml) {
+    const sheet = document.getElementById('receivingParchiPrintSheet');
+    if (!sheet) return;
+    sheet.innerHTML = pagesHtml;
+
+    const modalEl = document.getElementById('receivingParchiModal');
+    const modalInst = (modalEl && window.bootstrap) ? bootstrap.Modal.getInstance(modalEl) : null;
+    if (modalInst) modalInst.hide();
+
+    const prevModalEl = document.getElementById('receivingParchiPreviewModal');
+    const prevModalInst = (prevModalEl && window.bootstrap) ? bootstrap.Modal.getInstance(prevModalEl) : null;
+    if (prevModalInst) prevModalInst.hide();
+
+    const runPrint = () => {
+        document.body.classList.add('printing-receiving-parchi');
+        const cleanup = () => {
+            document.body.classList.remove('printing-receiving-parchi');
+            sheet.innerHTML = '';
+        };
+        window.addEventListener('afterprint', cleanup, { once: true });
+        setTimeout(() => {
+            window.print();
+            setTimeout(cleanup, 1500);
+        }, 80);
+    };
+
+    // Slight delay so Bootstrap modal backdrop finishes clearing cleanly
+    setTimeout(runPrint, modalInst || prevModalInst ? 220 : 40);
+}
+
+async function handleExecutePrintReceivingParchi() {
+    const prepared = await prepareReceivingParchisForOutput();
+    if (!prepared) return;
+    const pagesHtml = buildReceivingParchiPagesHtml(prepared.bills, prepared.settings, false);
+    triggerReceivingParchiPrint(pagesHtml);
+}
+
+async function handlePreviewReceivingParchiFullPage() {
+    const prepared = await prepareReceivingParchisForOutput();
+    if (!prepared) return;
+    const pagesHtml = buildReceivingParchiPagesHtml(prepared.bills, prepared.settings, true);
+    const totalPages = Math.ceil(prepared.bills.length / prepared.settings.slipsPerPage);
+
+    const standaloneHtml = `<!DOCTYPE html>
+<html lang="ur" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ریسیونگ پرچی پری ویو — ${escapeBillHtml(prepared.settings.season)} ${escapeBillHtml(prepared.settings.year)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 14px; background: #e5e7eb; color: #000; font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif; }
+  .preview-bar { max-width: 206mm; margin: 0 auto 14px auto; padding: 10px 16px; background: #1e293b; color: #fff; border-radius: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-family: 'Segoe UI', Tahoma, sans-serif; }
+  .preview-bar button { background: #facc15; color: #111827; border: none; border-radius: 6px; padding: 7px 16px; font-weight: 700; cursor: pointer; font-size: 14px; }
+  .preview-bar button:hover { background: #eab308; }
+  .parchi-a4-page { width: 200mm; height: 286mm; margin: 0 auto 14px auto; background: #fff; display: grid; gap: 2mm; overflow: hidden; page-break-after: always; break-after: page; }
+  .parchi-a4-page:last-child { page-break-after: auto; break-after: auto; }
+  .parchi-preview-page-shadow { box-shadow: 0 4px 16px rgba(0,0,0,0.22); padding: 3mm; width: 206mm; height: 292mm; }
+  .parchi-grid-10 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(5, 1fr); }
+  .parchi-grid-12 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(6, 1fr); }
+  .parchi-grid-15 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(5, 1fr); }
+  .parchi-grid-16 { grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(8, 1fr); }
+  .parchi-grid-18 { grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(6, 1fr); }
+  .parchi-grid-20 { grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(5, 1fr); }
+  .parchi-card { direction: rtl; font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif; border: 1px dashed #444; background: #fff; color: #000; padding: 2mm 2.8mm; display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; break-inside: avoid; page-break-inside: avoid; text-align: right; }
+  .parchi-card-empty { visibility: hidden; border: none; }
+  .parchi-header { text-align: center; font-weight: 700; border-bottom: 1px solid #222; padding-bottom: 0.9mm; margin-bottom: 0.8mm; line-height: 1.55; }
+  .parchi-rows { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: space-evenly; min-height: 0; }
+  .parchi-row { display: flex; align-items: baseline; justify-content: flex-start; gap: 1.2mm; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .parchi-label { font-weight: 700; flex-shrink: 0; }
+  .parchi-val { font-weight: 600; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .parchi-num { direction: ltr; unicode-bidi: isolate; display: inline-block; font-family: Arial, 'Segoe UI', Tahoma, sans-serif; font-weight: 700; }
+  .parchi-unit { font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif; font-weight: 700; }
+  .parchi-footer { display: flex; align-items: baseline; justify-content: space-between; gap: 2mm; border-top: 0.6px dotted #888; padding-top: 0.8mm; margin-top: 0.6mm; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+  .parchi-grid-10 .parchi-card { padding: 2.6mm 3.5mm; }
+  .parchi-grid-10 .parchi-header { font-size: 9.8pt; line-height: 1.6; }
+  .parchi-grid-10 .parchi-row { font-size: 9.2pt; line-height: 1.5; }
+  .parchi-grid-10 .parchi-num { font-size: 8.8pt; }
+  .parchi-grid-10 .parchi-footer { font-size: 8.8pt; }
+  .parchi-grid-12 .parchi-card { padding: 1.9mm 3mm; }
+  .parchi-grid-12 .parchi-header { font-size: 8.8pt; line-height: 1.5; padding-bottom: 0.6mm; margin-bottom: 0.5mm; }
+  .parchi-grid-12 .parchi-row { font-size: 8.2pt; line-height: 1.36; }
+  .parchi-grid-12 .parchi-num { font-size: 8pt; }
+  .parchi-grid-12 .parchi-footer { font-size: 7.9pt; padding-top: 0.6mm; margin-top: 0.4mm; }
+  .parchi-grid-15 .parchi-card { padding: 1.8mm 2.2mm; }
+  .parchi-grid-15 .parchi-header { font-size: 7.6pt; line-height: 1.48; }
+  .parchi-grid-15 .parchi-row { font-size: 7.5pt; line-height: 1.42; }
+  .parchi-grid-15 .parchi-num { font-size: 7.2pt; }
+  .parchi-grid-15 .parchi-footer { font-size: 7pt; gap: 1mm; }
+  .parchi-grid-16 .parchi-card { padding: 1.3mm 2.5mm; }
+  .parchi-grid-16 .parchi-header { font-size: 7.7pt; line-height: 1.38; padding-bottom: 0.4mm; margin-bottom: 0.4mm; }
+  .parchi-grid-16 .parchi-rows { display: grid; grid-template-columns: 1.15fr 1fr; column-gap: 2.5mm; row-gap: 0.3mm; align-content: center; }
+  .parchi-grid-16 .parchi-row { font-size: 7.3pt; line-height: 1.28; }
+  .parchi-grid-16 .parchi-num { font-size: 7pt; }
+  .parchi-grid-16 .parchi-footer { font-size: 7pt; padding-top: 0.4mm; margin-top: 0.3mm; }
+  .parchi-grid-18 .parchi-card { padding: 1.4mm 2mm; }
+  .parchi-grid-18 .parchi-header { font-size: 7pt; line-height: 1.4; padding-bottom: 0.4mm; margin-bottom: 0.4mm; }
+  .parchi-grid-18 .parchi-row { font-size: 6.9pt; line-height: 1.32; }
+  .parchi-grid-18 .parchi-num { font-size: 6.7pt; }
+  .parchi-grid-18 .parchi-footer { font-size: 6.5pt; padding-top: 0.4mm; margin-top: 0.3mm; gap: 1mm; }
+  .parchi-grid-20 .parchi-card { padding: 1.3mm 1.6mm; }
+  .parchi-grid-20 .parchi-header { font-size: 6.2pt; line-height: 1.4; padding-bottom: 0.4mm; margin-bottom: 0.4mm; }
+  .parchi-grid-20 .parchi-row { font-size: 6.2pt; line-height: 1.38; gap: 0.8mm; }
+  .parchi-grid-20 .parchi-num { font-size: 6pt; }
+  .parchi-grid-20 .parchi-footer { font-size: 5.7pt; padding-top: 0.4mm; margin-top: 0.3mm; gap: 0.6mm; }
+  @media print {
+    @page { size: A4 portrait; margin: 5mm; }
+    body { padding: 0; background: #fff; }
+    .preview-bar { display: none !important; }
+    .parchi-a4-page { margin: 0 !important; padding: 0 !important; width: 200mm !important; height: 286mm !important; box-shadow: none !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="preview-bar">
+    <div><strong>ریسیونگ پرچی پری ویو</strong> — کل پرچیاں: ${prepared.bills.length.toLocaleString()} | A4 صفحات: ${totalPages.toLocaleString()} | فی صفحہ: ${prepared.settings.slipsPerPage}</div>
+    <button type="button" onclick="window.print()">🖨️ پرنٹ کریں / Print (Ctrl+P)</button>
+  </div>
+  ${pagesHtml}
+</body>
+</html>`;
+
+    let openedTab = false;
+    try {
+        const blob = new Blob([standaloneHtml], { type: 'text/html;charset=utf-8' });
+        const blobUrl = URL.createObjectURL(blob);
+        const win = window.open(blobUrl, '_blank');
+        if (win) {
+            openedTab = true;
+            setTimeout(() => { try { URL.revokeObjectURL(blobUrl); } catch (e) {} }, 60000);
+        } else {
+            URL.revokeObjectURL(blobUrl);
+        }
+    } catch (e) {
+        openedTab = false;
+    }
+
+    if (!openedTab) {
+        // Fallback embedded preview modal (e.g. inside popup-blocked/sandboxed iframes)
+        const prevBody = document.getElementById('receivingParchiPreviewBody');
+        const prevModalEl = document.getElementById('receivingParchiPreviewModal');
+        const settingsModalEl = document.getElementById('receivingParchiModal');
+        if (prevBody) {
+            prevBody.innerHTML = `<div class="overflow-auto">${pagesHtml}</div>`;
+        }
+        const btnPrintPrev = document.getElementById('btnPrintFromParchiPreviewModal');
+        if (btnPrintPrev) {
+            btnPrintPrev.onclick = () => {
+                const printPages = buildReceivingParchiPagesHtml(prepared.bills, prepared.settings, false);
+                triggerReceivingParchiPrint(printPages);
+            };
+        }
+        if (settingsModalEl && window.bootstrap) {
+            const sm = bootstrap.Modal.getInstance(settingsModalEl);
+            if (sm) sm.hide();
+        }
+        if (prevModalEl && window.bootstrap) {
+            bootstrap.Modal.getOrCreateInstance(prevModalEl).show();
+        }
+    }
+}
+
+function bindReceivingParchiModalEvents() {
+    const modalEl = document.getElementById('receivingParchiModal');
+    if (!modalEl || modalEl.dataset.bound === '1') return;
+    modalEl.dataset.bound = '1';
+
+    ['parchiSeasonSelect', 'parchiYearInput', 'parchiTehsilDistrictInput', 'parchiMouzaOverrideInput', 'parchiSlipsPerPageSelect'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.addEventListener('input', updateReceivingParchiModalSummary);
+        el.addEventListener('change', updateReceivingParchiModalSummary);
+    });
+    modalEl.querySelectorAll('input[name="parchiRecordFilter"]').forEach(radio => {
+        radio.addEventListener('change', updateReceivingParchiModalSummary);
+    });
+
+    const btnPrint = document.getElementById('btnExecutePrintReceivingParchi');
+    if (btnPrint) btnPrint.onclick = () => handleExecutePrintReceivingParchi();
+
+    const btnPrev = document.getElementById('btnPreviewReceivingParchiFullPage');
+    if (btnPrev) btnPrev.onclick = () => handlePreviewReceivingParchiFullPage();
+}
+
+function openReceivingParchiModal() {
+    const modalEl = document.getElementById('receivingParchiModal');
+    if (!modalEl) return;
+
+    const stored = readReceivingParchiStoredSettings();
+    const seasonSel = document.getElementById('parchiSeasonSelect');
+    const yearInp = document.getElementById('parchiYearInput');
+    const tdInp = document.getElementById('parchiTehsilDistrictInput');
+    const mouzaInp = document.getElementById('parchiMouzaOverrideInput');
+    const sppSel = document.getElementById('parchiSlipsPerPageSelect');
+
+    if (seasonSel) seasonSel.value = stored.season;
+    if (yearInp) yearInp.value = stored.year;
+    if (tdInp) tdInp.value = stored.tehsilDistrict;
+    if (sppSel) sppSel.value = String(stored.slipsPerPage);
+
+    // Auto-fill Mouza override in Urdu if a specific Mouza is selected; leave blank for All Mouzas so per-bill Mouza is used
+    if (mouzaInp) {
+        if (selectedExtractorMouza && selectedExtractorMouza !== 'all') {
+            mouzaInp.value = getDisplayUrdu(selectedExtractorMouza) || selectedExtractorMouza;
+        } else {
+            const currentBills = getFilteredExtractorBills();
+            const uniqueMouzas = Array.from(new Set(currentBills.map(b => getBillMouza(b)).filter(Boolean)));
+            mouzaInp.value = uniqueMouzas.length === 1 ? (getDisplayUrdu(uniqueMouzas[0]) || uniqueMouzas[0]) : '';
+        }
+    }
+
+    const radioCurrent = document.getElementById('parchiFilterCurrent');
+    if (radioCurrent) radioCurrent.checked = true;
+
+    bindReceivingParchiModalEvents();
+    updateReceivingParchiModalSummary();
+
+    if (window.bootstrap && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
 window.printSingleBill = printSingleBill;
+window.openReceivingParchiModal = openReceivingParchiModal;
 window.addMissingKhatasToCloud = addMissingKhatasToCloud;
 window.viewRecentlyAddedKhatasInTable = viewRecentlyAddedKhatasInTable;
 window.clearRecentlyAddedKhatasFilter = clearRecentlyAddedKhatasFilter;

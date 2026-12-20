@@ -1650,6 +1650,273 @@ body.patwari-lang-urdu #mLangFilter,
     border-color: #475569;
 }
 
+/* ================================================================= */
+/* RECEIVING PARCHI PRINT STYLES (Urdu Nastaleeq A4 Multi-Page Grid) */
+/* ================================================================= */
+#receivingParchiPrintSheet {
+    display: none;
+}
+
+.parchi-modal-header-preview {
+    font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif;
+    font-size: 1.05rem;
+    line-height: 2;
+    font-weight: 700;
+    color: #111827;
+}
+
+[data-bs-theme="dark"] .parchi-modal-header-preview {
+    background-color: #1e242b !important;
+    border-color: #475569 !important;
+    color: #f8fafc !important;
+}
+
+.parchi-a4-page {
+    width: 200mm;
+    height: 286mm;
+    margin: 0 auto 14px auto;
+    padding: 0;
+    background: #ffffff;
+    color: #000000;
+    display: grid;
+    gap: 2mm;
+    box-sizing: border-box;
+    overflow: hidden;
+    page-break-after: always;
+    break-after: page;
+}
+
+.parchi-a4-page:last-child {
+    page-break-after: auto;
+    break-after: auto;
+}
+
+.parchi-preview-page-shadow {
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+    padding: 3mm;
+    width: 206mm;
+    height: 292mm;
+}
+
+/* Grid Presets */
+.parchi-grid-10 {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(5, 1fr);
+}
+.parchi-grid-12 {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(6, 1fr);
+}
+.parchi-grid-15 {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(5, 1fr);
+}
+.parchi-grid-16 {
+    grid-template-columns: repeat(2, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+}
+.parchi-grid-18 {
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(6, 1fr);
+}
+.parchi-grid-20 {
+    grid-template-columns: repeat(4, 1fr);
+    grid-template-rows: repeat(5, 1fr);
+}
+
+.parchi-card {
+    direction: rtl;
+    font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif;
+    border: 1px dashed #444444;
+    background: #ffffff;
+    color: #000000;
+    padding: 2mm 2.8mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    box-sizing: border-box;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    text-align: right;
+}
+
+.parchi-card-empty {
+    visibility: hidden;
+    border: none;
+}
+
+.parchi-header {
+    text-align: center;
+    font-weight: 700;
+    border-bottom: 1px solid #222222;
+    padding-bottom: 0.9mm;
+    margin-bottom: 0.8mm;
+    line-height: 1.55;
+    color: #000000;
+    word-break: break-word;
+}
+
+.parchi-rows {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    min-height: 0;
+}
+
+.parchi-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: 1.2mm;
+    line-height: 1.45;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.parchi-label {
+    font-weight: 700;
+    flex-shrink: 0;
+    color: #000000;
+}
+
+.parchi-val {
+    font-weight: 600;
+    color: #000000;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.parchi-num {
+    direction: ltr;
+    unicode-bidi: isolate;
+    display: inline-block;
+    font-family: Arial, 'Segoe UI', Tahoma, sans-serif;
+    font-weight: 700;
+    letter-spacing: 0.1px;
+}
+
+.parchi-unit {
+    font-family: 'Jameel Noori Nastaleeq', 'Noto Nastaliq Urdu', serif;
+    font-weight: 700;
+}
+
+.parchi-footer {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2mm;
+    border-top: 0.6px dotted #888888;
+    padding-top: 0.8mm;
+    margin-top: 0.6mm;
+    font-weight: 700;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+/* Preset-specific Auto-Scaling */
+.parchi-grid-10 .parchi-card { padding: 2.6mm 3.5mm; }
+.parchi-grid-10 .parchi-header { font-size: 9.8pt; line-height: 1.6; }
+.parchi-grid-10 .parchi-row { font-size: 9.2pt; line-height: 1.5; }
+.parchi-grid-10 .parchi-num { font-size: 8.8pt; }
+.parchi-grid-10 .parchi-footer { font-size: 8.8pt; }
+
+.parchi-grid-12 .parchi-card { padding: 1.9mm 3mm; }
+.parchi-grid-12 .parchi-header { font-size: 8.8pt; line-height: 1.5; padding-bottom: 0.6mm; margin-bottom: 0.5mm; }
+.parchi-grid-12 .parchi-row { font-size: 8.2pt; line-height: 1.36; }
+.parchi-grid-12 .parchi-num { font-size: 8pt; }
+.parchi-grid-12 .parchi-footer { font-size: 7.9pt; padding-top: 0.6mm; margin-top: 0.4mm; }
+
+.parchi-grid-15 .parchi-card { padding: 1.8mm 2.2mm; }
+.parchi-grid-15 .parchi-header { font-size: 7.6pt; line-height: 1.48; }
+.parchi-grid-15 .parchi-row { font-size: 7.5pt; line-height: 1.42; }
+.parchi-grid-15 .parchi-num { font-size: 7.2pt; }
+.parchi-grid-15 .parchi-footer { font-size: 7pt; gap: 1mm; }
+
+/* Slim 2x8 layout: arrange 6 rows inside 2 balanced columns so nothing clips vertically */
+.parchi-grid-16 .parchi-card { padding: 1.3mm 2.5mm; }
+.parchi-grid-16 .parchi-header { font-size: 7.7pt; line-height: 1.38; padding-bottom: 0.4mm; margin-bottom: 0.4mm; }
+.parchi-grid-16 .parchi-rows {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    column-gap: 2.5mm;
+    row-gap: 0.3mm;
+    align-content: center;
+}
+.parchi-grid-16 .parchi-row { font-size: 7.3pt; line-height: 1.28; }
+.parchi-grid-16 .parchi-num { font-size: 7pt; }
+.parchi-grid-16 .parchi-footer { font-size: 7pt; padding-top: 0.4mm; margin-top: 0.3mm; }
+
+.parchi-grid-18 .parchi-card { padding: 1.4mm 2mm; }
+.parchi-grid-18 .parchi-header { font-size: 7pt; line-height: 1.4; padding-bottom: 0.4mm; margin-bottom: 0.4mm; }
+.parchi-grid-18 .parchi-row { font-size: 6.9pt; line-height: 1.32; }
+.parchi-grid-18 .parchi-num { font-size: 6.7pt; }
+.parchi-grid-18 .parchi-footer { font-size: 6.5pt; padding-top: 0.4mm; margin-top: 0.3mm; gap: 1mm; }
+
+.parchi-grid-20 .parchi-card { padding: 1.3mm 1.6mm; }
+.parchi-grid-20 .parchi-header { font-size: 6.2pt; line-height: 1.4; padding-bottom: 0.4mm; margin-bottom: 0.4mm; }
+.parchi-grid-20 .parchi-row { font-size: 6.2pt; line-height: 1.38; gap: 0.8mm; }
+.parchi-grid-20 .parchi-num { font-size: 6pt; }
+.parchi-grid-20 .parchi-footer { font-size: 5.7pt; padding-top: 0.4mm; margin-top: 0.3mm; gap: 0.6mm; }
+
+@media print {
+    @page parchi-page {
+        size: A4 portrait;
+        margin: 5mm;
+    }
+
+    #receivingParchiPrintSheet {
+        display: none !important;
+    }
+
+    html body.printing-receiving-parchi #mainNavbar,
+    html body.printing-receiving-parchi #mainAppSection,
+    html body.printing-receiving-parchi #mAppSection,
+    html body.printing-receiving-parchi #authSection,
+    html.auth-logged-in body.printing-receiving-parchi #mainNavbar,
+    html.auth-logged-in body.printing-receiving-parchi #mainAppSection,
+    html.auth-logged-in body.printing-receiving-parchi #mAppSection,
+    body.printing-receiving-parchi .modal,
+    body.printing-receiving-parchi .modal-backdrop,
+    body.printing-receiving-parchi > *:not(#receivingParchiPrintSheet) {
+        display: none !important;
+    }
+
+    body.printing-receiving-parchi {
+        background: #ffffff !important;
+        color: #000000 !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
+
+    body.printing-receiving-parchi #receivingParchiPrintSheet {
+        display: block !important;
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        page: parchi-page;
+    }
+
+    body.printing-receiving-parchi .parchi-a4-page {
+        margin: 0 !important;
+        box-shadow: none !important;
+    }
+
+    body.printing-receiving-parchi .parchi-card {
+        border: 1px dashed #444444 !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+    }
+}
+
+
 
 
 
