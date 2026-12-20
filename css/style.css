@@ -1419,13 +1419,15 @@ body.patwari-lang-urdu #mLangFilter,
 }
 
 .support-qr-img {
-    width: 68px;
-    height: 68px;
+    width: 124px;
+    height: 124px;
     background: #ffffff;
     border: 1px solid #cce3dc;
     border-radius: 8px;
-    padding: 3px;
+    padding: 4px;
     object-fit: contain;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
 }
 
 .support-card-highlight {

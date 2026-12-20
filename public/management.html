@@ -10,7 +10,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/style.css?v=7.2">
+    <link rel="stylesheet" href="css/style.css?v=7.4">
     <!-- Fast Synchronous Pre-Auth Check: Prevents any flicker of login card or spinner -->
     <script>
         (function() {
@@ -392,6 +392,7 @@
                     <div id="mReportHeader" class="d-none p-3 text-center">
                         <h2 id="mReportMainTitle" class="text-primary fw-bold">Punjab Abiana Collection System</h2>
                         <h4 id="mReportMouzaDisplay" class="fw-bold text-dark mb-1"></h4>
+                        <div id="mReportPeriodMeta" class="fw-bold text-dark mb-1 small d-none"></div>
                         <p class="fw-bold mb-2"><span id="mReportSubTitlePrefix">Khata Status &amp; Recovery Report | Date:</span> <span id="mReportDateDisplay"></span></p>
                         <hr>
                     </div>
@@ -689,32 +690,33 @@
             السلام علیکم! اس ویب سائٹ کی تمام سروسز اور فیچرز آپ کو بالکل مفت (Free) فراہم کیے جا رہے ہیں۔ ویب سائٹ، ڈومین اور سرور کے ماہانہ اخراجات پورے کرنے کے لیے اگر یہ سسٹم آپ کے کام آ رہا ہے، تو آپ اپنی خوشی سے 100 روپے یا جتنا آپ مناسب سمجھیں تعاون (Donate) کر سکتے ہیں۔ آپ کا تھوڑا سا تعاون اس سروس کو ہمیشہ مفت اور بہتر رکھنے میں مددگار ثابت ہوگا۔ جزاک اللہ!
         </p>
         <div class="row g-2 justify-content-center align-items-stretch mt-3">
-            <div class="col-12 col-md-4">
-                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
-                    <div class="text-start" dir="ltr">
-                        <div class="small text-muted fw-bold" style="font-size: 0.72rem;">JazzCash</div>
-                        <div class="fw-bold text-body support-acc-val" id="supportValJazzCash">03075398150</div>
+            <div class="col-12 col-md-7">
+                <div class="support-account-box h-100 d-flex flex-column justify-content-center gap-2 p-2 px-3 rounded border">
+                    <div class="d-flex align-items-center justify-content-between gap-2">
+                        <div class="text-start" dir="ltr">
+                            <div class="small text-success fw-bold" style="font-size: 0.75rem;">JazzCash / Easypaisa</div>
+                            <div class="fw-bold text-body support-acc-val fs-6" id="supportValJazzEasy">03415611687</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-success fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValJazzEasy">📋 Copy</button>
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValJazzCash">📋 Copy</button>
+                    <div class="border-top pt-2 d-flex align-items-center justify-content-between gap-2">
+                        <div class="text-start" dir="ltr">
+                            <div class="small text-primary fw-bold" style="font-size: 0.72rem;">Easypaisa / Raast IBAN</div>
+                            <div class="fw-bold text-body support-acc-val" id="supportValIban" style="font-size: 0.85rem;">PK23TMFB0000000018543995</div>
+                        </div>
+                        <button type="button" class="btn btn-sm btn-outline-primary fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValIban">📋 Copy</button>
+                    </div>
                 </div>
             </div>
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-md-5">
                 <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
                     <div class="text-start" dir="ltr">
-                        <div class="small text-muted fw-bold" style="font-size: 0.72rem;">Easypaisa</div>
-                        <div class="fw-bold text-body support-acc-val" id="supportValEasypaisa">03415611687</div>
-                    </div>
-                    <button type="button" class="btn btn-sm btn-outline-success fw-bold btn-copy-support flex-shrink-0" data-copy-target="supportValEasypaisa">📋 Copy</button>
-                </div>
-            </div>
-            <div class="col-12 col-md-4">
-                <div class="support-account-box h-100 d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded border">
-                    <div class="text-start" dir="ltr">
-                        <div class="small text-success fw-bold" style="font-size: 0.72rem;">Easypaisa QR Code</div>
-                        <div class="fw-bold text-body support-acc-val" style="font-size: 0.82rem;">Scan &amp; Pay</div>
+                        <div class="small text-success fw-bold" style="font-size: 0.74rem;">Raast / Easypaisa QR</div>
+                        <div class="fw-bold text-body support-acc-val" style="font-size: 0.85rem;">Scan &amp; Pay</div>
                         <div class="small text-muted" style="font-size: 0.72rem;">03415611687</div>
+                        <div class="small text-muted" style="font-size: 0.65rem; word-break: break-all;">PK23TMFB0000000018543995</div>
                     </div>
-                    <img src="assets/easypaisa_qr.svg" alt="Easypaisa QR Code 03415611687" class="support-qr-img flex-shrink-0">
+                    <img src="assets/easypaisa_qr.svg?v=2" alt="Raast IBAN QR Code PK23TMFB0000000018543995" class="support-qr-img flex-shrink-0">
                 </div>
             </div>
         </div>
@@ -872,7 +874,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 
 <!-- Management Controller Module (Unified Static App Script) -->
-<script type="module" src="js/app.js?v=7.4"></script>
+<script type="module" src="js/app.js?v=7.5"></script>
 
 </body>
 </html>

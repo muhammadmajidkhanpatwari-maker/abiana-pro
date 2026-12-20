@@ -196,6 +196,9 @@ function sanitizeBillForStorage(bill) {
         late: String(bill.late || '0').trim(),
         area: String(bill.area || '').trim(),
         mouza: String(bill.mouza || 'N/A').trim(),
+        season: String(bill.season || '').trim(),
+        year: String(bill.year || '').trim(),
+        dueDate: String(bill.dueDate || '').trim(),
         status: String(bill.status || 'UNPAID').toUpperCase(),
         pdfId: bill.pdfId ? String(bill.pdfId) : '',
         pageNumber: Number.isInteger(bill.pageNumber) ? bill.pageNumber : 0,
@@ -3075,6 +3078,46 @@ function renderCurrentPageTable(data) {
     }
 }
 
+function getDominantBillPeriodMeta(bills) {
+    const list = Array.isArray(bills) ? bills : [];
+    const pick = (field) => {
+        const counts = {};
+        for (let i = 0; i < list.length; i++) {
+            const v = String((list[i] && list[i][field]) || '').trim();
+            if (v) counts[v] = (counts[v] || 0) + 1;
+        }
+        return Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || '';
+    };
+    const seasonRaw = pick('season');
+    let season = seasonRaw;
+    if (/^kharif$/i.test(seasonRaw)) season = 'Kharif';
+    else if (/^rabi$/i.test(seasonRaw)) season = 'Rabi';
+    else if (seasonRaw === 'خریف') season = 'Kharif';
+    else if (seasonRaw === 'ربیع') season = 'Rabi';
+    return {
+        season,
+        year: pick('year'),
+        dueDate: pick('dueDate')
+    };
+}
+
+function formatBillPeriodMetaLine(meta, isUrdu) {
+    const parts = [];
+    if (meta.season) {
+        const sText = isUrdu
+            ? (meta.season === 'Kharif' ? 'خریف' : (meta.season === 'Rabi' ? 'ربیع' : meta.season))
+            : meta.season;
+        parts.push(isUrdu ? `فصل: ${sText}` : `Season: ${sText}`);
+    }
+    if (meta.year) {
+        parts.push(isUrdu ? `سال: ${meta.year}` : `Year: ${meta.year}`);
+    }
+    if (meta.dueDate) {
+        parts.push(isUrdu ? `بل جمع کروانے کی آخری تاریخ: ${meta.dueDate}` : `Due Date: ${meta.dueDate}`);
+    }
+    return parts.join(' | ');
+}
+
 function updateReportMouzaHeaders() {
     const isUrdu = (selectedPatwariLang === 'urdu');
 
@@ -3109,6 +3152,15 @@ function updateReportMouzaHeaders() {
         }
     }
 
+    const reportPeriodMeta = document.getElementById('reportPeriodMeta');
+    if (reportPeriodMeta) {
+        const extBills = getFilteredExtractorBills();
+        const extMeta = getDominantBillPeriodMeta(extBills);
+        const extLine = formatBillPeriodMetaLine(extMeta, isUrdu);
+        reportPeriodMeta.innerText = extLine;
+        reportPeriodMeta.classList.toggle('d-none', !extLine);
+    }
+
     const mReportMainTitle = document.getElementById('mReportMainTitle');
     const mReportSubTitlePrefix = document.getElementById('mReportSubTitlePrefix');
     if (mReportMainTitle) {
@@ -3138,6 +3190,15 @@ function updateReportMouzaHeaders() {
                 mReportMouzaDisplay.innerText = '';
             }
         }
+    }
+
+    const mReportPeriodMeta = document.getElementById('mReportPeriodMeta');
+    if (mReportPeriodMeta) {
+        const mgmtBills = (typeof getFilteredManagementBills === 'function') ? getFilteredManagementBills() : billData;
+        const mgmtMeta = getDominantBillPeriodMeta(mgmtBills);
+        const mgmtLine = formatBillPeriodMetaLine(mgmtMeta, isUrdu);
+        mReportPeriodMeta.innerText = mgmtLine;
+        mReportPeriodMeta.classList.toggle('d-none', !mgmtLine);
     }
 }
 
@@ -3518,7 +3579,31 @@ function setupExtractorPage() {
             if (isVis('late')) headerRow.push(isUrdu ? 'بعد از تاریخ' : 'After Due');
             if (isVis('area')) headerRow.push(isUrdu ? 'رقبہ' : 'Area');
 
-            const excelData = [headerRow];
+            const periodMeta = getDominantBillPeriodMeta(list);
+            const periodText = formatBillPeriodMetaLine(periodMeta, isUrdu);
+            const dateStr = new Date().toLocaleDateString('en-GB');
+            let mouzaHeading = '';
+            if (selectedExtractorMouza && selectedExtractorMouza !== 'all') {
+                const mText = isUrdu ? getDisplayUrdu(selectedExtractorMouza) : selectedExtractorMouza;
+                mouzaHeading = isUrdu ? `موضع: ${mText}` : `Mouza: ${mText}`;
+            } else {
+                const uniqueM = getUniqueMouzas(list);
+                if (uniqueM.length === 1) {
+                    const mText = isUrdu ? getDisplayUrdu(uniqueM[0]) : uniqueM[0];
+                    mouzaHeading = isUrdu ? `موضع: ${mText}` : `Mouza: ${mText}`;
+                } else if (uniqueM.length > 1) {
+                    mouzaHeading = isUrdu ? `تمام مواضعات (${uniqueM.length})` : `All Mouzas (${uniqueM.length})`;
+                }
+            }
+
+            const titleRow = [isUrdu ? 'پنجاب ابیانہ کلیکشن سسٹم' : 'Punjab Abiana Collection System'];
+            const mouzaRow = [mouzaHeading || (isUrdu ? 'تفصیلی ریکوری و کھاتہ داران رپورٹ' : 'Detailed Recovery & Consumer Report')];
+            const metaParts = [];
+            if (periodText) metaParts.push(periodText);
+            metaParts.push(isUrdu ? `تاریخ رپورٹ: ${dateStr}` : `Report Date: ${dateStr}`);
+            const metaRow = [metaParts.join(' | ')];
+
+            const excelData = [titleRow, mouzaRow, metaRow, [], headerRow];
             for (let i = 0; i < list.length; i++) {
                 const b = list[i];
                 const row = [i + 1];
@@ -3537,6 +3622,12 @@ function setupExtractorPage() {
             }
 
             const ws = XLSX.utils.aoa_to_sheet(excelData);
+            const lastColIdx = Math.max(0, headerRow.length - 1);
+            ws['!merges'] = [
+                { s: { r: 0, c: 0 }, e: { r: 0, c: lastColIdx } },
+                { s: { r: 1, c: 0 }, e: { r: 1, c: lastColIdx } },
+                { s: { r: 2, c: 0 }, e: { r: 2, c: lastColIdx } }
+            ];
             if (isUrdu) {
                 ws['!views'] = [{ RTL: true }];
             }
@@ -6482,8 +6573,21 @@ function openReceivingParchiModal() {
     const mouzaInp = document.getElementById('parchiMouzaOverrideInput');
     const sppSel = document.getElementById('parchiSlipsPerPageSelect');
 
-    if (seasonSel) seasonSel.value = stored.season;
-    if (yearInp) yearInp.value = stored.year;
+    const currentBills = getFilteredExtractorBills();
+    const billPeriodMeta = getDominantBillPeriodMeta(currentBills);
+    const hasSavedSeason = (() => { try { return !!localStorage.getItem(PARCHI_STORAGE_KEYS.season); } catch (e) { return false; } })();
+    const hasSavedYear = (() => { try { return !!localStorage.getItem(PARCHI_STORAGE_KEYS.year); } catch (e) { return false; } })();
+
+    if (seasonSel) {
+        if (!hasSavedSeason && billPeriodMeta.season) {
+            seasonSel.value = billPeriodMeta.season === 'Kharif' ? 'خریف' : 'ربیع';
+        } else {
+            seasonSel.value = stored.season;
+        }
+    }
+    if (yearInp) {
+        yearInp.value = (!hasSavedYear && billPeriodMeta.year) ? billPeriodMeta.year : stored.year;
+    }
     if (tdInp) tdInp.value = stored.tehsilDistrict;
     if (sppSel) sppSel.value = String(stored.slipsPerPage);
 
@@ -6492,7 +6596,6 @@ function openReceivingParchiModal() {
         if (selectedExtractorMouza && selectedExtractorMouza !== 'all') {
             mouzaInp.value = getDisplayUrdu(selectedExtractorMouza) || selectedExtractorMouza;
         } else {
-            const currentBills = getFilteredExtractorBills();
             const uniqueMouzas = Array.from(new Set(currentBills.map(b => getBillMouza(b)).filter(Boolean)));
             mouzaInp.value = uniqueMouzas.length === 1 ? (getDisplayUrdu(uniqueMouzas[0]) || uniqueMouzas[0]) : '';
         }

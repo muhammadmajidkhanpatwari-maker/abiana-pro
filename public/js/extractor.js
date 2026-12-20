@@ -192,6 +192,10 @@ class ExtractionEngine {
         // 2c. Extract Total Area (e.g. "24 Kanal, 0 Marla")
         const totalArea = this.extractArea();
 
+        // 2d. Extract Season (Kharif/Rabi), Year, and Due/Last Date
+        const seasonYear = this.extractSeasonAndYear();
+        const dueDate = this.extractDueDate();
+
         // 3. Extract text elements on left side of bill (Khata, Name, Father)
         const left = [];
         for (let i = base + 1; i < this.lines.length; i++) {
@@ -245,6 +249,9 @@ class ExtractionEngine {
             late: nums.length >= 1 ? nums[nums.length - 1] : "0",
             area: totalArea || "",
             mouza: mouzaName || "N/A",
+            season: seasonYear.season || "",
+            year: seasonYear.year || "",
+            dueDate: dueDate || "",
             status: "UNPAID"
         };
     }
@@ -283,6 +290,117 @@ class ExtractionEngine {
         const fallbackUnit = this.rawText.match(/(\d+(?:\.\d+)?\s*Kanals?\s*,?\s*\d+(?:\.\d+)?\s*Marlas?)/i);
         if (fallbackUnit && fallbackUnit[1]) {
             return fallbackUnit[1].replace(/\s*,\s*/g, ', ').replace(/\s+/g, ' ').trim();
+        }
+
+        return "";
+    }
+
+    normalizeExtractedDate(rawStr) {
+        const s = String(rawStr || '').trim();
+        if (!s) return "";
+        // DD/MM/YYYY or DD-MM-YYYY
+        let m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})$/);
+        if (m) {
+            const d = m[1].padStart(2, '0');
+            const mo = m[2].padStart(2, '0');
+            const yr = m[3].length === 2 ? `20${m[3]}` : m[3];
+            const dNum = parseInt(d, 10), mNum = parseInt(mo, 10);
+            if (dNum >= 1 && dNum <= 31 && mNum >= 1 && mNum <= 12) {
+                return `${d}/${mo}/${yr}`;
+            }
+        }
+        // YYYY-MM-DD or YYYY/MM/DD
+        m = s.match(/^(20\d{2})[\/-](\d{1,2})[\/-](\d{1,2})$/);
+        if (m) {
+            const yr = m[1], mo = m[2].padStart(2, '0'), d = m[3].padStart(2, '0');
+            return `${d}/${mo}/${yr}`;
+        }
+        // DD Mon YYYY (e.g. 07 Jan 2026 or 7 January, 2026)
+        const months = { jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06', jul:'07', aug:'08', sep:'09', oct:'10', nov:'11', dec:'12' };
+        m = s.match(/^(\d{1,2})\s+([A-Za-z]{3,9})[a-z]*\s*,?\s*(20\d{2})$/);
+        if (m) {
+            const mo = months[m[2].slice(0, 3).toLowerCase()];
+            if (mo) return `${m[1].padStart(2, '0')}/${mo}/${m[3]}`;
+        }
+        return "";
+    }
+
+    extractSeasonAndYear() {
+        const patterns = [
+            /\b(kharif|rabi)\b\s*[-–\/,]?\s*(20\d{2})/i,
+            /(20\d{2})\s*[-–\/,]?\s*\b(kharif|rabi)\b/i,
+            /(خریف|ربیع)\s*[-–\/,]?\s*(20\d{2})/,
+            /(20\d{2})\s*[-–\/,]?\s*(خریف|ربیع)/
+        ];
+        const normSeason = (tok) => {
+            const t = String(tok || '').toLowerCase();
+            if (t === 'rabi' || t === 'ربیع') return 'Rabi';
+            if (t === 'kharif' || t === 'خریف') return 'Kharif';
+            return '';
+        };
+
+        for (let r = 0; r < this.lines.length; r++) {
+            const lineTxt = (this.lines[r] || []).map(it => it.text).join(' ').replace(/\s+/g, ' ').trim();
+            if (!lineTxt) continue;
+            for (const rx of patterns) {
+                const m = lineTxt.match(rx);
+                if (m) {
+                    const isFirstYear = /^20\d{2}$/.test(m[1]);
+                    return {
+                        season: normSeason(isFirstYear ? m[2] : m[1]),
+                        year: isFirstYear ? m[1] : m[2]
+                    };
+                }
+            }
+        }
+        for (const rx of patterns) {
+            const m = this.rawText.match(rx);
+            if (m) {
+                const isFirstYear = /^20\d{2}$/.test(m[1]);
+                return {
+                    season: normSeason(isFirstYear ? m[2] : m[1]),
+                    year: isFirstYear ? m[1] : m[2]
+                };
+            }
+        }
+        return { season: "", year: "" };
+    }
+
+    extractDueDate() {
+        const dateRx = /(\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}|20\d{2}[\/-]\d{1,2}[\/-]\d{1,2}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*,?\s*20\d{2})/i;
+        const labelRx = /(?:within\s+due\s*(?:date)?|due\s*date|last\s*date|payable\s*(?:by|upto|before|within)|valid\s*(?:upto|till)|آخری\s*تاریخ|مقررہ\s*تاریخ)/i;
+        const excludeRx = /(?:issue\s*date|print\s*date|bill\s*date|generation\s*date|generated\s*on)/i;
+
+        // 1. Explicit labeled due/last date (same line or immediately adjacent line)
+        for (let r = 0; r < this.lines.length; r++) {
+            const lineTxt = (this.lines[r] || []).map(it => it.text).join(' ').replace(/\s+/g, ' ').trim();
+            if (!lineTxt || !labelRx.test(lineTxt)) continue;
+            const after = lineTxt.split(labelRx).slice(1).join(' ');
+            const mAfter = after.match(dateRx);
+            if (mAfter) {
+                const norm = this.normalizeExtractedDate(mAfter[1]);
+                if (norm) return norm;
+            }
+            const mSame = lineTxt.match(dateRx);
+            if (mSame && !excludeRx.test(lineTxt)) {
+                const norm = this.normalizeExtractedDate(mSame[1]);
+                if (norm) return norm;
+            }
+            if (r + 1 < this.lines.length) {
+                const nextTxt = (this.lines[r + 1] || []).map(it => it.text).join(' ').replace(/\s+/g, ' ').trim();
+                const mNext = nextTxt.match(dateRx);
+                if (mNext) {
+                    const norm = this.normalizeExtractedDate(mNext[1]);
+                    if (norm) return norm;
+                }
+            }
+        }
+
+        // 2. Fallback: rawText right after due/last date label
+        const rawLabelMatch = this.rawText.match(/(?:within\s+due\s*(?:date)?|due\s*date|last\s*date|payable\s*(?:by|upto|before|within)|آخری\s*تاریخ|مقررہ\s*تاریخ)\s*:?\s*(\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}|20\d{2}[\/-]\d{1,2}[\/-]\d{1,2}|\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s*,?\s*20\d{2})/i);
+        if (rawLabelMatch && rawLabelMatch[1]) {
+            const norm = this.normalizeExtractedDate(rawLabelMatch[1]);
+            if (norm) return norm;
         }
 
         return "";
@@ -390,6 +508,23 @@ const ExtractionService = {
             }
         }
 
+        const countField = (key) => {
+            const map = {};
+            for (let i = 0; i < results.length; i++) {
+                const v = String(results[i][key] || '').trim();
+                if (v) map[v] = (map[v] || 0) + 1;
+            }
+            return Object.keys(map).sort((a, b) => map[b] - map[a])[0] || '';
+        };
+        const dominantSeason = countField('season');
+        const dominantYear = countField('year');
+        const dominantDueDate = countField('dueDate');
+        for (let i = 0; i < results.length; i++) {
+            if (!results[i].season && dominantSeason) results[i].season = dominantSeason;
+            if (!results[i].year && dominantYear) results[i].year = dominantYear;
+            if (!results[i].dueDate && dominantDueDate) results[i].dueDate = dominantDueDate;
+        }
+
         results._pdfMeta = {
             pdfId,
             legacyPdfIds: legacyPdfId !== pdfId ? [legacyPdfId] : [],
@@ -398,6 +533,9 @@ const ExtractionService = {
             numPages: totalPages,
             mouza: fallbackMouza,
             mouzas: sortedMouzas.length > 0 ? sortedMouzas : [fallbackMouza],
+            season: dominantSeason,
+            year: dominantYear,
+            dueDate: dominantDueDate,
             arrayBuffer,
             psidPageMap
         };
